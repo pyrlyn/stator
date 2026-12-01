@@ -1,12 +1,14 @@
 # SonarCloud OSS setup (stator)
 
+The former `.github/workflows/pipeline.yml` caller of the shared SonarCloud reusable workflow was removed, because it referenced `pyrlyn-archive/ci-old`.
+
 Maintainer guide for the SonarCloud analysis and the scanner configuration in
 `sonar-project.properties`.
 
 The analysis is not a workflow in this repository. `.github/workflows/pipeline.yml` calls
-`pyrlyn-archive/ci-old/.github/workflows/ci.yml@main`, and that workflow's `sonarcloud` job reads
+the former shared pipeline workflow, and that workflow's `sonarcloud` job reads
 `.github/infra.yml`. The check name is `pipeline / sonarcloud / sonarcloud`. Callers reference
-pyrlyn-archive/ci-old as `@main`; a SHA pin fails the shared `no-pinned-ci` check (plan-notes 361).
+the former shared pipeline.
 
 The `sonar.organization` / `sonar.projectKey` values (`listepo` / `listepo_stator`) are
 **placeholders** until they match the SonarCloud UI after you import the project.
@@ -26,7 +28,7 @@ GitHub account) on first import.
 
 ## 2. Turn Automatic Analysis off
 
-This project is analyzed by CI (pyrlyn-archive/ci-old's `sonarcloud` job runs
+This project is analyzed by CI (the former shared SonarCloud job ran
 `SonarSource/sonarqube-scan-action`), so SonarCloud's **Automatic Analysis** must be
 **off**. With both enabled, the CI scan fails with an error about Automatic Analysis
 being enabled.
@@ -61,7 +63,7 @@ is in section 5.
 `pipeline.yml` starts on a pull request to `main` (`opened`, `synchronize`, `reopened`,
 `ready_for_review`), on a push to `main`, on a Monday schedule, and on
 **Actions → pipeline → Run workflow**. The SonarCloud job itself runs only for `push`,
-`pull_request` and `workflow_dispatch` (pyrlyn-archive/ci-old's default `sonarcloud.events`), so the
+`pull_request` and `workflow_dispatch` , so the
 Monday schedule does not scan. A draft pull request skips every pipeline job, this one
 included, until it is marked ready. Pull request decoration needs the SonarCloud GitHub
 App, which the import in step 1 installs.
@@ -118,8 +120,7 @@ token into the repository.
 
 ## References
 
-- Caller: `.github/workflows/pipeline.yml` (`pyrlyn-archive/ci-old/.github/workflows/ci.yml@main`)
+- Caller: `.github/workflows/pipeline.yml` (the former shared pipeline workflow)
 - Job config: `.github/infra.yml` (`sonarcloud`)
 - Scanner configuration: `sonar-project.properties`
-- Shared workflow: [pyrlyn-archive/ci-old `docs/reusable-workflows.md`](https://github.com/pyrlyn-archive/ci-old/blob/main/docs/reusable-workflows.md) (`sonarcloud.yml`)
 - [SonarQube Cloud documentation](https://docs.sonarsource.com/sonarqube-cloud/)

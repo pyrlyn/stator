@@ -63,25 +63,6 @@ permissions:
   contents: read
 
 jobs:
-  # Which runner the macOS jobs use: pyrlyn-archive/ci-old's macos-runner action reads the MACOS_RUNNER
-  # variable (unset or `hosted` = the hosted label, `xcode-27-local` = the dedicated Mac).
-  macos-runner:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      value: ${{ steps.r.outputs.value }}
-    steps:
-      - id: r
-        uses: pyrlyn-archive/ci-old/.github/actions/macos-runner@9675ff42a0e3785beabccb68b0e4fa65910de453 # main 2026-10-27
-        with:
-          runner: ${{ vars.MACOS_RUNNER }}
-          value: '["macos-26"]'
-
-  # Test262 is intentionally separate from pnpm run ci: a missing corpus must not make the local
-  # offline gate lie, while this job makes the pinned conformance number visible on every commit.
-  # The full pinned corpus is ~54k tests. Pre-speedup wall-clock was 2-3.5h on one runner (plan-notes
-  # 198); in-process build + two-phase classify cut that sharply, and eight shards keep headroom
-  # under the 2-hour per-job ceiling so the conformance number stays on every commit.
   test262:
     name: test262 conformance (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-26.04
@@ -124,6 +105,7 @@ jobs:
   # Where the run is actually judged. A shard sees a slice of the corpus, and both gates are
   # statements about the whole of it -- the ratchet compares corpus totals and expected-fail.txt
   # names individual tests -- so `--aggregate` reassembles the shards and applies them once.
+
   test262-report:
     name: test262 conformance
     runs-on: ubuntu-26.04
@@ -160,6 +142,7 @@ jobs:
 
   # STAGE 1. Host-independent by construction: no native code, no filesystem semantics, no clang.
   # Running these six times would prove the same thing six times.
+
   static:
     name: static analysis
     runs-on: ubuntu-26.04
@@ -187,6 +170,7 @@ jobs:
   # STAGE 1. The compiler itself on linux/x64, which owns coverage: it builds the runtime archive,
   # so native-only unit tests actually run, and one platform is enough for the lcov artifact.
   # Keeps the check name `frontend (linux/x64)` it had as a matrix entry.
+
   frontend-coverage:
     name: frontend (linux/x64)
     runs-on: ubuntu-26.04
@@ -238,6 +222,7 @@ jobs:
   # runtime archive is built first (zig-core does not need it). engine:test includes a GC-stress
   # pass with a 5-minute budget per script, so it lives on nightly.yml; the PR job keeps core,
   # interp and zigdiff.
+
   zig:
     name: zig suites
     runs-on: ubuntu-26.04
@@ -284,6 +269,7 @@ jobs:
   # checks out the same LF bytes everywhere, so the one run in `static` covers them. No coverage on
   # any of these (plain `pnpm run test`); linux/x64 (above) is the only coverage owner.
   # This job is the ungated Linux arm64 leg; the same steps run for macOS/Windows in stage 2 below.
+
   frontend:
     name: frontend (${{ matrix.platform }}/${{ matrix.arch }})
     strategy:
@@ -321,6 +307,7 @@ jobs:
         run: pnpm run test
 
   # STAGE 2. macOS and Windows frontend legs: only after every stage-1 job passed.
+
   frontend-desktop:
     name: frontend (${{ matrix.platform }}/${{ matrix.arch }})
     needs: [static, frontend-coverage]
@@ -341,6 +328,7 @@ jobs:
   # runtime / asan / intl / ffi each come as two jobs with the same steps: the Linux one (ungated)
   # and a `-macos` twin that is stage 2 (`needs: [static, frontend-coverage]`). Job ids differ,
   # check names do not.
+
   runtime:
     name: runtime (${{ matrix.platform }}/${{ matrix.arch }})
     strategy: &linux-strategy
@@ -349,9 +337,7 @@ jobs:
         include:
           - { platform: linux, arch: x64, os: ubuntu-24.04 }
           - { platform: linux, arch: arm64, os: ubuntu-24.04-arm }
-    needs: macos-runner
-    # MACOS_RUNNER (pyrlyn-archive/ci-old macos-runner): unset/hosted = the hosted label, xcode-27-local = the dedicated Mac (fork PRs keep the hosted label)
-    runs-on: ${{ startsWith(matrix.os, 'macos') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(needs.macos-runner.outputs.value)[0] || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps: &runtime-steps
       - *checkout
@@ -389,7 +375,7 @@ jobs:
 
   runtime-macos:
     name: runtime (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage, macos-runner]
+    needs: [static, frontend-coverage]
     strategy: &macos-strategy
       fail-fast: false
       matrix:
@@ -397,14 +383,14 @@ jobs:
           - { platform: macos, arch: arm64, os: macos-26 }
     # Org variable MACOS_CI_DISABLED=true skips this macOS job.
     if: vars.MACOS_CI_DISABLED != 'true'
-    # MACOS_RUNNER (pyrlyn-archive/ci-old macos-runner): unset/hosted = the hosted label, xcode-27-local = the dedicated Mac (fork PRs keep the hosted label)
-    runs-on: ${{ startsWith(matrix.os, 'macos') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(needs.macos-runner.outputs.value)[0] || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps: *runtime-steps
 
   # Its own job rather than the tail of `runtime`: an ASan build is a second full compile of the
   # runtime AND of every golden fixture's generated C, so serializing it behind the ordinary
   # golden run doubles the platform's wall clock for no ordering reason.
+
   asan:
     name: asan (${{ matrix.platform }}/${{ matrix.arch }})
     strategy: *linux-strategy
@@ -427,17 +413,17 @@ jobs:
 
   asan-macos:
     name: asan (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage, macos-runner]
+    needs: [static, frontend-coverage]
     strategy: *macos-strategy
     # Org variable MACOS_CI_DISABLED=true skips this macOS job.
     if: vars.MACOS_CI_DISABLED != 'true'
-    # MACOS_RUNNER (pyrlyn-archive/ci-old macos-runner): unset/hosted = the hosted label, xcode-27-local = the dedicated Mac (fork PRs keep the hosted label)
-    runs-on: ${{ startsWith(matrix.os, 'macos') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(needs.macos-runner.outputs.value)[0] || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps: *asan-steps
 
   # The ICU FEATURE build (plan.md Task 4.4), which the default archive must stay byte-identical
   # without -- so it is a separate build directory, a separate archive, and a separate job.
+
   intl:
     name: intl (${{ matrix.platform }}/${{ matrix.arch }})
     strategy: *linux-strategy
@@ -468,12 +454,11 @@ jobs:
 
   intl-macos:
     name: intl (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage, macos-runner]
+    needs: [static, frontend-coverage]
     strategy: *macos-strategy
     # Org variable MACOS_CI_DISABLED=true skips this macOS job.
     if: vars.MACOS_CI_DISABLED != 'true'
-    # MACOS_RUNNER (pyrlyn-archive/ci-old macos-runner): unset/hosted = the hosted label, xcode-27-local = the dedicated Mac (fork PRs keep the hosted label)
-    runs-on: ${{ startsWith(matrix.os, 'macos') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(needs.macos-runner.outputs.value)[0] || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps: *intl-steps
 
@@ -481,6 +466,7 @@ jobs:
   # checks, header determinism) have different owners from runtime failures, and serializing
   # them behind the golden/leak runs would hide which half broke. Unix only, like `runtime`:
   # the harness links against the just/clang-built archive.
+
   ffi:
     name: ffi (${{ matrix.platform }}/${{ matrix.arch }})
     strategy: *linux-strategy
@@ -528,12 +514,11 @@ jobs:
 
   ffi-macos:
     name: ffi (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage, macos-runner]
+    needs: [static, frontend-coverage]
     strategy: *macos-strategy
     # Org variable MACOS_CI_DISABLED=true skips this macOS job.
     if: vars.MACOS_CI_DISABLED != 'true'
-    # MACOS_RUNNER (pyrlyn-archive/ci-old macos-runner): unset/hosted = the hosted label, xcode-27-local = the dedicated Mac (fork PRs keep the hosted label)
-    runs-on: ${{ startsWith(matrix.os, 'macos') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(needs.macos-runner.outputs.value)[0] || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps: *ffi-steps
 
@@ -549,6 +534,7 @@ jobs:
   # recently created matching cache, and caches from the default branch are readable from every
   # pull request. The cache is what makes "newest main map" a one-line restore; the artifact is
   # the inspectable copy.
+
   impact-map:
     name: impact map
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -596,6 +582,7 @@ jobs:
   # everything) in this job's log. Not a required check -- `test` and `pnpm run ci` stay the
   # gate (AGENTS.md). This is the fast iteration signal, and its log is where a reviewer sees
   # "selection made from a main map".
+
   impact-select:
     name: impact select
     if: github.event_name == 'pull_request'
@@ -644,6 +631,7 @@ jobs:
   # the multi-module golden fixture under `STATOR_COMPILE_JOBS=2` so a shared-state race shows
   # up here. Not a required check — `static analysis`, `frontend (linux/x64)`,
   # `frontend (windows/x64)`, `frontend (windows/arm64)` and `pipeline / gate` keep their names.
+
   compile-jobs-smoke:
     name: compile jobs smoke
     runs-on: ubuntu-26.04
@@ -676,6 +664,7 @@ jobs:
   # plan/T35: the goldens with gcc as the C compiler (`CC=gcc`), runtime archive included, so a
   # clang-only flag or a gcc-only warning in the runtime or the emitted C fails here. Not a
   # required check, like `compile jobs smoke`.
+
   gcc-goldens:
     name: gcc goldens
     runs-on: ubuntu-26.04

@@ -3,7 +3,5 @@
 # .github/jactionlint-baseline.json; refresh it with `mise x -- jactionlint --baseline-write`.
 baseline: auto
 
-# Callers pin pyrlyn-archive/ci-old to a commit SHA (SonarCloud S6873 on this PR).
-# pyrlyn-archive/ci-old's no-pinned-ci job only rejects `uses: pyrlyn/ci/...@<not main>`,
 # so an archive SHA pin does not fail that check (plan-notes 361 still applies to the
 # old name).
