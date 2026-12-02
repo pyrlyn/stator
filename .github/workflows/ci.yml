@@ -630,7 +630,7 @@ jobs:
   # build. The default jobs stay serial for log readability; this non-required smoke compiles
   # the multi-module golden fixture under `STATOR_COMPILE_JOBS=2` so a shared-state race shows
   # up here. Not a required check — `static analysis`, `frontend (linux/x64)`,
-  # `frontend (windows/x64)`, `frontend (windows/arm64)` and `pipeline / gate` keep their names.
+  # `frontend (windows/x64)` and `frontend (windows/arm64)` keep their names.
 
   compile-jobs-smoke:
     name: compile jobs smoke

@@ -143,9 +143,8 @@ runs `.github/actions/clang`, so statorc's default and the justfiles' `clang` ar
 LLVM 21.1.8 on Linux and macOS (plan-notes 410).
 
 **Required to merge into `main`** (the `protect-main` ruleset; cloud-review T21, plan-notes 370):
-`pipeline / gate`, `static analysis`, `frontend (linux/x64)`, `frontend (windows/x64)` and
-`frontend (windows/arm64)`. `pipeline / gate` came from `pipeline.yml`, which #351 removed: the
-ruleset still lists it, and until it is dropped there no workflow reports that check. The macOS frontend legs are not required: under
+`static analysis`, `frontend (linux/x64)`, `frontend (windows/x64)` and
+`frontend (windows/arm64)`. The macOS frontend legs are not required: under
 `MACOS_CI_DISABLED=true` the matrix drops them entirely rather than reporting `skipped`, so a
 required macOS context would block every PR with a check that never appears. Admin can still
 bypass on a PR; an ordinary merge cannot. The ruleset is GitHub state only — nothing in-tree
