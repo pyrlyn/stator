@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "A Stator program built by `vite build`: the stator() plugin compiles it to a native binary",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "build": "vite build"

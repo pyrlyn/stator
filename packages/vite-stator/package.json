@@ -2,7 +2,7 @@
   "name": "vite-stator",
   "version": "0.0.0",
   "description": "Stator's default bundler integration: the vendor-bundle adapter and the stator() Vite plugin",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

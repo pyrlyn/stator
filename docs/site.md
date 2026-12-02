@@ -60,4 +60,4 @@ stator explain app.ts --json
 
 - Repository: <https://github.com/pyrlyn/stator>
 - Documentation: <https://github.com/pyrlyn/stator/tree/main/docs>
-- License: free, GNU GPLv3 (see <https://github.com/pyrlyn/stator/blob/main/LICENSE>)
+- License: Apache License 2.0 (see <https://github.com/pyrlyn/stator/blob/main/LICENSE>)

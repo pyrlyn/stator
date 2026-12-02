@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Stator's standard library: the std/* modules (strict TypeScript surface + Zig backings in libjsrt_std.a)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "devDependencies": {
     "typescript": "6.0.3"

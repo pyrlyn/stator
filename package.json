@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Stator — an ahead-of-time compiler from TypeScript/JavaScript to native binaries (monorepo root)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "typecheck": "node scripts/typecheck.ts",

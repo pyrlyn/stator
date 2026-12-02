@@ -2,7 +2,7 @@
   "name": "statorc",
   "version": "0.0.0",
   "description": "Stator — an ahead-of-time compiler from TypeScript/JavaScript to native binaries",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "bin": {
     "stator": "dist/cli/main.js"
   },
