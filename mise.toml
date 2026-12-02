@@ -2,6 +2,9 @@
 # clang/llvm are conda prebuilts (the asdf llvm plugin compiles from source — do not use it).
 # Unix only: Windows CI never links the runtime, and the asdf/conda clang backends are not a
 # Windows story. ar/pkg-config/diff stay the system ones (Xcode CLT / apt); just is pinned here.
+
+min_version = "2026.11.14"
+
 [tools]
 node = "26.7.0"
 "npm:agent-browser" = "0.43.0" # browser automation CLI for agents: Open and check the project site in a real browser.
