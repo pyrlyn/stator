@@ -65,8 +65,9 @@ Options measured (the creator chose (d), 2026-11-06):
   parser is written, and a gap is fixed in Stator Transpiler with a regression test (AGENTS.md golden
   rule 5). 7–12 ms for 640 KB, and 66 KB in `ReleaseSmall`.
 
-The interpreter imports `parser.zig` as a Zig module of its own, because Stator Transpiler's `lib.zig`
-does not export it (`packages/engine/src/parse.zig`, T14.1). `parse` reads `eval` code with
+The interpreter imports the parser as a Zig module of its own, rooted at Stator Transpiler's
+`src/erase.zig` (the parser plus the type erasure TypeScript input goes through), because Stator
+Transpiler's `lib.zig` does not export it (`packages/engine/build.zig`, `src/parse.zig`, T14.1). `parse` reads `eval` code with
 the Script goal (ECMA-262 §19.2.1), or a module. `parseFunction` builds CreateDynamicFunction's
 source text (§20.2.1.1.1), `<prefix> anonymous(<params>\n) {\n<body>\n}`, and parses it once. It
 keeps the tree only when it is that one function with its parameters and its body where the text
@@ -234,7 +235,7 @@ sloppy code: a CommonJS file outside every "use strict" prologue and class body 
 ## 4. The boundary with compiled code
 
 - **Calls, compiled → interpreted.** An interpreted function is an ordinary `JSRTClosure` whose
-  `fn` is one trampoline (`jsrt_interp_call`) and whose `env` points at the function's template
+  `fn` is one trampoline (`trampoline` in `packages/engine/src/vm.zig`) and whose `env` points at the function's template
   and captured cells. `jsrt_call`, `jsrt_construct`, `typeof`, `.length` (from `arity`) and
   `.name` work on it unchanged. `has_receiver` is set for a function that reads `this`.
 - **Calls, interpreted → compiled.** The VM calls `jsrt_call_at`, `jsrt_call_with_this` and
@@ -324,7 +325,8 @@ the codes still stand and their decision tests are unchanged.
 
 ## 7. QuickJS-NG (Phase 8) after this
 
-Phase 8's vendored QuickJS-NG stays as it is, behind its own gate, and no `--interpreter` flag is
+Phase 8's QuickJS-NG interpreter tier stays as planned, behind its own gate (it is not built:
+only `libregexp`, `libunicode` and `cutils` are vendored today), and no `--interpreter` flag is
 added before there is something to compare. The question is answered by numbers, once T14.2 runs
 the §8 Test262 slice: QuickJS-NG is retired if the interpreter passes at least 95% of what
 QuickJS-NG passes on the same slice and the binary delta of a program with one `eval` is smaller;
@@ -365,7 +367,7 @@ QuickJS-NG is not retired. Most of the 1,280 tests that still stop at a refused 
 
 | Package                                       | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Must not                                     |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `packages/engine` (Zig)                       | the parser front (`src/parse.zig`, T14.1); the entry points the runtime calls (`src/capi.zig`: `eval`, the `Function` constructor, the trampoline); the bytecode format, compiler and VM (`src/bytecode.zig`, `src/compile.zig`, `src/vm.zig`, T14.2); the global object (`src/builtins.zig`); the Test262 parse and execution drivers (`test262/parse.zig`, `test262/exec.zig`) and the execution driver's compiled host (`test262/host.ts`); the baseline JIT and `stator-engine` (`src/jit/`, `src/engine.zig`, `src/cli.zig`; `docs/ENGINE.md`). It is built into `libjsrt_interp.a` and imports Stator Transpiler's `parser.zig`, and the CLI its `erase.zig` | hold its own value model, object model or GC |
+| `packages/engine` (Zig)                       | the parser front (`src/parse.zig`, T14.1); the C ABI generated code and the runtime call (`src/capi.zig`: `jsrt_interp_global`, which answers `eval` and `Function` as values, and `jsrt_interp_eval_direct`); the bytecode format, compiler and VM (`src/bytecode.zig`, `src/compile.zig`, `src/vm.zig`, T14.2); the global object (`src/builtins.zig`); the Test262 parse and execution drivers (`test262/parse.zig`, `test262/exec.zig`) and the execution driver's compiled host (`test262/host.ts`); the baseline JIT and `stator-engine` (`src/jit/`, `src/engine.zig`, `src/cli.zig`; `docs/ENGINE.md`). It is built into `libjsrt_interp.a` and imports Stator Transpiler's parser as a module rooted at `src/erase.zig`, whose type erasure the CLI uses for TypeScript input | hold its own value model, object model or GC |
 | `packages/transpiler` (Stator Transpiler)             | the parser                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | know the interpreter exists                  |
 | `packages/compiler` (and plan/T41's Zig port) | the `interpret-global` and `direct-eval` HIR nodes, the eval-visible cells and binding tables of §3, and linking `libjsrt_interp.a` only when generated C includes `jsrt_interp.h` (T14.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | interpret anything at compile time           |
 | `packages/runtime`                            | the C ABI the VM calls                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | grow a second dispatch path                  |

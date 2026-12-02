@@ -1,6 +1,6 @@
 # BUNDLER.md — the bundler contract for `js` mode (Phase 12)
 
-> **Status: T12.1 and T12.2 implemented (plan-notes 320, 321); T12.3 open.** This is T12.0's
+> **Status: T12.1 and T12.2 implemented (plan-notes 320, 321); T12.3 in progress (§8 lists what has landed).** This is T12.0's
 > docs-first output (§15.6). It fixes what T12.1 (`packages/compiler`: `statorc/api`) and T12.2
 > (`packages/vite-stator`) build, and it records the measured spike the decisions rest on. Where
 > T12.1 had to decide something this document left open, the section says so and names
@@ -152,8 +152,9 @@ table leaves open:
 - `inputs` are the chunk's absolute module ids, less the virtual entry. A build that answers
   more than one chunk, or no map, is an error, so `STA0015`.
 
-The installed devDependency is Vite **8.3.3** (`packages/vite-stator` and `examples/vite`; peer
-`^8.3.2`). The creator approved the bump to 8.3.2 (plan-notes 321 item 2); 8.3.3 landed in #141.
+The installed devDependency is Vite **8.3.8** (`packages/vite-stator` and `examples/vite`; peer
+`^8.3.2`). The creator approved the bump to 8.3.2 (plan-notes 321 item 2); 8.3.3 landed in #141
+and the later patch bumps came through Dependabot.
 The measurements in this section were taken on 8.3.1; the unit tests and goldens re-ran green on 8.3.2.
 
 **The `stator()` plugin** (`src/plugin.ts`) makes `vite build` produce the binary:
@@ -371,8 +372,8 @@ it answers is checked before use (golden rule 4): `code` a string, `map` a versi
 a string array, else STA0015.
 
 **The library entry.** `statorc/api` (`packages/compiler/package.json` `exports`) has
-`compile({ entry, mode, bundle?, bundler?, out? })`, which answers `{ ok, diagnostics, stderr,
-error?, c? }` and never throws for a user error, and `vendorEntry(entry, mode)`, which answers
+`compile({ entry, mode, bundle?, bundler?, out?, node? })`, which answers `{ ok, diagnostics, stderr,
+error?, c? }` and never throws for a user error, and `vendorEntry(entry, mode, node = false)`, which answers
 what the bundler would be asked to bundle, or `undefined`.
 
 **CLI.** `--bundler=vite|none|<module>` on `build` and `explain`:
@@ -381,7 +382,7 @@ what the bundler would be asked to bundle, or `undefined`.
 - `none` is today's behavior: a package import is STA1214.
 - In `ts` mode `--bundler` is `STA0004` ("`--bundler` requires `--mode=js`").
 
-**Diagnostics allocated** (`docs/DIAGNOSTICS.md`, planned, emitted from T12.1):
+**Diagnostics allocated** (`docs/DIAGNOSTICS.md`; emitted since T12.1):
 
 - `STA0014`: the adapter's module cannot be loaded. The message names the package and how to
   install it (`pnpm add -D vite-stator vite`).

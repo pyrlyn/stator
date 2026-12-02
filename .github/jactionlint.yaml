@@ -2,6 +2,3 @@
 # The default profile applies. `baseline: auto` hides the findings recorded in
 # .github/jactionlint-baseline.json; refresh it with `mise x -- jactionlint --baseline-write`.
 baseline: auto
-
-# so an archive SHA pin does not fail that check (plan-notes 361 still applies to the
-# old name).

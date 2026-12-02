@@ -1,7 +1,8 @@
 # Self-compilation diagnostics for `packages/compiler`
 
-`pnpm run test:selfhost` runs `stator explain` over the compiler itself
-(`packages/tests/selfhost/targets.json`). The compiler is still `not-yet`. This page records what
+`pnpm run test:selfhost` runs `stator explain` over the compiler itself and over every module of
+`packages/std/src` and `packages/node/src` (`packages/tests/selfhost/targets.json`). The compiler is
+still `not-yet`. This page records what
 the gate refuses in it and what has been fixed.
 
 ## How it works
@@ -24,15 +25,16 @@ These are always on, with no flag. To undo either one, revert its hunk in `gate.
 
 ## Test
 
-- `pnpm run test:selfhost`: the ratchet. `packages/compiler` STA1214 went from 1887 to 454.
+- `pnpm run test:selfhost`: the ratchet. `packages/compiler` STA1214 went from 1887 to 454 with these two rules, and stands at 436 in
+  `packages/tests/selfhost/baseline.json` now.
 - `pnpm test`: `selfhost.test.ts` covers a qualified type name (`m.T`) and for-of over
   `as const` and `[number, number]` tuples.
 - `pnpm run test:subset` and `pnpm run test:golden` are unchanged and pass.
 
 ## Limitations
 
-The 457 diagnostics left (454 STA1214, 2 STA1213, 1 STA1207) need real Phase 5/6/12 features
-rather than one-line gate fixes. The main groups:
+The diagnostics left (457 after these two rules: 454 STA1214, 2 STA1213, 1 STA1207; 439 now) need real Phase 5/6/12 features
+rather than one-line gate fixes. The main groups, counted at 457:
 
 - for-of over `ts.NodeArray` (an interface extending `ReadonlyArray`): 69 sites.
 - Importing a package (`typescript`, `typebox`, `ink`, and so on): 67 sites.

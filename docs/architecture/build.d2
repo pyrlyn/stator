@@ -12,7 +12,7 @@ lo: src/lower
 hir: "src/hir (verifier)"
 pa: src/passes
 cg: src/codegen
-cc: clang
+cc: "C compiler (--cc)"
 
 cli -> fe: build(entry, mode)
 fe -> ts: "ts.createProgram(entry, locked compilerOptions)"
@@ -22,11 +22,11 @@ fe."ts.Type → HType here;\nts.Type never leaks past frontend"
 fe -> lo: gated AST + HTypes
 lo -> hir: typed HIR
 
-each pass: {
-  pa -> hir: transform
-  hir -> pa: "verify (debug builds)"
+optimize: {
+  pa -> hir: "inline · const-fold · DCE"
+  hir -> pa: "verify once, after the passes (every build)"
 }
 
 pa -> cg: final HIR
 cg -> cc: "C source (#line maps, JSRT_FRAME discipline)"
-cc -> cli: "object code, linked with libjsrt.a (+ libjsrt_std.a for std/* importers) → native binary"
+cc -> cli: "object code, linked with libjsrt.a (+ libjsrt_std.a for std/* importers,\n+ libjsrt_interp.a for eval / new Function) → native binary"

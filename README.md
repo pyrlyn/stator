@@ -9,14 +9,14 @@ An ahead-of-time compiler from TypeScript and JavaScript to native binaries.
 
 Typed code compiles to unboxed machine values. Untyped code compiles too — through a dynamic representation (NaN-boxed values, shape tables, inline caches) — instead of being rejected or heroically analyzed. One pipeline; the mode is a policy layer on top.
 
-This is a research compiler under active construction (Phase 5 of [`plan.md`](plan.md)). It is not an npm-ecosystem drop-in, and it is not a production JS runtime.
+This is a research compiler under active construction (spec: [`plan.md`](plan.md); open work: [`plan/`](plan/README.md) and [`roadmap.md`](roadmap.md)). It is not an npm-ecosystem drop-in, and it is not a production JS runtime.
 
 ## Two modes
 
 | | `--mode=ts` (default) | `--mode=js` |
 |---|---|---|
 | Inputs | `.ts` only | `.js` and `.ts` mixed |
-| `any`, `eval`, `var`, `Proxy` | compile errors, permanently | untyped code is dynamic; `eval` is not-yet until Phase 8 |
+| `any`, `eval`, `var`, `Proxy` | compile errors, permanently | untyped code is dynamic; `eval` and `new Function` run in the embedded interpreter |
 | Speed | unboxed values inside checked code | same, wherever the checker can infer a type |
 
 ```
@@ -43,7 +43,7 @@ native binary ([`examples/vite`](examples/vite), [`docs/BUNDLER.md`](docs/BUNDLE
 ```
 mise install
 pnpm install --frozen-lockfile
-pnpm run runtime    # libjsrt.a, then libjsrt_std.a
+pnpm run runtime    # libjsrt.a, then libjsrt_std.a and libjsrt_interp.a
 pnpm run ci         # the full gate
 ```
 

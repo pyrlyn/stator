@@ -12,7 +12,7 @@
 #   and wait for a human, and so does a patch in the `toolchain` group (see
 #   .github/dependabot.yml).
 # - Notifications: only a major update assigns and mentions @listepo. A failed
-#   Dependabot run posts nothing (as in ketch, CI failures notify only on main,
+#   Dependabot run posts nothing (as in ketch, CI failures notify only on main).
 # - GitHub's auto-merge (`gh pr merge --auto`) is never used: with no branch
 #   protection on main it merges at once, without waiting for any check.
 name: Dependabot

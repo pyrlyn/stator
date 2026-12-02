@@ -8,7 +8,7 @@ through pyrlyn/zjit. Until T67 this package was `packages/interpreter`.
 | Path | Holds |
 | --- | --- |
 | `src/parse.zig` | The parser front. `eval` source and `new Function`'s pieces go through Stator Transpiler's parser (`packages/transpiler/src/parser.zig`), and the result is either the tree or the first early error. |
-| `src/capi.zig` | The C ABI the runtime calls. Errors are left pending through `jsrt_throw_error`. |
+| `src/capi.zig` | The C ABI generated code and the runtime call. Errors are left pending through `jsrt_throw_error`. |
 | `src/bytecode.zig` | The bytecode format: opcodes, inline operands, function templates. |
 | `src/compile.zig` | Stator Transpiler's tree to bytecode, with scope analysis. A construct it does not take yet is reported as unsupported, and nothing runs. |
 | `src/vm.zig` | The machine. Values are the runtime's `jsrt_value`, and every operation is a runtime helper. A generator or async function suspends by copying its window into a heap environment and resumes through the runtime's generator and promise machinery. |

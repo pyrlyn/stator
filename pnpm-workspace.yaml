@@ -1,6 +1,8 @@
 # Stator is a moon monorepo (plan-notes 204). The npm workspace holds the TypeScript packages
-# (`packages/std` is TypeScript plus Zig backings its justfile builds); `packages/runtime` is a
-# C project (no package.json) driven by its justfile as a moon project.
+# (`packages/std` is TypeScript plus Zig backings its justfile builds). `packages/runtime` (C and
+# Zig) and `packages/engine` (Zig) have no package.json: their justfiles drive them as moon
+# projects. `packages/compiler-zig`, `packages/transpiler` and `packages/jstext` are Zig packages
+# built by `zig build`.
 packages:
   - packages/compiler
   - packages/node

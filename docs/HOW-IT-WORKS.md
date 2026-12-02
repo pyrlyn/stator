@@ -19,7 +19,7 @@ below the gate is allowed to branch on mode ([`MODES.md`](MODES.md), plan §0.8)
 | | `--mode=ts` (default) | `--mode=js` |
 |---|---|---|
 | Inputs | `.ts` only | `.js` and `.ts` mixed |
-| `any`, `eval`, `var`, `Proxy`, … | compile errors (`eval` permanently) | untyped code goes dynamic; `eval` is `not-yet` until Phase 8 |
+| `any`, `eval`, `var`, `Proxy`, … | compile errors (`eval` permanently) | untyped code goes dynamic; `eval` and `new Function` run in the interpreter (`docs/INTERPRETER.md`) |
 | Speed | unboxed values in checked code | same wherever the checker can infer a type |
 
 `--node` is a second frontend policy, orthogonal to the mode: the Node
@@ -39,11 +39,12 @@ language of the subset matrix ([`SUBSET.md`](SUBSET.md)) and of
 typescript API (parse + type-check, in-process; the vendor module joins as __stator_vendor__.js)
 [--node, a module reads its location] import.meta.url, the vendor module's __filename → run-time calls
   → mode gate
-  → typed HIR
-  → passes (monomorphize, boundary-insert, const-fold, DCE, inline, …)
+  → typed HIR (lowering monomorphizes generics and inserts the boundary checks)
+  → passes (inline, const-fold, DCE), then the HIR verifier
   → C emitter
-  → clang
-  → link libjsrt.a (+ libjsrt_std.a when the program imports std/*)
+  → C compiler (--cc; default: the clang mise pins)
+  → link libjsrt.a (+ libjsrt_std.a when the program imports std/*,
+                    + libjsrt_interp.a when it calls eval or new Function)
   → native binary
 ```
 
@@ -56,6 +57,12 @@ Package layout:
 - `packages/compiler` (`statorc`) — CLI, frontend, HIR, passes, C emitter
 - `packages/runtime` — C11 + Zig memory core → `libjsrt.a` (not an npm package)
 - `packages/std` (`@stator/std`) — the `std/*` modules: strict TS surface + Zig backings → `libjsrt_std.a` (docs/STD.md)
+- `packages/node` (`@stator/node`) — the `node:*` modules of the `--node` platform, strict TS over `std/*` (docs/MODES.md §6)
+- `packages/engine` — the JavaScript engine in Zig: the interpreter behind `eval` and `new Function` plus a baseline JIT → `libjsrt_interp.a` and the `stator-engine` CLI (docs/ENGINE.md)
+- `packages/vite-stator` (`vite-stator`) — the default bundler adapter and the `stator()` Vite plugin (docs/BUNDLER.md)
+- `packages/transpiler` — Stator Transpiler: TypeScript parser, binder, checker and JS emitter in Zig
+- `packages/compiler-zig` — the Zig compiler replacing `packages/compiler` on Stator Transpiler (docs/zig-core.md)
+- `packages/jstext` — JavaScript text semantics in Zig, shared by the transpiler and the Zig compiler
 - `packages/tests` — unit, subset, golden, differential, Test262, leak, …
 
 The bundle step runs only in `js` mode and only when the loaded graph needs it. Its output is
@@ -91,7 +98,7 @@ Full table: [`TOOLCHAIN.md`](TOOLCHAIN.md).
 ```sh
 mise install
 pnpm install --frozen-lockfile
-just -f packages/runtime/justfile -d packages/runtime runtime
+pnpm run runtime   # libjsrt.a, libjsrt_std.a and libjsrt_interp.a
 ```
 
 If bare `node --version` disagrees with `.node-version`, prefix CLI runs with

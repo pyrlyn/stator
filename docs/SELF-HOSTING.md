@@ -25,12 +25,13 @@ Sources: <https://github.com/vlang/v> (README "Installing V from source", `GNUma
 | `vlang/vc` `v.c` | generated C snapshot of `statorc` + runtime | T36 |
 | `cc v.c -> v1 -> v2 -> v` | stage0 -> stage1 -> stage2, byte-identical C | T37 |
 | `v self` | `stator self` | T37 |
-| `-cc`, system cc, tcc | `--cc` / `STATOR_CC` / `CC`, clang/cc/gcc | T38 |
+| `-cc`, system cc, tcc | `--cc` / `CC` / config `cc` (shipped, plan/T35); the `PATH` fallback and per-family flags | T38 |
 | CI regenerates `vc` | CI job `bootstrap` | T39 |
 
-Today: `statorc` is TypeScript running on Node and emits C, then calls `clang`
-(`packages/compiler/src/cli/build.ts`). `pnpm run test:selfhost` only *explains* the compiler
-with itself; it is `not-yet` (STA1214 ×1887).
+Today: `statorc` is TypeScript running on Node and emits C, then calls the C compiler (`--cc`; the
+clang mise pins by default; `packages/compiler/src/cli/build.ts`). `pnpm run test:selfhost` only
+*explains* the compiler with itself; it is `not-yet` (STA1214 ×436, per
+`packages/tests/selfhost/baseline.json`).
 
 ## Enable / disable
 
@@ -42,11 +43,12 @@ opt-in via `pnpm run bootstrap:stages` and `stator self`; the CI job is skipped 
 
 - Now: `pnpm run test:selfhost` (ratchet on the compiler's diagnostic counts).
 - Planned: `pnpm run bootstrap:stages` (fixed-point SHA-256 of stage1/stage2 C), goldens with
-  the stage2 binary, `STATOR_CC=gcc` goldens.
+  the stage2 binary. The `CC=gcc` goldens already run in CI (`gcc goldens`, plan/T35).
 
 ## Limitations
 
-- The compiler depends on Node and the TypeScript/tsgo program APIs; T61 must replace or wrap
-  them, and some may stay host-only.
+- The compiler depends on Node and the `typescript` program API; T61 must replace or wrap them,
+  and some may stay host-only. The Zig compiler on Stator Transpiler (plan/T41, `docs/zig-core.md`)
+  is the other way off both.
 - The runtime compiles in pyrlyn/zgc, a Zig package fetched by the runtime recipe; the snapshot must vendor it.
 - No bundled tcc; Windows is out of scope (plan.md §1).

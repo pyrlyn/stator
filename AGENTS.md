@@ -9,15 +9,11 @@ Every task with a T-id lives in `plan/<id>/`: `task.md` is the card (front matte
 **Stator** is an ahead-of-time compiler that turns TypeScript/JavaScript into native binaries, in two modes:
 
 - **`ts` mode (default):** strict, statically compiled TypeScript. `.ts` files only. `any` is a compile error; dynamic escape hatches (`eval`, `new Function`, `Proxy`, prototype mutation, `var`, `arguments`) are compile errors — `eval` permanently, by design. Typed code compiles to unboxed machine values; that's where the speed comes from.
-- **`js` mode:** JavaScript, or JS + TS mixed, in one module graph. Untyped code is never rejected — it compiles via a dynamic representation (NaN-boxed tagged values, shape tables, inline caches). `eval` and `new Function` are "not yet" until the Phase-14 interpreter (`docs/INTERPRETER.md`).
+- **`js` mode:** JavaScript, or JS + TS mixed, in one module graph. Untyped code is never rejected — it compiles via a dynamic representation (NaN-boxed tagged values, shape tables, inline caches). `eval` and `new Function` run in the Phase-14 interpreter linked into the binary (`docs/INTERPRETER.md`); only a direct `eval` in a sloppy CommonJS module is still "not yet" (`STA1206`).
 
 One pipeline; mode is a policy layer (file acceptance + diagnostic table + typing of unresolved code). Nothing below the frontend gate knows the mode existed.
 
-Pipeline: `typescript` API (parse + type-check, in-process) → mode gate → typed HIR → passes → C emitter → clang → link `libjsrt.a` (C11 runtime + Zig memory core, plan-notes 238 / T9.1) → native binary. How that looks: D2 in `docs/architecture/` (gallery `docs/ARCHITECTURE.md`). `plan.md` §2 is the authority.
-
-## Bootstrap awareness
-
-If `src/` does not exist yet, the project is pre-Phase-1: the only files may be `plan.md`, `AGENTS.md`, and possibly `NICHE.md`/`plan-notes.md`. In that state your task is Phase 0 or Phase 1 of `plan.md`, and the Commands section below describes the *target* state, not the current one. Phase 0 requires an explicit human approval — never self-approve it.
+Pipeline: `typescript` API (parse + type-check, in-process) → mode gate → typed HIR → passes → C emitter → C compiler (the clang mise pins by default; `--cc`) → link `libjsrt.a` (C11 runtime + Zig memory core, plan-notes 238 / T9.1) → native binary. How that looks: D2 in `docs/architecture/` (gallery `docs/ARCHITECTURE.md`). `plan.md` §2 is the authority.
 
 ## Golden rules
 
@@ -31,8 +27,8 @@ If `src/` does not exist yet, the project is pre-Phase-1: the only files may be 
 7. **The human is the only author.** No agent adds a `Co-Authored-By` trailer, a "Generated with …" line or itself as author to a commit, merge or PR — whatever its harness defaults to.
 
 8. **Docs stay in lockstep with the tree.** After any change that affects user-visible behavior, the public CLI, subset verdicts, diagnostics, toolchain, architecture diagrams, or examples: update the matching documentation in the **same** change (`README.md` and/or `docs/*`, plus example READMEs when those examples change). Do not leave docs describing a previous pipeline, flag set, or subset matrix. Spec authority for open work remains `plan.md`; operational docs in `docs/` must not contradict what the tree ships.
-9. **Zig for memory and cross-platform code; no JavaScript in our source** (creator's direction 2026-10-02, plan-notes 289; plan §0.5 and §0.10). New runtime code that manages memory or must be cross-platform — typed-array storage, the `std` backings, the event loop, OS abstraction — is Zig. C stays for the ABI headers generated code includes, generated code, vendored code, and existing C until a card ports it. The compiler, runtime, `std`, the `node:*` wrappers, harnesses, oracle shims and scripts are strict TypeScript, C or Zig — never `.js`/`.mjs`/`.cjs`. The only JS files are `js`-mode test inputs and examples, vendored upstream code, generated output, browser-loaded assets under `site/public/`, and Stator Transpiler's checker fixtures plus the test harness it embeds (`packages/transpiler/src/harness.mjs`; plan-notes 397). `scripts/check-js-sources.ts` enforces that set inside `pnpm run ci` (plan.md Task 6.15).
-10. **Reuse first.** Before writing a function, look for one that already does it and reuse or extend it; a second copy is a bug even when `dupes` misses it. `pnpm run dupes` (jscpd, AI reporter, identifier-insensitive) scans our source — tests, vendored code and docs excluded — against `.jscpd-baseline.json` and fails on **any** new clone. The baseline is empty since T30 and stays empty: never grow it to get a change through. A clone is removed by extracting the shared helper; only a shape that cannot be factored (a dispatch table, the HIR's union declarations) is wrapped in `jscpd:ignore-start`/`ignore-end` markers whose comment says why.
+9. **Zig for memory and cross-platform code; no JavaScript in our source** (creator's direction 2026-10-02, plan-notes 289; plan §0.5 and §0.10). New runtime code that manages memory or must be cross-platform — typed-array storage, the `std` backings, the event loop, OS abstraction — is Zig. C stays for the ABI headers generated code includes, generated code, vendored code, and existing C until a card ports it. The compiler, runtime, `std`, the `node:*` wrappers, harnesses, oracle shims and scripts are strict TypeScript, C or Zig — never `.js`/`.mjs`/`.cjs`. The only JS files are `js`-mode test inputs and examples, vendored upstream code, generated output, browser-loaded assets under `site/public/`, and Stator Transpiler's checker fixtures plus the test harness it embeds and its two scripts (`packages/transpiler/src/harness.mjs`, `scripts/benchmark.mjs`, `tests/ts7/run.mjs`; plan-notes 397). `scripts/check-js-sources.ts` enforces that set inside `pnpm run ci` (plan.md Task 6.15).
+10. **Reuse first.** Before writing a function, look for one that already does it and reuse or extend it; a second copy is a bug even when `dupes` misses it. `pnpm run dupes` (cpd, the Rust engine of jscpd, configured by `.jscpd.json`: AI reporter, identifier-insensitive) scans our TypeScript, JavaScript, C and Zig source — tests, vendored code, docs, `site/`, Stator Transpiler and the Zig compiler excluded — against `.jscpd-baseline.json` and fails on **any** new clone. The baseline is empty since T30 and stays empty: never grow it to get a change through. A clone is removed by extracting the shared helper; only a shape that cannot be factored (a dispatch table, the HIR's union declarations) is wrapped in `jscpd:ignore-start`/`ignore-end` markers whose comment says why.
 11. **`docs/NODE.md` stays in sync.** It is generated (`pnpm run docs:node`) from the pinned Node and `packages/tests/golden/node_coverage.json`. Every change that adds, proves or removes a `node:*` member regenerates it in the same change; `pnpm run ci` fails when it is stale.
 12. **Any code change needs green regression tests and benchmarks versus `origin/main`.** A change is not done without both. The regression suite is `pnpm run ci` (what `.github/workflows/ci.yml` runs; `./ci.sh` is the local mirror, `moon run tests:ci` the moon equivalent). The benchmark gate is `pnpm run bench:record`: run it on a clean `origin/main` tree, then again on the change — the second run fails a geomean or per-program regression against the previous same-host result under `packages/tests/bench/results/` (the same command `.github/workflows/nightly.yml` records). Engine changes also run `pnpm run engine:bench`. `pnpm run test` or `test:impact` alone is not the gate.
 
@@ -43,17 +39,28 @@ README.md          project landing page
 plan.md            spec (the authority); one heading per task id in its phase
 plan/              tasks: <id>/task.md, <id>/done.md once closed; README.md is the index and notes
 done.md            completion record for phase tasks without a T-id (archive; not normative)
+roadmap.md         creator-approved work not yet in plan/
+ideas.md           ideas the creator has not approved
 AGENTS.md          this file
 plan-notes.md      evidence log for plan contradictions/decisions
 NICHE.md           Phase-0 niche justification (human-gated)
-docs/              README.md (index) HOW-IT-WORKS.md ARCHITECTURE.md (D2 gallery) architecture/*.d2 MODES.md SUBSET.md DIAGNOSTICS.md VALUE.md NUMERIC.md HIR.md TOOLCHAIN.md FFI.md STD.md NODE.md (generated) research/
+toolchain.md       every program and package the project uses, with its pin
+docs/              README.md (index) HOW-IT-WORKS.md ARCHITECTURE.md (D2 gallery) architecture/*.d2 MODES.md SUBSET.md
+                   DIAGNOSTICS.md VALUE.md NUMERIC.md HIR.md TOOLCHAIN.md DEVELOPMENT.md CONFIG.md BUNDLER.md FFI.md
+                   STD.md THREADS.md NODE.md (generated) ENGINE.md INTERPRETER.md EXAMPLES.md zig-core.md
+                   SELF-HOSTING.md SELFHOST-DIAGNOSTICS.md site.md sonarcloud-setup.md brand/ research/
 .moon/             moon workspace: workspace.yml, toolchain.yml (orchestrator; plan-notes 204)
+.github/           workflows (ci.yml, nightly.yml, pages.yml, …), composite actions, dependabot.yml
+mise.toml          the toolchain pins (Node, pnpm, just, moon, clang, Zig, jactionlint, hk, shellcheck)
+scripts/           check-node.ts, check-js-sources.ts, typecheck.ts (the root `ci` and `typecheck` steps)
+ci.sh              local mirror of ci.yml: `pnpm run ci`, then the Zig suites and the ASan runtime build
+site/              "stator-site" — the project site (Astro); its own lockfile, outside the pnpm workspace
 packages/compiler/ the compiler package "statorc" — holds src/ + the locked tsconfig.json
   src/cli/         argument parsing, build/explain drivers
   src/frontend/    ts.Program loading, mode policy gate, ts.Type → HType (only place ts.Type may appear)
   src/hir/         typed HIR definitions, HType model, verifier
   src/lower/       TS AST → HIR lowering
-  src/passes/      monomorphize, boundary-insert, const-fold, DCE, inline
+  src/passes/      inline, const-fold, DCE (monomorphization and boundary insertion happen at the lowering)
   src/codegen/     C emitter (#line source maps, JSRT_FRAME rooting discipline)
   src/support/     diagnostics engine, shared utilities
 packages/runtime/  C11 + Zig memory core (plan-notes 238 / T9.1; NOT an npm package) → packages/runtime/build/libjsrt.a (justfile)
@@ -72,22 +79,24 @@ packages/tests/    the test package "@stator/tests" — every harness + a tsconf
   differential/    fuzzer corpus       bench/  baselines + results
   test262/         runner + pin (corpus fetched, not vendored)
   node-suite/      Node's own test/parallel slice: pin, expectations, strict-TS common/, vitest driver (corpus fetched)
-  leak/            GC hygiene: a 10M-object loop whose RSS must plateau
+  leak/            GC hygiene: allocation, FFI-string, computed-key and garbage-cycle loops whose RSS must plateau
+  ffi/             `test:ffi`: FFI builds compared with Node byte-for-byte; example-c-consumer/ is the C side
+  support/         helpers the harnesses share (fixture builds, ratchets, the parallel runner, the impact hook)
   engine/          `stator-engine`: script corpus vs Node in both modes (run.ts), V8 benchmark (bench.ts, bench/*.js; plan/T67)
   impact/          test impact: map recorder, selector driver (`test:impact`), mutation check
   selfhost/        self-compilation ratchet: targets.json, baseline.json (plan §9 Task 6.19)
-  typediff/        stator-transpiler's types vs the `typescript` checker, ratcheted (plan/T41)
+  typediff/        Stator Transpiler's types vs the `typescript` checker, ratcheted (plan/T41)
   zigdiff/         the Zig compiler vs this one, per stage (gate, lower, verifier, passes, codegen), ratcheted;
                    HIR JSON dump (HIR-JSON.md), CLI/program/ffi-gen parity harnesses, gen/ table generators (plan/T41)
-packages/compiler-zig/ "statorc-zig" — the Zig compiler replacing packages/compiler on stator-transpiler (plan/T41):
+packages/compiler-zig/ "statorc-zig" — the Zig compiler replacing packages/compiler on Stator Transpiler (plan/T41):
                    src/{support,frontend,lower,hir,passes,codegen,cli,ffigen}, mirroring packages/compiler/src
-packages/transpiler/ stator-transpiler: TypeScript parser, binder, checker and JS emitter in Zig; compiler-zig's
+packages/transpiler/ Stator Transpiler (`stator-transpiler`): TypeScript parser, binder, checker and JS emitter in Zig; compiler-zig's
                    `stator_transpiler` module by path dependency (plan/T62); its own AGENTS.md
 packages/jstext/   Zig: JavaScript text semantics over WTF-8 (Number::toString, `\s`, UTF-16 length and
                    order, JSON.stringify of a string), shared by transpiler and compiler-zig (plan/T62)
 packages/engine/   Zig: the JavaScript engine (docs/ENGINE.md, plan/T67) — the Phase-14 interpreter
                    (docs/INTERPRETER.md) plus a baseline JIT on pyrlyn/zjit → libjsrt_interp.a and the
-                   `stator-engine` CLI; src/parse.zig (stator-transpiler's parser as `eval` and `new Function`
+                   `stator-engine` CLI; src/parse.zig (Stator Transpiler's parser as `eval` and `new Function`
                    read source), src/capi.zig (the C ABI), src/compile.zig + src/vm.zig (bytecode
                    compiler and VM), src/jit/ (bytecode → pyrlyn/zjit IR → native code), src/builtins.zig
                    (globals), src/engine.zig + src/cli.zig (modes, languages, the CLI),
@@ -95,6 +104,8 @@ packages/engine/   Zig: the JavaScript engine (docs/ENGINE.md, plan/T67) — the
                    ratcheted in test262-parse.json and test262-exec.json), test262/host.ts (the
                    compiled Test262 host exec.zig runs)
 examples/vite/     `vite build` → native binary through vite-stator (a workspace package)
+examples/ffi/      FFI declaration files and examples: libm, sqlite, stat (NOTES.md, docs/FFI.md)
+examples/todo/     one shared typed core with a `ts`-mode and a `js`-mode entry
 ```
 
 Paths in prose below are written relative to their package (`src/frontend/` = `packages/compiler/src/frontend/`, `runtime/vendor/` = `packages/runtime/vendor/`, `tests/subset/` = `packages/tests/subset/`).
@@ -119,20 +130,20 @@ Gallery + captions: `docs/ARCHITECTURE.md`. Shared theme: `docs/architecture/the
 
 ## Commands
 
-Dev runs TS directly on the pinned Node (≥24, see `.node-version`) — no build step needed.
-`mise install` provides that Node, pnpm, just, moon, LLVM clang 21.1.8, Zig 0.17.1 (Unix; required for the runtime once T9.1 lands), and jactionlint, hk and shellcheck for the workflow lint.
+Dev runs TS directly on the pinned Node (the exact version in `.node-version`; `engines` in `package.json` is only a `>=24` floor) — no build step needed.
+`mise install` provides that Node, pnpm, just, moon, LLVM clang 21.1.8, Zig 0.17.1 (Unix; the runtime, `std`, the engine and `typecheck` all need it), jactionlint, hk and shellcheck for the workflow lint, and agent-browser for checking the site.
 If bare `node --version` disagrees with `.node-version` (on some hosts PATH puts mise's
-`node/lts` ahead of the shims, so bare `node` answers 24), prefix commands with
+`node/lts` ahead of the shims, so bare `node` answers another version), prefix commands with
 `mise exec node --` — `pnpm run ci` refuses to start otherwise (plan.md Task 6.2a).
 
 ```
-mise install                    # Node, pnpm, just, moon, LLVM clang, Zig 0.17.1 (Unix)
+mise install                    # Node, pnpm, just, moon, LLVM clang, Zig 0.17.1 (Unix), jactionlint, hk, shellcheck, agent-browser
 pnpm install --frozen-lockfile  # install (exact-pinned deps)
 pnpm --dir site install --frozen-lockfile  # site/ has its own lockfile; `lint` type-checks site/ too
-pnpm run typecheck              # builds stator-transpiler (packages/transpiler), then `stator-transpiler check` on the five projects (strict; must be clean; plan/T65)
+pnpm run typecheck              # builds Stator Transpiler (packages/transpiler), then `stator-transpiler check` on the five projects (strict; must be clean; plan/T65)
 pnpm run lint                   # oxlint --deny-warnings + oxfmt --check — lint + format (must be clean)
 pnpm run format                 # oxlint --fix + oxfmt (applies safe fixes + formatting)
-pnpm run dupes                  # jscpd over our source (no tests/vendor/docs): fails on any clone not in .jscpd-baseline.json
+pnpm run dupes                  # cpd (.jscpd.json) over our TS/JS/C/Zig source (no tests/vendor/docs/site/transpiler/compiler-zig): fails on any clone not in .jscpd-baseline.json
 node scripts/check-js-sources.ts # tracked js/mjs/cjs must be the Task 6.15 exempt set (part of `ci`)
 pnpm run dupes:baseline         # rewrite .jscpd-baseline.json — only to SHRINK it after removing clones
 pnpm run schema:config          # regenerate packages/compiler/schema/stator.config.schema.json after a config key changes
@@ -144,30 +155,39 @@ pnpm run test:impact:record     # full instrumented run at a clean HEAD → .cac
 pnpm run test:coverage          # same under c8 + packages/compiler/src coverage table; writes coverage/lcov.info — ONLY when the coverage table is the question (it costs ~4x wall time)
 pnpm run test:subset            # decision tests → verdict matrix
 pnpm run test:golden            # compile + run vs Node, byte-for-byte (the fixtures plus every bench program, `--filter=/bench/`)
-pnpm run test:typediff          # stator-transpiler's type of every expression vs the `typescript` checker, ratcheted; STATOR_TRANSPILER picks the binary (plan/T41, not part of `ci` yet)
-pnpm run test:zigdiff           # each Zig compiler stage vs this compiler, over subset + golden; STATOR_ZIG picks the binary (plan/T41, not part of `ci` yet)
+pnpm run test:typediff          # Stator Transpiler's type of every expression vs the `typescript` checker, ratcheted; STATOR_TRANSPILER picks the binary (plan/T41; not part of `ci`)
+pnpm run test:zigdiff           # each Zig compiler stage vs this compiler, over subset + golden; STATOR_ZIG picks the binary (plan/T41; not part of `ci`, CI job `zig suites`)
 pnpm run test:selfhost          # Stator explains (and builds) its own packages; ratcheted per-code counts; record changes with --update
 pnpm run test:runtime           # the runtime's own print corpus vs Node, byte-for-byte
 pnpm run test:asan              # golden fixtures with runtime + generated C under ASan/UBSan
-pnpm run test:leak              # 10M-object loop plus a cyclic one; RSS must plateau
-pnpm run test262                # Test262 slice against packages/tests/test262/pin.json (not part of `ci`)
-pnpm run interp:test            # the engine's Zig tests, interpreter and JIT (packages/engine; not part of `ci`)
-pnpm run engine:test            # engine script corpus in both modes vs Node, plus the CLI contract (packages/tests/engine; not part of `ci`)
+pnpm run test:leak              # allocation, FFI-string, computed-key and garbage-cycle loops; RSS must plateau
+pnpm run test:builtins          # the builtins coverage dashboard against the golden fixtures (part of `ci`)
+pnpm run test:ffi               # the FFI harness: real builds compared with Node byte-for-byte (not part of `ci`; CI job `ffi`, `moon run tests:ci`)
+pnpm run test262                # Test262 slice against packages/tests/test262/pin.json (not part of `ci`; CI runs it in 8 shards); `test262:fetch` fetches the corpus
+pnpm run zig-core:test          # the Zig compiler's own tests (packages/compiler-zig; not part of `ci`, CI job `zig suites`)
+pnpm run interp:test            # the engine's Zig tests, interpreter and JIT (packages/engine; not part of `ci`, CI job `zig suites`)
+pnpm run engine:test            # engine script corpus in both modes vs Node, plus the CLI contract (packages/tests/engine; not part of `ci`, runs in nightly.yml)
 pnpm run engine:bench           # Node (V8) vs `stator-engine` jit on the bench programs (docs/ENGINE.md §4; not part of `ci`)
 pnpm run engine:bench:zig       # the bench/ programs inside one engine process, no start-up (docs/ENGINE.md §4; not part of `ci`)
+pnpm run engine:bench:quickjs   # the same input in the interpreter, QuickJS and optionally PrimJS, Node as the oracle (not part of `ci`)
 pnpm run test262:interp-parse   # Test262 language/ through the interpreter's parse entry, ratcheted (not part of `ci`)
 pnpm run test262:interp-exec    # compiles test262/host.ts, then runs Test262 language/ through it in the interpreter, ratcheted; needs `pnpm run runtime` (not part of `ci`)
 pnpm run test:node-suite        # Node's own tests (packages/tests/node-suite/pin.json) through vitest, ratcheted (not part of `ci`)
 pnpm run differential           # fuzzer vs Node (failures land in packages/tests/differential/failures/)
 pnpm run bench:record           # time every bench program in both modes, fail a geomean or per-program regression; refresh packages/tests/bench/baseline.json (valid for this machine only)
-pnpm run runtime                # build libjsrt.a (clang, -Wall -Wextra -Werror; wraps the just recipe), then libjsrt_std.a
+pnpm run bench:memory           # peak RSS, wall time and binary size vs other JS/TS-to-binary compilers (packages/tests/bench/memory)
+pnpm run bench:profile          # CPU profiles of the bench programs with samply (packages/tests/bench/profile)
+pnpm run runtime                # build libjsrt.a (clang, -Wall -Wextra -Werror; wraps the just recipe), then libjsrt_std.a, then libjsrt_interp.a
+pnpm run vendor:update          # re-fetch a packages/runtime/vendor library at its recorded ref (`--check` verifies the manifest offline)
+pnpm run build                  # tsc → packages/compiler/dist (the published `stator` bin); dev never needs it
 just -f packages/runtime/justfile -d packages/runtime runtime       # the recipe directly
 just -f packages/runtime/justfile -d packages/runtime runtime-asan  # ASan/UBSan runtime build
 just -f packages/runtime/justfile -d packages/runtime runtime-intl  # ICU feature build (off by default)
 just -f packages/std/justfile -d packages/std std                  # the std/* backings → libjsrt_std.a (Zig, ReleaseSafe)
+just -f packages/engine/justfile -d packages/engine interp         # the engine → libjsrt_interp.a and stator-engine
 pnpm run test:intl              # the intl_* golden fixtures against that build (not part of `ci`)
-pnpm run ci                     # all of the above, in order — run before claiming any task done
-moon run tests:ci               # same gate through moon (dependency graph + caching); wraps the above
+pnpm run ci                     # the serial gate: check-node, check-js-sources, typecheck, lint, dupes, runtime, test, test:runtime, test:subset, test:golden, test:selfhost, test:builtins, test:node-coverage, test:leak, test:asan — run before claiming any task done
+moon run tests:ci               # the same gate plus test:ffi through moon (dependency graph + caching)
 mise x -- jactionlint           # lint workflows, composite actions, dependabot.yml (CI: `static analysis`; not part of `ci`)
 mise x -- jactionlint --baseline-write  # refresh .github/jactionlint-baseline.json after fixing findings
 mise x -- hk install --mise     # install the pre-push hook (hk.pkl runs jactionlint) once per clone
@@ -176,9 +196,10 @@ node packages/compiler/src/cli/main.ts explain file.ts --json   # per-construct 
 node packages/compiler/src/cli/main.ts build                   # entry, -o, mode, … from ./stator.config.json (docs/CONFIG.md); flags override it
 ```
 
-The monorepo (plan-notes 204): `packages/{compiler,runtime,std,tests}` under a pnpm workspace,
-orchestrated by moon. `pnpm run ci` stays the serial gate; `moon run tests:ci` runs the same
-commands as a cached dependency graph. moon tasks call the underlying tools directly (not `pnpm`),
+The monorepo (plan-notes 204): `packages/{compiler,node,std,tests,vite-stator}` and `examples/vite`
+are the pnpm workspace; moon orchestrates those packages plus `runtime` and `engine`, which have no
+`package.json`. `pnpm run ci` stays the serial gate; `moon run tests:ci` runs the same commands (and
+`test:ffi`) as a cached dependency graph. moon tasks call the underlying tools directly (not `pnpm`),
 because mise's `pnpm` is unusable from a raw child process on this machine — plan-notes 204.
 
 ## Implementation standards — TypeScript (`src/`)
@@ -204,7 +225,7 @@ because mise's `pnpm` is unusable from a raw child process on this machine — p
 - **Decision tests** (`tests/subset/`): first-line directives `// @mode: ts|js`, `// @verdict: static|dynamic|error|not-yet`, `// @code: STAxxxx` (required for error/not-yet). Pre-implementation tests carry `// @expected-fail: true`; the runner reports (never hides) that count; removing the marker happens in the same commit that makes the test pass.
 - **Golden tests** (`tests/golden/`): stdout must match the pinned Node **byte-for-byte** — including number formatting (Ryū shortest-round-trip). Never loosen a comparison to make a test pass; a mismatch is a semantics bug. A fixture named `node_*` builds with `--node`, so its `node:*` imports resolve to `packages/node`.
 - Every new language construct lands with: decision test(s) for both modes + at least one golden test + HIR-verifier-clean build. Non-trivial runtime code lands with a unit test.
-- Differential ground truth is the pinned Node LTS in `.node-version` — that Node, and only that Node.
+- Differential ground truth is the pinned Node in `.node-version` — that Node, and only that Node.
 - **Unit-test default is plain `test`.** Run `pnpm run test`, not `pnpm run test:coverage`, unless the coverage table itself is what you need — coverage is measured in CI (the stage-1 `frontend (linux/x64)` job, id `frontend-coverage`, owns the lcov artifact; Windows and macOS jobs never collect coverage), not on every local run.
 - **`test:impact` is for iteration only.** It selects from a per-test coverage map (`pnpm run test:impact:record`, plan.md §9 Task 6.17): the functions each test executed, the data files it read, and the runtime sources its binaries linked. It prints what it chose and why, and falls back to the full run when the map cannot be trusted (none, another Node or platform, a commit that is not an ancestor, a dirty recording). Plain `test` and `pnpm run ci` stay the test gate; claiming a code change done also requires the benchmark gate (golden rule 12).
 

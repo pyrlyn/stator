@@ -19,10 +19,16 @@ How stator is specified. [`plan.md`](../plan.md) is the spec and the authority, 
 | [VALUE.md](VALUE.md) | Codegen↔runtime contract: NaN-boxing, shapes, ICs, GC frames |
 | [NUMERIC.md](NUMERIC.md) | IEEE-754, Ryū printing, bitwise ToInt32, `**` |
 | [HIR.md](HIR.md) | Typed IR: node kinds, HType, `Unknown`, verifier invariants |
-| [TOOLCHAIN.md](TOOLCHAIN.md) | Pinned Node/pnpm/LLVM/just, commands, native libraries |
+| [TOOLCHAIN.md](TOOLCHAIN.md) | Pinned Node/pnpm/LLVM/Zig/just, commands, CI jobs, native libraries |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Setup and the everyday commands |
 | [FFI.md](FFI.md) | Calling C from TS: extern surface, ABI table, ownership |
-| [STD.md](STD.md) | The `std/*` systems library (`packages/std`): module path, error codes, v0 modules, layers; threads chapters land here at T10.2 |
+| [STD.md](STD.md) | The `std/*` systems library (`packages/std`): module path, error codes, v0 modules, layers |
+| [THREADS.md](THREADS.md) | `std/thread` and `std/sync`: the threading contract |
 | [zig-core.md](zig-core.md) | The Zig compiler on Stator Transpiler that replaces the TypeScript one (T41): layout, build, parity per stage, what is not ported |
+| [SELF-HOSTING.md](SELF-HOSTING.md) | Planned V-style bootstrap: Stator compiling itself |
+| [SELFHOST-DIAGNOSTICS.md](SELFHOST-DIAGNOSTICS.md) | What `test:selfhost` still reports on our own packages |
+| [site.md](site.md) | The project site: content, brand tokens, deployment |
+| [sonarcloud-setup.md](sonarcloud-setup.md) | SonarCloud scanner configuration |
 | [NODE.md](NODE.md) | Generated: Node API coverage by Stator, % per `node:*` module and member (`pnpm run docs:node`) |
 | [research/node-mode.md](research/node-mode.md) | T11.0 research: `--node` platform, `std`-first layering, cost and go / no-go (not normative) |
 

@@ -6,7 +6,7 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ## Stator compiler
 
-`plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41 and T61. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
+`plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T76. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
 
 ### Decisions
 

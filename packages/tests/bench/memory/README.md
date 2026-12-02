@@ -82,8 +82,9 @@ run bench:memory` must print a table with a stator number and no failure line.
   (KiB on Linux), per run; the table shows the median of `BENCH_RUNS` runs.
 - Wall time: `process.hrtime` around the spawn, median; it includes ~1 ms of `time` overhead.
 - Binary size: `stat` of the produced executable. Shared libraries are **not** included —
-  see the dependency list in `RESULTS.md` (stator needs Homebrew `libgc`, shermes its
-  `libhermesvm`), so their size is understated relative to self-contained tools.
+  see the dependency list in `RESULTS.md` (shermes needs its `libhermesvm`), so their size is
+  understated relative to self-contained tools. stator's collector is inside the binary since
+  plan/T66; a recording made before it still lists Homebrew `libgc`.
 
 ## Limitations
 

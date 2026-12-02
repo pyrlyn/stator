@@ -1,14 +1,14 @@
 # SonarCloud OSS setup (stator)
 
-The former `.github/workflows/pipeline.yml` caller of the shared SonarCloud reusable workflow was removed, because it referenced `pyrlyn-archive/ci-old`.
-
 Maintainer guide for the SonarCloud analysis and the scanner configuration in
 `sonar-project.properties`.
 
-The analysis is not a workflow in this repository. `.github/workflows/pipeline.yml` calls
-the former shared pipeline workflow, and that workflow's `sonarcloud` job reads
-`.github/infra.yml`. The check name is `pipeline / sonarcloud / sonarcloud`. Callers reference
-the former shared pipeline.
+**No workflow in this repository runs the scan today.** It used to run from
+`.github/workflows/pipeline.yml`, a caller of a shared reusable workflow configured by
+`.github/infra.yml`; both files were removed together with that shared workflow. What is left is
+the scanner configuration (`sonar-project.properties`, and `.sonarcloud.properties` for SonarCloud's
+Automatic Analysis) and the `coverage/lcov.info` the ci.yml `frontend (linux/x64)` job produces.
+Sections 1–4 are what a CI scan needs first; section 5 says what such a job has to do.
 
 The `sonar.organization` / `sonar.projectKey` values (`listepo` / `listepo_stator`) are
 **placeholders** until they match the SonarCloud UI after you import the project.
@@ -28,8 +28,7 @@ GitHub account) on first import.
 
 ## 2. Turn Automatic Analysis off
 
-This project is analyzed by CI (the former shared SonarCloud job ran
-`SonarSource/sonarqube-scan-action`), so SonarCloud's **Automatic Analysis** must be
+A CI scan (`SonarSource/sonarqube-scan-action`) needs SonarCloud's **Automatic Analysis**
 **off**. With both enabled, the CI scan fails with an error about Automatic Analysis
 being enabled.
 
@@ -50,52 +49,31 @@ and dead code after a throw because Node's answer to those is what they compare 
 
 ## 4. Add the `SONAR_TOKEN` secret
 
-On **pyrlyn/stator**: **Settings → Secrets and variables → Actions → New repository secret**
+On the repository: **Settings → Secrets and variables → Actions → New repository secret**
 
 - Name: `SONAR_TOKEN`
 - Value: the token from step 3
 
-Never commit the token. Fork pull requests do not receive it; what the job does then
-is in section 5.
+Never commit the token. Fork pull requests do not receive it.
 
-## 5. When the analysis runs
+## 5. Running the scan from CI
 
-`pipeline.yml` starts on a pull request to `main` (`opened`, `synchronize`, `reopened`,
-`ready_for_review`), on a push to `main`, on a Monday schedule, and on
-**Actions → pipeline → Run workflow**. The SonarCloud job itself runs only for `push`,
-`pull_request` and `workflow_dispatch` , so the
-Monday schedule does not scan. A draft pull request skips every pipeline job, this one
-included, until it is marked ready. Pull request decoration needs the SonarCloud GitHub
-App, which the import in step 1 installs.
+A scan job has to, in order: install dependencies and build the runtime archive
+(`pnpm run runtime`, because a few unit tests compile and run native binaries), produce
+`coverage/lcov.info` with `pnpm run test:coverage` or download the `frontend (linux/x64)` job's
+artifact, then run `SonarSource/sonarqube-scan-action` with `SONAR_TOKEN`. Skip it when the token
+is absent (fork pull requests), and do not read a green skipped run as an analysis.
 
-Without `SONAR_TOKEN` every step of the job skips with a notice and the check stays green.
-A green run in that state does **not** mean an analysis happened.
+To make the analysis blocking once the dashboard looks sane, add `sonar.qualitygate.wait=true` to
+`sonar-project.properties` so the scan step fails when the Quality Gate fails, and optionally mark
+the job's check as required in the `main` ruleset.
 
-## 6. Soft-fail for now, blocking later
+## 6. Coverage
 
-Coverage and the scan use the shared workflow's `soft-fail` (default `true`): those two
-steps are `continue-on-error`, and the Quality Gate is not awaited. The setup command is
-not soft-fail. `pnpm run runtime` failing ends the job before coverage, and a failed job
-cancels the rest of that pipeline run.
-
-To make the analysis blocking once the dashboard looks sane:
-
-1. Set `soft-fail: false` under `sonarcloud:` in `.github/infra.yml`.
-2. Add `sonar.qualitygate.wait=true` to `sonar-project.properties` so the scan step
-   fails when the Quality Gate fails.
-3. Optionally mark `pipeline / sonarcloud / sonarcloud` as required in the branch
-   protection rules for `main`.
-
-## 7. Coverage
-
-Coverage **is wired**: `coverage-command` is `pnpm run test:coverage` (vitest under c8,
-which collects V8 coverage from the test workers and every CLI subprocess the tests spawn;
-plan-notes 285), the same script the ci.yml `frontend (linux/x64)` job
-(`frontend-coverage`, stage 1) runs. It writes `coverage/lcov.info`, which Sonar reads via
-**`sonar.javascript.lcov.reportPaths`**. Before that, `setup-command` installs dependencies
-and builds the runtime archive (`pnpm run runtime`), because a few unit tests compile and
-run native binaries. A coverage failure is best effort while `soft-fail` is true, so the
-scan still runs. A runtime failure is not.
+`pnpm run test:coverage` is vitest under c8, which collects V8 coverage from the test workers and
+every CLI subprocess the tests spawn (plan-notes 285); the ci.yml `frontend (linux/x64)` job
+(`frontend-coverage`, stage 1) runs it. It writes `coverage/lcov.info`, which Sonar reads via
+**`sonar.javascript.lcov.reportPaths`**.
 
 Scope: the compiler (`packages/compiler/src`) is the analyzed source; `packages/tests` is
 test code. Golden programs, the Test262 corpus, benchmark programs, differential-test
@@ -113,14 +91,13 @@ Follow-up: generate `compile_commands.json` for the C runtime in `packages/runti
 
 The Zig memory core (`packages/runtime/src/*.zig`) is not a SonarCloud language.
 
-## 8. Local dry run (optional)
+## 7. Local dry run (optional)
 
 Run the scanner locally only with `SONAR_TOKEN` exported in your shell; never write the
 token into the repository.
 
 ## References
 
-- Caller: `.github/workflows/pipeline.yml` (the former shared pipeline workflow)
-- Job config: `.github/infra.yml` (`sonarcloud`)
 - Scanner configuration: `sonar-project.properties`
+- Automatic Analysis configuration: `.sonarcloud.properties`
 - [SonarQube Cloud documentation](https://docs.sonarsource.com/sonarqube-cloud/)
