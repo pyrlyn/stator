@@ -52,5 +52,5 @@ Pins below are the ones in `mise.toml` and the package manifests. `docs/TOOLCHAI
 | Package | Where | Source | Why here |
 | --- | --- | --- | --- |
 | kxgc (pyrlyn/zgc) 0.1.0 at `ef3b440` | local (`packages/runtime/build.zig.zon`) | https://github.com/pyrlyn/zgc | The collector: deferred reference counting with trial deletion (plan/T66) |
-| pyrlyn/zjit at `e90d570` | local (`packages/engine/build.zig.zon`) | https://github.com/pyrlyn/zjit | The engine's JIT backend: IR, register allocation, AArch64 and x86-64 code (plan/T67; GPL-3.0 or commercial) |
+| pyrlyn/zjit at `e90d570` | local (`packages/engine/build.zig.zon`) | https://github.com/pyrlyn/zjit | The engine's JIT backend: IR, register allocation, AArch64 and x86-64 code (plan/T67; Apache-2.0) |
 | Stator Transpiler, jstext | local (`packages/engine/build.zig.zon`, by path) | `packages/transpiler`, `packages/jstext` | The engine's parser, and TypeScript erasure for `stator-engine` (plan/T67) |

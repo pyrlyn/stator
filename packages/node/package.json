@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Stator's --node platform: the node:* built-ins as strict TypeScript over std/*",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "devDependencies": {
     "typescript": "6.0.3"

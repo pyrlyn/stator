@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Stator test harnesses (unit, subset, golden, differential, leak, bench, test262)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "devDependencies": {
     "execa": "10.2.1",
