@@ -18,7 +18,7 @@ trial deletion; `epoch` adds deferred RC on a background thread). It needs:
 
 - a header word on every collected object (count in bits 0-31, color 32-33, buffered bit 34) and a
   vtable pointer `{rel, trav, relo, freemem, cyclic}` in word 1 (`kxgc.h`, `KXGC_API_VERSION 1`);
-- exact counts, which KotlinX gets from its code generator (Perceus retain/release);
+- exact counts, which ZKotlin gets from its code generator (Perceus retain/release);
 - runtime storage that holds references allocated through `rt_gc_mem_*`;
 - Zig 0.17.1 (`build.zig.zon` `minimum_zig_version`); Stator pins 0.16.0.
 

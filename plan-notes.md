@@ -14764,11 +14764,11 @@ Historical notes and `done.md` keep the old name.
 ## 407. T66: Boehm is replaced by pyrlyn/gc as deferred reference counting (2026-11-07)
 
 **Direction.** The creator asked to replace Boehm with https://github.com/pyrlyn/gc used as a Zig
-module, as one change (T66). pyrlyn/gc (checked at `9bfc433`, 2026-11-07) is the KotlinX memory
+module, as one change (T66). pyrlyn/gc (checked at `9bfc433`, 2026-11-07) is the ZKotlin memory
 manager: an object header word (count in bits 0-31, color 32-33, buffered bit 34), a vtable
 `{rel, trav, relo, freemem, cyclic}` in word 1 (`kxgc.h`, `KXGC_API_VERSION 1`), size-class pools
 (`rt_alloc_trace`), `rt_gc_mem_*` for reference-holding storage and Bacon-Rajan trial deletion
-(`rt_cc_possible_root`, `rt_gc_collect`). KotlinX gets exact counts from its code generator, which
+(`rt_cc_possible_root`, `rt_gc_collect`). ZKotlin gets exact counts from its code generator, which
 emits Perceus retain/release at every reference copy.
 
 **Why Stator does not copy that model.** Exact counting would put an ownership discipline on every
