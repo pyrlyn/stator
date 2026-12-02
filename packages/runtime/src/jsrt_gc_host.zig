@@ -10,7 +10,7 @@ const c = @import("jsrt_c");
 /// outside its own collection (jsrt_gc.zig): a cycle held only by a stack slot is live, and only
 /// the collection that pins the roots first may run trial deletion.
 pub export var rt_rel_draining: c_int = 1;
-/// KotlinX's collection-owner protocol for the epoch collector; Stator links perceus, which never
+/// ZKotlin's collection-owner protocol for the epoch collector; Stator links perceus, which never
 /// reads it.
 pub export var rt_relo_owner: c_int = 0;
 /// Set by trial deletion around `trav` calls. Stator's `trav` visits the same references in every
@@ -33,7 +33,7 @@ pub export fn rt_panic(msg: [*:0]const u8) noreturn {
     c.jsrt_panic(msg);
 }
 
-/// Pause percentiles are a KotlinX statistic; the runtime keeps only the total in `rt_gc_stats`.
+/// Pause percentiles are a ZKotlin statistic; the runtime keeps only the total in `rt_gc_stats`.
 pub export fn rt_gc_note_pause(pause_ns: i64) void {
     _ = pause_ns;
 }
