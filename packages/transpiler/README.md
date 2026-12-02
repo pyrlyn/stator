@@ -9,7 +9,7 @@ stator-transpiler scan             # parse the whole project in parallel, print 
 stator-transpiler test             # compile and run *.test.ts files in parallel on Node or Bun
 ```
 
-Build with Zig 0.17.0: `zig build -Doptimize=ReleaseFast`.
+Build with Zig 0.17.1: `zig build -Doptimize=ReleaseFast`.
 
 On macOS, `scripts/pgo.sh` builds `zig-out/bin/stator-transpiler-pgo` with profile-guided optimization, which needs clang and a project to train on. On VS Code it runs 26% fewer instructions and takes 16-19% less time at `-j 16`, with the same output.
 

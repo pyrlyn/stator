@@ -164,7 +164,7 @@ jobs:
       # shellcheck comes from the runner image.
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install_args: github:jdx/jactionlint@2.0.2
+          install_args: github:jdx/jactionlint@2.6.0
       - run: jactionlint --color
 
   # STAGE 1. The compiler itself on linux/x64, which owns coverage: it builds the runtime archive,

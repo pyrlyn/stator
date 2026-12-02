@@ -127,7 +127,7 @@ CI runs in two stages (plan-notes 292):
 
 1. **Stage 1, Linux only:** `static analysis` (typecheck, `lint` = oxlint `--deny-warnings` + oxfmt
    check, `dupes`, `scripts/check-js-sources.ts`, then jactionlint over the workflows against
-   `.github/jactionlint-baseline.json`, which is empty; the job installs 2.0.2 while `mise.toml` pins 2.6.0) and `frontend (linux/x64)` (subset tests, runtime archive, unit tests **with
+   `.github/jactionlint-baseline.json`, which is empty; the job installs the version `mise.toml` pins) and `frontend (linux/x64)` (subset tests, runtime archive, unit tests **with
    coverage**; uploads the `coverage-lcov` artifact). This is the only job that collects coverage.
 2. **Stage 2, Windows and macOS:** `frontend-desktop` (macOS and Windows, plain `pnpm run test`),
    plus the `-macos` twins of `runtime`, `asan`, `intl` and `ffi`. Each has

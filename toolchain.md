@@ -12,7 +12,7 @@ Pins below are the ones in `mise.toml` and the package manifests. `docs/TOOLCHAI
 | just | mise (`mise.toml`, 1.59.0) | Builds `libjsrt.a`, `libjsrt_std.a` and `libjsrt_interp.a` | https://github.com/casey/just |
 | clang, llvm | mise (`conda:clang` and `conda:llvm`, 21.1.8, Linux and macOS) | Compiles the runtime and the emitted C | https://github.com/llvm/llvm-project |
 | zig | mise (`mise.toml`, 0.17.1, Linux and macOS; CI installs it on Windows too) | Memory core in `libjsrt.a`, the `std/*` backings, the interpreter (`libjsrt_interp.a`) and Stator Transpiler, which `pnpm run typecheck` builds and runs (plan/T65) | https://github.com/ziglang/zig |
-| jactionlint | mise (`mise.toml` pins `github:jdx/jactionlint` 2.6.0; the `static analysis` job still installs 2.0.2) | Lint the workflows and composite actions (`static analysis` job, the pre-push hook and `mise x -- jactionlint`) | https://github.com/jdx/jactionlint |
+| jactionlint | mise (`mise.toml` pins `github:jdx/jactionlint` 2.6.0; the `static analysis` job installs the same version) | Lint the workflows and composite actions (`static analysis` job, the pre-push hook and `mise x -- jactionlint`) | https://github.com/jdx/jactionlint |
 | hk | mise (`mise.toml` pins 2.13.0) | Runs jactionlint as a pre-push hook (`hk.pkl`) | https://github.com/jdx/hk |
 | shellcheck | mise (`mise.toml` pins 0.11.0; CI uses the runner image's copy) | Checks `run:` scripts inside jactionlint | https://github.com/koalaman/shellcheck |
 | agent-browser | mise (`npm:agent-browser`, 0.43.0) | Browser automation CLI for agents: opens and checks the project site in a real browser | https://www.npmjs.com/package/agent-browser |
