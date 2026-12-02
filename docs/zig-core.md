@@ -76,27 +76,29 @@ cannot link against the SDK's `.tbd` files; linking Zig-emitted C used `CC=/usr/
 
 ## Where it stands
 
-Measured on the T41 branch over `packages/tests/subset` and `packages/tests/golden`:
+Over `packages/tests/subset` and `packages/tests/golden`, as ratcheted in
+`packages/tests/typediff/baseline.json` and `packages/tests/zigdiff/baseline.json`; the CLI row has no
+ratchet file and is the last `cli.ts` run on the T41 branch:
 
 | Stage | Result |
 | --- | --- |
 | Types (`typediff`, 736 fixtures) | 36886/36886 expression types identical, 0 degraded |
-| Gate | 1469/1506 identical; the rest are Stator Transpiler checks not yet reported (STA0012), JSDoc and bundler cases |
-| Lower | 1127/1148 identical, 10 different, 11 refused (bundler and package paths) |
-| Verifier | 4590/4590 |
-| Passes | 1148/1148 |
-| Codegen | 1147/1147 byte-identical; all 491 golden programs built from Zig-emitted C match Node |
+| Gate | 1483/1520 identical; the rest are Stator Transpiler checks not yet reported (STA0012), JSDoc and bundler cases |
+| Lower | 1139/1161 identical, 11 different, 11 refused (bundler and package paths) |
+| Verifier | 4642/4642 |
+| Passes | 1161/1161 |
+| Codegen | 1160/1160 byte-identical; the golden programs built from Zig-emitted C match Node |
 | CLI | 595/609 cases identical: 12 need TS2882 in Stator Transpiler, 2 are `--emit-header` |
 
 ## Not ported
 
-`frontend/export.ts` (library headers, `--emit=lib` and `--emit-header` write nothing yet),
-`frontend/vendor.ts` and the bundler adapter path, the Ink TUI, OpenTelemetry, and
-`STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
+`frontend/vendor.ts` and the bundler adapter path (a program with package imports gets the
+`--bundler=none` answer), the Ink TUI, OpenTelemetry, and `STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
 compiler it has to call the binary through a JSON protocol instead.
 
 ## Enable / disable
 
-Nothing in the shipping pipeline calls the Zig compiler. CI does not build it yet. To remove it,
-delete `packages/compiler-zig/`, `packages/tests/zigdiff/` and the `zig-core:test` and
-`test:zigdiff` scripts.
+Nothing in the shipping pipeline calls the Zig compiler. CI builds it in the `zig suites` job, which
+runs `zig-core:test` and `test:zigdiff`. To remove it, delete `packages/compiler-zig/`,
+`packages/tests/zigdiff/`, the `zig-core:test` and `test:zigdiff` scripts and their steps in that
+job and in `ci.sh`.

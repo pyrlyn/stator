@@ -62,8 +62,7 @@ is `STA0019`, never the compiler-bug `STA4072` (docs/DIAGNOSTICS.md).
 paths on the command line resolve against the current directory. Each `link` entry splits on
 whitespace like one `--link` value; `-L` paths inside it are passed to clang as written.
 
-Planned flags get their keys in the same change as the flag: `renderer` (T13), `interpreter`
-(T14); `bundler` landed with T12.1 and `node` with `--node` (T11.5). Like `keepC`, `node: true`
+Planned flags get their keys in the same change as the flag: `renderer` (T13); `bundler` landed with T12.1 and `node` with `--node` (T11.5). Like `keepC`, `node: true`
 has no command-line negation: `--no-config` is how a build turns it off. Every new flag lands with
 its key and a regenerated schema
 (AGENTS.md).

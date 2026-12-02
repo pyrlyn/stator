@@ -51,7 +51,7 @@ jobs:
       - name: Enable corepack (pnpm)
         run: |
           corepack enable
-          corepack prepare pnpm@12.3.4 --activate
+          corepack prepare pnpm@12.15.0 --activate
           pnpm --version
 
       - name: Install

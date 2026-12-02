@@ -7,24 +7,24 @@ This document operationalizes plan.md §1 "Product spec — the two modes." On c
 Stator compiles TypeScript/JavaScript to native binaries in one of two modes that differ radically in what code they accept and how they type untyped or dynamically-valued code. Mode is a **policy layer**: the frontend gate (file acceptance + diagnostic table + typing of unresolved code). Nothing below the frontend—passes, lowering, codegen, runtime—knows the mode exists; if a pass or the emitter reads the mode, the design is wrong (plan §0.8).
 
 - **`ts` mode (default):** Static TypeScript compilation. `.ts` files only. `any`, `as any`, `eval`, `new Function`, `Proxy`, prototype mutation, `var`, `arguments` are compile errors. Unresolved types are errors. Types fully trusted inside type boundaries.
-- **`js` mode:** JavaScript + TypeScript mixed, never rejected. Untyped code compiles via a dynamic representation. `eval` is "not yet" (Phase 8). Types trusted only at narrow points where dynamic values enter typed code.
+- **`js` mode:** JavaScript + TypeScript mixed, never rejected. Untyped code compiles via a dynamic representation. `eval` and `new Function` run in the interpreter (`docs/INTERPRETER.md`). Types trusted only at narrow points where dynamic values enter typed code.
 
 ## 2. `ts` mode (default)
 
 ### Inputs
 
-- **Files:** `.ts` only. A `.js`, `.jsx`, or `.tsx` file anywhere in the module graph (including transitive dependencies) is `STA1002` (error) with message "expected .ts, got [ext]; use `--mode=js` for untyped code."
-- **Module format:** ESM only (enforced by `tsconfig.json` `module: NodeNext`).
+- **Files:** `.ts` only. A `.js`, `.jsx`, or `.tsx` file anywhere in the module graph (including transitive dependencies) is an error: a `.js` file is `STA1002` (".js files are not allowed in ts mode; use `--mode=js` or convert to .ts"), and a `.jsx` or `.tsx` file is `STA1111` in either mode.
+- **Module format:** ESM only. The compiler sets the checker's options itself (`frontend/program.ts`): `module: ESNext`, `moduleResolution: Bundler`, `moduleDetection: Force`, so every file is a module whatever a `package.json` says.
 - **Semantic:** ECMAScript semantics, not Node.js; no global `__dirname`, `require`, `process` (these are runtime-provided via standard library or rejected as undefined). Node's modules are a platform, not a mode: `--node` (§6) resolves `node:*` and bare built-ins to `packages/node` in either mode.
 
 ### Typing contract
 
-Stator owns `tsconfig.json` (plan §4 Task 1.0): `strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`. User code cannot relax these; they are the foundation of the mode's correctness.
+Stator owns the checker options (`frontend/program.ts`; a user `tsconfig.json` is not read for them): `strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`. User code cannot relax these; they are the foundation of the mode's correctness.
 
-- **Implicit `any`:** Untyped function parameters, unresolved global identifiers, or index accesses without type guards are `STA1003` (error): "implicit `any`; annotate the type or use `--mode=js`."
-- **Explicit `any` or `as any`:** `STA1001` (error): "explicit `any` is not allowed in `ts` mode; use `unknown` instead and narrow at type boundaries."
-- **Unresolved identifiers:** `STA1003` (error): "unknown identifier; import it or declare its type."
-- **Constructor/function calls with unknown return type:** `STA1003` (error): "return type is `any`; check the function's type signature."
+- **Implicit `any`:** Untyped function parameters, unresolved global identifiers, or index accesses without type guards are `STA1003` (error): "implicit 'any' is not allowed in ts mode; add a type annotation".
+- **Explicit `any` or `as any`:** `STA1001` (error): "explicit 'any' is not allowed in ts mode; use 'unknown' instead".
+- **Unresolved identifiers:** `STA1003` (error), with the same message.
+- **Constructor/function calls with unknown return type:** `STA1003` (error), with the same message.
 
 ### Permanently rejected (by design)
 
@@ -61,7 +61,7 @@ Inside checked `ts` code, types are trusted fully. At boundaries where typed and
 
 ### Inputs
 
-- **Files:** Any mix of `.ts` and `.js` (and `.jsx`, `.tsx` in Phase 2+). ESM only; always strict (ESM enforces strict mode).
+- **Files:** Any mix of `.ts` and `.js`. `.jsx` and `.tsx` are `STA1111`: JSX is a post-MVP goal. ESM only; always strict (ESM enforces strict mode).
 - **Module format:** ESM enforced by the pipeline (not configurable).
 - **Packages and CommonJS (plan.md §11d T12.1, `docs/BUNDLER.md`):** a package import (a bare specifier that is not `node:*`, a built-in or `std/*`) and, under `--node` only (plan-notes 315), a CommonJS project file go to a bundler first. `--bundler=vite|none|<module>` picks it (default `vite`, the `vite-stator` package; `--bundler` in `ts` mode is `STA0004`), and it loads only when the graph has something to bundle. The bundle joins the program as one virtual ESM module, `__stator_vendor__.js` in the entry's directory, compiled under the same `js`-mode rules as every other `.js` file; each project import declaration of a package is rewritten in place to import from it, keeping every line, so project diagnostics and `#line` still point at the user's lines (only code after a rewritten import on the same line can shift columns). A CommonJS file is `.cjs`, a `.js` under `"type": "commonjs"`, or a `.js` with no `"type"`, no ES-module syntax and a read of `require`, `module.exports` or `exports` (plan-notes 320). Without `--node` a CommonJS project file stays in the graph, and its free `require`, `module.exports` and `exports` are `STA1110`; packages are bundled with or without the flag. Diagnostics inside the bundle are reported at the package's own file and line through the bundle's source map, or as `<package bundle>` with "(bundler runtime helper, no source mapping)". `STA0014` means the adapter cannot be loaded, `STA0015` that the bundle step failed. `--bundler=none` keeps a package import `STA1214`.
 
@@ -125,11 +125,12 @@ Inside checked `ts` code, types are trusted fully. At boundaries where typed and
 
 - `eval`, `new Function`: dynamic since T14.3 — the interpreter runs them
   (`docs/INTERPRETER.md` §3). A direct `eval` in sloppy CommonJS code stays `STA1206`.
-- `Proxy`: `STA1203`. Prototype mutation: `STA1204`. `delete` on a class field: `STA1205`.
+- `Proxy`: `STA1203`. Prototype mutation: `STA1204`. `delete` on a statically-shaped object: `STA1205`.
 
-These are the same five constructs `ts` mode rejects permanently, which is the clearest
-illustration of what a mode is: identical code, identical pipeline below the gate, different
-policy. In `ts` mode the answer is "no"; in `js` mode it is "not until Phase 8."
+These are constructs `ts` mode rejects permanently, which is the clearest illustration of what a
+mode is: identical code, identical pipeline below the gate, different policy. In `ts` mode the
+answer is "no"; in `js` mode `eval` and `new Function` already run, and the other three are "not
+until Phase 8."
 
 ### Mixed-mode type narrowing in `.js`
 
@@ -317,10 +318,12 @@ Structure: `path:line:col STA#### [mode] message`
 - `[mode]` — the active mode (`[ts]` or `[js]`)
 - `message` — human-readable, actionable
 
-**JSON format (`--diagnostics=json`):**
+**JSON format (`stator explain --json`, or `--diagnostics=json`; §6):**
 
 ```json
 {
+  "verdict": "error",
+  "code": "STA1001",
   "diagnostics": [
     {
       "file": "file.ts",
@@ -328,14 +331,13 @@ Structure: `path:line:col STA#### [mode] message`
       "column": 5,
       "code": "STA1001",
       "mode": "ts",
-      "message": "explicit 'any' is not allowed in ts mode; use 'unknown' instead",
-      "severity": "error"
+      "message": "explicit 'any' is not allowed in ts mode; use 'unknown' instead"
     }
   ]
 }
 ```
 
-- `severity` — one of `"error"`, `"warning"` (warnings in Phase 2+)
+- There is no severity field: a code's class (`docs/DIAGNOSTICS.md`) says whether it is an error, a never or a not-yet
 - All codes must be stable; tests reference them
 
 ### Module init and top-level await
@@ -523,7 +525,8 @@ members `tsc` reads plus their neighbours: `argv`, `argv0`, `execArgv`, `execPat
 `createHash` and its `Hash` (`update`, `copy`, `digest`) plus the one-shot `hash`, over
 `std/hash`, for SHA-256, SHA-1 and MD5 under OpenSSL's common spellings (plan-notes 402). Any
 other algorithm throws Node's "Digest method not supported"; the rest of the module has not
-landed.
+landed. `node:os`, `node:buffer`, `node:perf_hooks` and `node:timers` have landed as well;
+`docs/NODE.md` lists their members.
 
 **Platform gaps are diagnostics.** Under `--node` a built-in `packages/node` has not landed, or a
 member its module does not export yet while the pinned Node's module does, is `STA1214` naming
@@ -630,8 +633,8 @@ holding the program open, as on Node.
 The pipeline is uniform:
 
 1. **Frontend gate** (mode-aware): parse + typecheck (via `typescript` API) → mode policy (file acceptance, diagnostic table, unresolved type handling)
-2. **Typed HIR** (mode-agnostic): lowering (`ts.Type` → `HType`), verifier
-3. **Passes** (mode-agnostic): monomorphize, boundary-insert, const-fold, DCE, inline
+2. **Typed HIR** (mode-agnostic): lowering (`ts.Type` → `HType`), which also monomorphizes generics and inserts the boundary checks
+3. **Passes** (mode-agnostic): inline, const-fold, DCE, then the HIR verifier
 4. **Codegen** (mode-agnostic): C emitter + runtime library → machine code
 
 **Mode touches only:**

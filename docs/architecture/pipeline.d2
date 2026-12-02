@@ -39,20 +39,20 @@ frontend: {
   chk -> gate
 }
 
-lower: "src/lower/\nTS AST → HIR"
+lower: "src/lower/\nTS AST → HIR\nmonomorphizes generics · inserts boundary checks"
 
 middle: {
   label: "mode-blind middle end"
 
   hir: "Typed HIR (src/hir/)\nevery node carries an HType;\nUnknown is a first-class HType"
-  passes: "src/passes/\nmonomorphize · shape-resolve\nboundary-check insert\nconst-fold · DCE/tree-shake · inline\n(HIR verifier after each, debug builds)"
+  passes: "src/passes/\ninline · const-fold · DCE/tree-shake\n(HIR verifier once after them, every build)"
 
   hir -> passes
 }
 
 emit: "C emitter (src/codegen/)\n#line source maps · JSRT_FRAME rooting"
-clang: "clang -O2"
-ld: "link runtime/build/libjsrt.a\n(+ std/build/libjsrt_std.a for std/* importers)"
+clang: "C compiler (--cc;\ndefault: the clang mise pins)"
+ld: "link runtime/build/libjsrt.a\n(+ std/build/libjsrt_std.a for std/* importers,\n+ engine/build/lib/libjsrt_interp.a for eval / new Function)"
 bin: {
   label: "native binary"
   shape: cylinder
@@ -60,7 +60,7 @@ bin: {
 }
 
 runtime: {
-  label: "runtime/ (C11)"
+  label: "runtime/ (C11 + Zig memory core)"
 
   rt: "NaN-boxed jsrt_value · pyrlyn/zgc deferred RC →\nprecise generational (§12) · builtins ·\nQuickJS-NG libregexp · shortest-round-trip dtoa"
 }

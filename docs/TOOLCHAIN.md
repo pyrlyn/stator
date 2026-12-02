@@ -8,23 +8,23 @@ that changes the pin, and note the reason in `plan-notes.md`.
 
 | Tool                      | Pin                | Where pinned                                                                                                                                                                                                                     |
 | ------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node                      | `26.7.0`           | `.node-version`, `engines.node >= 24` in `package.json`                                                                                                                                                                          |
+| Node                      | `26.7.0`           | `.node-version` and `mise.toml` (`scripts/check-node.ts` fails when they differ or when bare `node` is another version); `engines.node` in `package.json` is only a `>= 24` floor                                                                                                                                                                          |
 | TypeScript                | `6.0.3` (exact)    | `dependencies` in `packages/compiler/package.json`                                                                                                                                                                               |
-| TypeBox (`typebox`)       | `1.3.36` (exact)   | `dependencies` in `packages/compiler/package.json`. `stator.config.json`: the schema, its `Config` type and validation from one source; `src/cli/config.ts` only (plan-notes 303)                                                |
+| TypeBox (`typebox`)       | `1.4.7`  (exact)   | `dependencies` in `packages/compiler/package.json`. `stator.config.json`: the schema, its `Config` type and validation from one source; `src/cli/config.ts` only (plan-notes 303)                                                |
 | jsonc-parser              | `3.3.1` (exact)    | `dependencies` in `packages/compiler/package.json`. Locates a `stator.config.json` syntax error (line, column) in strict mode; `src/cli/config.ts` only (plan-notes 303)                                                         |
-| `@types/node`             | `26.6.3` (exact)   | `devDependencies`                                                                                                                                                                                                                |
-| oxlint                    | `1.86.0` (exact)   | `devDependencies`                                                                                                                                                                                                                |
-| oxlint-tsgolint           | `7.0.2003` (exact) | `devDependencies`. The type-aware backend `oxlint --type-aware` runs through (plan-notes 224).                                                                                                                                   |
-| oxfmt                     | `0.71.0` (exact)   | `devDependencies`                                                                                                                                                                                                                |
-| cpd (copy/paste detector) | `5.4.0` (exact)    | `devDependencies`. `.jscpd.json`: our source only (tests, vendor, docs excluded), identifier-insensitive, AI reporter; fails on any clone not in `.jscpd-baseline.json` (AGENTS.md golden rule 10) |
-| vitest                    | `5.0.3` (exact)    | `devDependencies` (root + `packages/tests`). Unit-test runner (plan-notes 285); `test:impact` picks its files from the impact map (plan-notes 293).                                                                                                  |
+| `@types/node`             | `26.6.6` (exact)   | `devDependencies`                                                                                                                                                                                                                |
+| oxlint                    | `1.94.0` (exact)   | `devDependencies`                                                                                                                                                                                                                |
+| oxlint-tsgolint           | `7.0.2008` (exact) | `devDependencies`. The type-aware backend `oxlint --type-aware` runs through (plan-notes 224).                                                                                                                                   |
+| oxfmt                     | `0.79.0` (exact)   | `devDependencies`                                                                                                                                                                                                                |
+| cpd (copy/paste detector) | `5.4.3` (exact)    | `devDependencies`. The Rust engine of jscpd. `.jscpd.json`: our TypeScript, JavaScript, C and Zig source only (tests, vendor, docs, `site/`, Stator Transpiler and the Zig compiler excluded), identifier-insensitive, AI reporter; fails on any clone not in `.jscpd-baseline.json` (AGENTS.md golden rule 10) |
+| vitest                    | `5.1.1` (exact)    | `devDependencies` (root + `packages/tests`). Unit-test runner (plan-notes 285); `test:impact` picks its files from the impact map (plan-notes 293).                                                                                                  |
 | c8                        | `12.0.0` (exact)   | `devDependencies`. `test:coverage`: V8 coverage across vitest workers and every CLI subprocess (plan-notes 285).                                                                                                                 |
-| vite                      | `8.3.3` (exact)    | `peerDependencies` (`^8.3.2`) and `devDependencies` of `packages/vite-stator`; `devDependencies` of `examples/vite`. The default bundler adapter and the `stator()` plugin (T12.2, plan-notes 321). Bumped 8.3.1 → 8.3.2 with the creator's permission; the devDependency moved to 8.3.3 in #141 |
+| vite                      | `8.3.8` (exact)    | `peerDependencies` (`^8.3.2`) and `devDependencies` of `packages/vite-stator`; `devDependencies` of `examples/vite`. The default bundler adapter and the `stator()` plugin (T12.2, plan-notes 321). Bumped 8.3.1 → 8.3.2 with the creator's permission; the devDependency has moved by patch bumps since (#141) |
 | vite-stator               | workspace          | `devDependencies` (root, `workspace:*`), so `--bundler=vite`, the default, resolves it. Never a dependency of `packages/compiler` (plan §0.9) |
-| pnpm                      | `12.3.4`           | `packageManager` in root `package.json`, `npm:pnpm` in `mise.toml`                                                                                                                                                               |
+| pnpm                      | `12.15.0`          | `packageManager` in root `package.json`, `pnpm` in `mise.toml`                                                                                                                                                               |
 | LLVM                      | `21.1.8`           | `mise.toml` (`conda:llvm` + `conda:clang`, Unix). statorc's default C compiler, which `packages/compiler/src/cli/build.ts` resolves with `mise which clang --tool conda:clang@21.1.8` (`PINNED_CLANG_TOOL` in `cli/cc.ts`, unit-tested against this pin); the justfiles' default is the `clang` on PATH, which `mise exec`/`mise activate` and CI's `.github/actions/clang` make the same one (plan-notes 410). Conda prebuilts — the asdf llvm plugin compiles from source and is not the pin. |
-| just                      | `1.58.0`           | `mise.toml`. The runtime build (`just -f packages/runtime/justfile -d packages/runtime runtime`, `runtime-asan`, `runtime-intl`).                                                                                                |
-| Zig                       | `0.17.1`           | `mise.toml` (`zig`, Unix). The memory-core objects in `libjsrt.a` (plan-notes 238, T9.1) and the `std/*` backings in `libjsrt_std.a` (T11.2). Stator Transpiler (`packages/transpiler`), which `pnpm run typecheck` builds and runs (plan/T65). CI install via `mlugg/setup-zig@v2` in `.github/actions/setup`, Windows included, because every frontend leg runs `typecheck`. |
+| just                      | `1.59.0`           | `mise.toml`. The runtime build (`just -f packages/runtime/justfile -d packages/runtime runtime`, `runtime-asan`, `runtime-intl`), and the `std` and `interp` recipes of `packages/std` and `packages/engine`.                                                                                                |
+| Zig                       | `0.17.1`           | `mise.toml` (`zig`, Unix). The memory-core objects in `libjsrt.a` (plan-notes 238, T9.1) the `std/*` backings in `libjsrt_std.a` (T11.2) and the engine in `libjsrt_interp.a` (plan/T67). Stator Transpiler (`packages/transpiler`), which `pnpm run typecheck` builds and runs (plan/T65). CI install via `mlugg/setup-zig@v2` in `.github/actions/setup`, Windows included, because every frontend leg runs `typecheck`. |
 
 `pnpm run typecheck` is `scripts/typecheck.ts`: it builds Stator Transpiler with `zig build
 -Doptimize=ReleaseSafe` in `packages/transpiler` (cached; the first build fetches its Zig
@@ -34,17 +34,19 @@ it. `STATOR_TRANSPILER` names a prebuilt binary instead; `node scripts/typecheck
 one project, which is what each moon `typecheck` task runs. `tsc` is left for `pnpm run build`,
 and the compiler keeps the `typescript` API until plan/T41 replaces it.
 
-Node ≥ 24 is required because dev runs the compiler's TypeScript sources directly
-(`node packages/compiler/src/cli/main.ts`) via native type stripping — there is no build step in development.
+Dev runs the compiler's TypeScript sources directly (`node packages/compiler/src/cli/main.ts`) via
+native type stripping — there is no build step in development, which is why `engines` floors Node at
+24. `pnpm run ci` and every suite that diffs against Node need exactly the version in `.node-version`.
 
 TypeScript is deliberately **not** on `latest`: `latest` is now 7.x (the Go port / tsgo), whose
 public compiler API plan.md §0.3 rules out. `6.0.3` is the newest stable 6.x. Re-evaluate
 quarterly and record the outcome in `plan-notes.md`.
 
-Dependabot (`.github/dependabot.yml`, plan-notes 212) proposes weekly bumps for the npm tree and
-the GitHub Actions, and cannot keep the rule above by itself: a PR from its `toolchain` group moves
-a row of this table, so it needs that row and a `plan-notes.md` line before merge. It never
-proposes a TypeScript or `@types/node` major. Node, pnpm, LLVM, just and Zig stay hand-bumped.
+Dependabot (`.github/dependabot.yml`, plan-notes 212) proposes weekly bumps for the npm trees (the
+root and `site/`) and the GitHub Actions, and Renovate (`renovate.json`) bumps the `mise.toml` pins.
+Neither keeps the rule above by itself: a PR that moves a row of this table needs that row (and the
+one in `toolchain.md`) updated before merge. Dependabot never proposes a TypeScript or `@types/node`
+major.
 
 ## Site (`site/`)
 
@@ -54,10 +56,10 @@ the repository has a GitHub Pages site; otherwise it still builds and checks, an
 
 | Package                     | Pin                | Where pinned                                                                                                                                         |
 | --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| astro                       | `^7.3.5`           | `dependencies` in `site/package.json`. The static site build and its `<meta>` CSP (`security.csp`)                                                   |
+| astro                       | `^7.4.13`          | `dependencies` in `site/package.json`. The static site build and its `<meta>` CSP (`security.csp`)                                                   |
 | `@fontsource/ibm-plex-sans` | `5.3.0` (exact)    | `dependencies` in `site/package.json`. Self-hosted IBM Plex Sans (OFL-1.1), so a visit requests nothing from a third party (Task 6.26, plan-notes 336) |
 | `@fontsource/ibm-plex-mono` | `5.3.0` (exact)    | `dependencies` in `site/package.json`. Self-hosted IBM Plex Mono, as above                                                                           |
-| playwright-core             | `1.63.0` (exact)   | `devDependencies` in `site/package.json`. `pnpm run check:browser` drives the installed Chrome over `dist/`; downloads no browser (plan-notes 336)   |
+| playwright-core             | `1.65.1` (exact)   | `devDependencies` in `site/package.json`. `pnpm run check:browser` drives the installed Chrome over `dist/`; downloads no browser (plan-notes 336)   |
 
 ## Verified development host
 
@@ -66,18 +68,18 @@ The host this bootstrap was verified on (a data point, not a requirement):
 ```
 node    v26.7.0
 clang   Apple clang version 21.0.0 (clang-2100.1.1.101), arm64-apple-darwin25.5.0
-just    1.58.0
+just    1.59.0
 git     2.50.1 (Apple Git-155)
 os      Darwin 25.5.0 arm64
 ```
 
-CI must run at least ubuntu-latest and macos-latest (plan.md §4 Task 1.0 step 10).
+CI runs Linux (x64 `ubuntu-26.04`, arm64 `ubuntu-24.04-arm`), macOS (arm64, `macos-26`) and, for the TypeScript half, Windows (x64 `windows-2025`, arm64 `windows-11-arm`).
 
 ## Commands
 
 ```
 pnpm install --frozen-lockfile   # install exactly the pinned tree
-pnpm run ci                      # typecheck -> lint -> dupes -> unit -> runtime -> subset -> golden -> leak -> asan
+pnpm run ci                      # check-node -> check-js-sources -> typecheck -> lint -> dupes -> runtime -> unit -> runtime corpus -> subset -> golden -> selfhost -> builtins -> node-coverage -> leak -> asan
 pnpm run test                    # unit tests via vitest (the default; coverage is on-demand, not per-run)
 pnpm run test:impact             # only the tests your diff reaches, every harness (plan.md §9 Task 6.17); prints its reasons, falls back to the full run
 pnpm run test:impact:record      # record that map: a full instrumented run at a clean HEAD → .cache/impact/impact-map.json
@@ -124,26 +126,24 @@ from the last build rebuilds every object (`packages/runtime/build*/cflags.txt`)
 CI runs in two stages (plan-notes 292):
 
 1. **Stage 1, Linux only:** `static analysis` (typecheck, `lint` = oxlint `--deny-warnings` + oxfmt
-   check, `dupes`, then jactionlint 2.0.2 over the workflows against `.github/jactionlint-baseline.json`
-   and the durable ignores in `.github/jactionlint.yaml`) and `frontend (linux/x64)` (subset tests, runtime archive, unit tests **with
+   check, `dupes`, `scripts/check-js-sources.ts`, then jactionlint over the workflows against
+   `.github/jactionlint-baseline.json`, which is empty; the job installs the version `mise.toml` pins) and `frontend (linux/x64)` (subset tests, runtime archive, unit tests **with
    coverage**; uploads the `coverage-lcov` artifact). This is the only job that collects coverage.
-   The former shared `macos-runner` helper was removed because it referenced a path that no longer exists.
-   Set the repository Actions variable `CI_RUNNER=ubuntu-latest` for the shared pipeline.
-   Its Snyk and SonarCloud jobs otherwise fall back to the `xcode-27-local` label, which
-   has no runner registered for this repository (plan-notes 375).
 2. **Stage 2, Windows and macOS:** `frontend-desktop` (macOS and Windows, plain `pnpm run test`),
    plus the `-macos` twins of `runtime`, `asan`, `intl` and `ffi`. Each has
    `needs: [static, frontend-coverage]`, so none starts unless every stage-1 job passed.
 
-Other Linux jobs (`test262`, Linux arm64 `frontend`, Linux `runtime`/`asan`/`intl`/`ffi`, and the
-non-required `compile jobs smoke` and `gcc goldens`) belong to neither stage and run ungated, in
-parallel with stage 1. `gcc goldens` builds the runtime and runs `test:golden` with `CC=gcc`
+Other Linux jobs (`test262` in 8 shards plus its report job, `zig suites`, Linux arm64 `frontend`,
+Linux `runtime`/`asan`/`intl`/`ffi`, `impact map` and `impact select`, and the non-required
+`compile jobs smoke` and `gcc goldens`) belong to neither stage and run ungated, in parallel with
+stage 1. `zig suites` runs `zig-core:test` and `interp:test`, builds `statorc-zig` and runs
+`test:zigdiff`. `revert-on-failure` reverts a push to `main` whose run failed. `gcc goldens` builds the runtime and runs `test:golden` with `CC=gcc`
 (plan/T35, "C compiler" below). Every other job that builds or links C, Test262 included, first
 runs `.github/actions/clang`, so statorc's default and the justfiles' `clang` are mise's pinned
 LLVM 21.1.8 on Linux and macOS (plan-notes 410).
 
 **Required to merge into `main`** (the `protect-main` ruleset; cloud-review T21, plan-notes 370):
-`pipeline / gate`, `static analysis`, `frontend (linux/x64)`, `frontend (windows/x64)` and
+`static analysis`, `frontend (linux/x64)`, `frontend (windows/x64)` and
 `frontend (windows/arm64)`. The macOS frontend legs are not required: under
 `MACOS_CI_DISABLED=true` the matrix drops them entirely rather than reporting `skipped`, so a
 required macOS context would block every PR with a check that never appears. Admin can still
@@ -332,7 +332,7 @@ Beyond Node/pnpm (pinned above), the build shells out to:
 | `ar` (`$AR`)    | justfiles, `packages/compiler/src/cli/library.ts`                    | archiving `libjsrt.a` and `libjsrt_std.a`; the `--emit=lib` archive (`ar rcsD` on ELF, `ZERO_AR_DATE=1 ar rcs` with Apple's `ar`, so it is byte-reproducible; plan.md §10 Task 7.4). Missing or failing under `--emit=lib`: `STA0020` |
 | `objcopy` (`$OBJCOPY`) | `packages/compiler/src/cli/library.ts`, ELF only               | `--emit=lib`: `--keep-global-symbols` makes the private runtime's symbols local (GNU binutils or `llvm-objcopy`; macOS needs none, its linker localizes). Missing or failing: `STA0020` |
 | `pkg-config` (consumer side) | a C build using an `--emit=lib` library              | `pkg-config --cflags --libs lib<name>` reads the emitted `.pc` (docs/FFI.md §8); the CI check `static-lib.ts` uses it |
-| `just`          | justfile                                                             | the runtime build (pinned `1.58.0` in `mise.toml`)       |
+| `just`          | justfile                                                             | the runtime build (pinned `1.59.0` in `mise.toml`)       |
 | `zig`           | justfiles (T9.1, T11.2)                                              | memory-core objects into `libjsrt.a`, std backings into `libjsrt_std.a` (pinned `0.17.1` in `mise.toml`; required) |
 | `pkg-config`    | justfile                                                             | finding ICU; absent means the feature build reports it missing |
 | `diff`          | `just -f packages/runtime/justfile -d packages/runtime runtime-test` | the print corpus against Node, byte-for-byte             |

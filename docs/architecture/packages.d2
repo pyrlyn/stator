@@ -5,6 +5,9 @@
 # nodepkg is packages/node/ (plan.md §11c T11.6): resolved under --node only, strict TS over std.
 # vitestator is packages/vite-stator/ (plan.md §11d T12.2): imports statorc/api; the compiler only
 # loads it by name at run time, never imports it (plan §0.9).
+# engine is packages/engine/ (plan/T67): linked as libjsrt_interp.a only when the program calls eval
+# or new Function. transpiler, jstext and compilerzig are the Zig packages (plan/T41, T62); nothing in
+# the shipping pipeline calls compilerzig.
 
 ...@theme
 
@@ -73,3 +76,33 @@ std -> jsrt: {
   style.stroke-dash: 3
   label: "thread/sync boxed ABI\nZig primitives in libjsrt.a"
 }
+
+engine: {
+  label: "packages/engine\ninterpreter + baseline JIT (Zig)\n→ libjsrt_interp.a, stator-engine"
+  shape: parallelogram
+}
+transpiler: {
+  label: "packages/transpiler\nStator Transpiler (Zig): parser,\nbinder, checker, JS emitter"
+  shape: parallelogram
+}
+jstext: {
+  label: "packages/jstext\nJS text semantics (Zig)"
+  shape: parallelogram
+}
+compilerzig: {
+  label: "packages/compiler-zig\nstatorc-zig (plan/T41)"
+  shape: parallelogram
+}
+cli -> engine: {
+  style.stroke-dash: 3
+  label: "links libjsrt_interp.a\n(eval / new Function only)"
+}
+engine -> jsrt: {
+  style.stroke-dash: 3
+  label: "runtime C ABI"
+}
+engine -> transpiler: "parser (src/erase.zig)"
+engine -> jstext
+transpiler -> jstext
+compilerzig -> transpiler
+compilerzig -> jstext

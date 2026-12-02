@@ -92,8 +92,9 @@ bare `int32_t` add: signed overflow is undefined behaviour in C, and UBSan will 
 a checked add (`__builtin_add_overflow`) that falls back to the double path, or do the arithmetic
 in `int64_t` and demote per §2.1.
 
-> `__builtin_add_overflow` and friends are available in clang and gcc. Stator builds with clang
-> (`justfile`), so using them is not a portability compromise.
+> `__builtin_add_overflow` and friends are available in clang and gcc. Stator builds with the
+> clang mise pins by default (`packages/runtime/justfile`) and with gcc through `--cc` or `CC`, so
+> using them is not a portability compromise.
 
 ### 2.4 The choice of representation is a compiler decision, not a source-level one
 
@@ -420,7 +421,7 @@ and each has an obvious-looking transform that is wrong.
   means the generated C must never be compiled with `-ffast-math`, and `packages/compiler/src/cli/build.ts` must not
   grow that flag.
 
-Each of these is verifiable: the HIR verifier runs after every transform in debug builds, and the
+Each of these is verifiable: the HIR verifier runs once after the passes in every build, and the
 golden tests compare against Node byte-for-byte. A pass that breaks one of these rules shows up as a
 golden diff, which is the point of having built that harness first.
 

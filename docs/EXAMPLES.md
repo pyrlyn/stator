@@ -35,8 +35,8 @@ $ stator explain hello.ts --json
 ```
 
 To get a binary, `stator build hello.ts -o hello` and run `./hello`. `build` links against the
-runtime archive, which you produce once with `pnpm run runtime` (it needs the pinned LLVM and just
-from [TOOLCHAIN.md](TOOLCHAIN.md)); without it the build stops with `STA0011 runtime archive not
+runtime archive, which you produce once with `pnpm run runtime` (it needs the pinned LLVM, Zig and
+just from [TOOLCHAIN.md](TOOLCHAIN.md)); without it the build stops with `STA0011 runtime archive not
 found` and the command to run.
 
 ## 2. Untyped JavaScript goes dynamic, not wrong

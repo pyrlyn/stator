@@ -1,5 +1,5 @@
 name: Stator Node and pnpm setup
-description: Install the repository-pinned pnpm, Node and (Unix) Zig toolchain
+description: Install the repository-pinned pnpm, Node and Zig toolchain
 runs:
   using: composite
   steps:

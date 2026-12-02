@@ -1,7 +1,7 @@
 # Enable GitHub auto-merge on non-draft pull requests targeting main.
 #
 # Relies on repository `allow_auto_merge` and ruleset `protect-main` required
-# checks (`pipeline / gate`, `static analysis`, frontend linux/windows). Auto-merge
+# checks (`static analysis`, frontend linux/windows). Auto-merge
 # only completes after those checks pass; this workflow does not merge itself.
 #
 # Scope:

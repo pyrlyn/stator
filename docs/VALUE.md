@@ -1402,7 +1402,7 @@ the Zig memory core (`runtime/src/jsrt_typed.zig`, exported through the C ABI on
 ```c
 typedef struct JSRTArrayBuffer {
   const JSRTClass *cls; /* &jsrt_class_arraybuffer */
-  uint8_t *data;        /* GC_malloc_atomic: pointer-free, zero-filled */
+  uint8_t *data;        /* the collector's buffer block: pointer-free, zero-filled */
   size_t byte_length;
 } JSRTArrayBuffer;
 
@@ -1415,10 +1415,10 @@ typedef struct JSRTTypedArray {
 ```
 
 **The bytes are atomic.** The collector never scans a buffer's data block, so a million-byte
-buffer costs no mark time and no byte pattern in it can pin an unrelated object. The block is
-allocated BEFORE the header, so the only live pointer to it across the second allocation is a
-Zig local -- a stack root under the conservative scan. A zero-length buffer still gets a 1-byte
-block, so `data` is never NULL.
+buffer costs no mark time and no byte pattern in it can pin an unrelated object. The header is
+allocated first and owns the block (`gc.bufferOrNull(header, len)`, freed by the header's
+finalizer), so the block lives exactly as long as its `ArrayBuffer`. A zero-length buffer still
+gets a block, so `data` is never NULL.
 
 **A view never owns bytes.** `subarray` makes a new view over the same buffer (writes show
 through, `u.subarray(1).buffer === u.buffer`); `slice` and `new Uint8Array(view)` allocate a new

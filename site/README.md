@@ -8,7 +8,6 @@ Static landing for [listepo/stator](https://github.com/listepo/stator). Built wi
 |------|---------|
 | `src/pages/` | Routes (`index.astro` = landing) |
 | `src/layouts/` | Shared HTML shell |
-| `src/components/` | Reusable UI pieces |
 | `src/styles/` | Global CSS + brand tokens (`tokens.css`) |
 | `src/scripts/` | Build-time sources shared with the config (the theme boot script) |
 | `scripts/` | `check.ts`, the browser check |
@@ -21,7 +20,7 @@ Landing screenshots for review: `../docs/assets/landing-v1/` (owned by design).
 
 ## Commands
 
-Requires Node ≥ 22 (Node 24 via mise is fine) and pnpm; `check:browser` needs Node ≥ 24 (type stripping) and Chrome.
+Requires Node ≥ 22.12 (`engines`; `mise install` gives the pinned 26.7.0) and pnpm; `check:browser` needs Node ≥ 24 (type stripping) and Chrome.
 
 ```bash
 cd site
@@ -64,7 +63,7 @@ CI always builds with the default `/stator/` base.
 
 ## Deploy
 
-`.github/workflows/pages.yml` builds this package on `main` (and checks PRs that touch `site/**`).
+`.github/workflows/pages.yml` builds this package on `main` (and checks PRs that touch `site/**`, `docs/**` or the workflow itself).
 It publishes `site/dist` only when GitHub Pages is enabled for the repository (Settings → Pages →
 Source: GitHub Actions). If Pages is not enabled, the workflow still builds and browser-checks the
 site, and skips the upload and the deploy.
