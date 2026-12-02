@@ -79,3 +79,7 @@ The typed standard library includes filesystem, environment, process, time, I/O,
 hashing modules, plus OS threads (`std/thread`) and `Mutex`, `CondVar`, bounded `Channel<T>`
 (`std/sync`). Public APIs are TypeScript; native primitives are Zig. See [STD.md](docs/STD.md)
 and the ownership and scheduling contract in [THREADS.md](docs/THREADS.md).
+
+## Commercial support
+
+Commercial support and enterprise access are available separately: see [PRICING.md](PRICING.md).
