@@ -12,6 +12,7 @@ Full table: [`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md).
 ```
 mise install
 pnpm install --frozen-lockfile
+pnpm --dir site install --frozen-lockfile
 just -f packages/runtime/justfile -d packages/runtime runtime
 ```
 

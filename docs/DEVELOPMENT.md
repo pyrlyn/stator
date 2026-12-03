@@ -9,6 +9,7 @@ Pinned in [`.node-version`](../.node-version) and [`mise.toml`](../mise.toml): N
 ```
 mise install
 pnpm install --frozen-lockfile
+pnpm --dir site install --frozen-lockfile
 pnpm run runtime    # libjsrt.a, then libjsrt_std.a (the std/* backings) and libjsrt_interp.a (the engine)
 ```
 

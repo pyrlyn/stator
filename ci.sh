@@ -15,6 +15,7 @@ echo
 node scripts/check-node.ts
 
 pnpm install --frozen-lockfile
+pnpm --dir site install --frozen-lockfile
 pnpm run ci
 
 # Zig suites (pyrlyn/stator#339): core, interp and zigdiff belong on every run; engine:test is

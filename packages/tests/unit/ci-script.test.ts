@@ -48,3 +48,13 @@ test('ci.sh runs the same Node preflight as pnpm run ci', () => {
     `ci.sh does not run ${preflight}`,
   );
 });
+
+test('ci.sh installs the separate site project before type-aware lint runs', () => {
+  const lines = readFileSync(join(ROOT, 'ci.sh'), 'utf8').split('\n');
+  const ci = lines.indexOf('pnpm run ci');
+  assert.ok(ci >= 0, 'ci.sh must run the serial gate');
+  assert.ok(
+    lines.slice(0, ci).includes('pnpm --dir site install --frozen-lockfile'),
+    'site/tsconfig.json extends astro/tsconfigs/strict from site/node_modules',
+  );
+});

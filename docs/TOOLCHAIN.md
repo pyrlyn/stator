@@ -79,6 +79,7 @@ CI runs Linux (x64 `ubuntu-26.04`, arm64 `ubuntu-24.04-arm`), macOS (arm64, `mac
 
 ```
 pnpm install --frozen-lockfile   # install exactly the pinned tree
+pnpm --dir site install --frozen-lockfile
 pnpm run ci                      # check-node -> check-js-sources -> typecheck -> lint -> dupes -> runtime -> unit -> runtime corpus -> subset -> golden -> selfhost -> builtins -> node-coverage -> leak -> asan
 pnpm run test                    # unit tests via vitest (the default; coverage is on-demand, not per-run)
 pnpm run test:impact             # only the tests your diff reaches, every harness (plan.md §9 Task 6.17); prints its reasons, falls back to the full run
