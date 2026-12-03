@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { geomean, regressionGate, type RegressionPolicy } from '../bench/gate.ts';
 import {
@@ -18,6 +23,23 @@ const STEADY: Record<string, number> = Object.fromEntries(
 function timed(entries: Record<string, number>): { program: string; runtimeMsBest: number }[] {
   return Object.entries(entries).map(([program, runtimeMsBest]) => ({ program, runtimeMsBest }));
 }
+
+it('removes the benchmark directory when compilation fails', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stator-record-test-'));
+  try {
+    const recorder = fileURLToPath(new URL('../bench/record.ts', import.meta.url));
+    const result = spawnSync(process.execPath, [recorder], {
+      encoding: 'utf8',
+      env: { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir, CC: join(dir, 'missing-cc') },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('stator build failed');
+    expect(result.stderr).toContain('STA0022');
+    expect(readdirSync(dir).filter((name) => name.startsWith('stator-bench-'))).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe('benchmark regression gate', () => {
   it('passes an unchanged recording', () => {
