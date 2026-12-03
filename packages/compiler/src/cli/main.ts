@@ -337,6 +337,7 @@ const FLAGS: Readonly<Record<string, FlagSpec>> = {
 
 /** The flag `arg` spells, and its inline `=value` when it has one. */
 function lookupFlag(arg: string): { name: string; spec: FlagSpec; inline?: string } | undefined {
+  if (!arg.startsWith('-')) return undefined;
   const exact = FLAGS[arg];
   if (exact !== undefined) {
     return { name: arg, spec: exact };

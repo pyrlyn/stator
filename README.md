@@ -43,6 +43,7 @@ native binary ([`examples/vite`](examples/vite), [`docs/BUNDLER.md`](docs/BUNDLE
 ```
 mise install
 pnpm install --frozen-lockfile
+pnpm --dir site install --frozen-lockfile
 pnpm run runtime    # libjsrt.a, then libjsrt_std.a and libjsrt_interp.a
 pnpm run ci         # the full gate
 ```

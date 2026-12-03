@@ -35,15 +35,23 @@ let caseProbeSeq = 0;
 
 /** Whether `dir` folds letter case: two spellings of one not-yet-existing name would be one file. */
 function directoryFoldsCase(dir: string): boolean {
-  // Counter, not Math.random / process.pid / bigint inodes: those are STA1213/STA1214 in the
-  // compiler selfhost and would ratchet the packages/compiler not-yet counts (QA-9).
-  caseProbeSeq += 1;
-  const tag = String(caseProbeSeq);
-  const probe = join(dir, `.stator-case-${tag}`);
-  const other = join(dir, `.STATOR-CASE-${tag}`);
-  if (probe === other) return false;
+  // A counter keeps the probe self-hostable (QA-9). Exclusive creation lets concurrent builds
+  // skip occupied names and ensures cleanup only removes a file this build created.
+  let probe: string;
+  let other: string;
+  for (;;) {
+    caseProbeSeq += 1;
+    const tag = String(caseProbeSeq);
+    probe = join(dir, `.stator-case-${tag}`);
+    other = join(dir, `.STATOR-CASE-${tag}`);
+    try {
+      writeFileSync(probe, '', { flag: 'wx' });
+      break;
+    } catch (error) {
+      if (errnoCode(error) !== 'EEXIST') return false;
+    }
+  }
   try {
-    writeFileSync(probe, '');
     const a = statSync(probe);
     const b = statSync(other, { throwIfNoEntry: false });
     return b !== undefined && b.dev === a.dev && b.ino === a.ino;
@@ -53,7 +61,7 @@ function directoryFoldsCase(dir: string): boolean {
     try {
       unlinkSync(probe);
     } catch {
-      /* the directory may not have been writable */
+      /* best-effort cleanup */
     }
   }
 }

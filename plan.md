@@ -903,6 +903,8 @@ recording retain their in-process behavior. `STATOR_TEST_JOBS=1` disables automa
 
 ### ~~T75. Bench regression coverage: more programs, a per-program gate, both modes~~ → [`plan/T75`](plan/T75/done.md)
 
+### ~~T77. Fix reproducible build, benchmark and local CI failures~~ → [`plan/T77`](plan/T77/done.md)
+
 **Standing decision — Bun is not a test runner (2026-09-14, plan-notes 241).** Measured on this host (Bun 1.3.14 vs pinned Node 26.x): subset −5%, spawn-heavy unit −37%, in-process parity — while adopting it silently redefines the oracle (`process.execPath`), breaks the lcov pipeline (Node-only flags), and weakens the `erasableSyntaxOnly` runtime guard (Bun transpiles what Node type-stripping refuses). Reopen only with new measured evidence per §15.4. Task 6.5 is the prerequisite that keeps the question askable.
 
 **Check:** Test262 % visible and monotonically tracked; fuzzer runs ≥1 h nightly with zero unexplained divergences; benchmark page auto-updates; a shell whose bare `node` is off-pin cannot run CI silently (Task 6.2a); the unit gate runs without coverage (Task 6.4); the oracle never resolves to the host (Task 6.5).

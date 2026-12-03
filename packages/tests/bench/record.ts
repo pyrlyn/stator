@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
+  mkdtempDisposableSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -61,8 +62,8 @@ function clangVersion(): string {
 function measureStator(bench: BenchProgram, expected: string): ProgramMeasurement {
   const program = benchKey(bench);
   const source = bench.path;
-  const work = mkdtempSync(join(tmpdir(), `stator-bench-${process.pid}-`));
-  const output = join(work, 'app');
+  using work = mkdtempDisposableSync(join(tmpdir(), `stator-bench-${process.pid}-`));
+  const output = join(work.path, 'app');
   let compileBest = Number.POSITIVE_INFINITY;
   for (let i = 0; i < RUNS; i += 1) {
     const started = process.hrtime.bigint();
@@ -90,7 +91,7 @@ function measureStator(bench: BenchProgram, expected: string): ProgramMeasuremen
     if (result.status !== 0 || result.stdout !== expected)
       throw new Error(`stator result mismatch for ${program}`);
   }
-  const measurement = {
+  return {
     program,
     startupMsBest: compileBest,
     runtimeMsBest: runtimeBest,
@@ -99,8 +100,6 @@ function measureStator(bench: BenchProgram, expected: string): ProgramMeasuremen
     binaryBytes: statSync(output).size,
     output: expected,
   };
-  rmSync(work, { recursive: true, force: true });
-  return measurement;
 }
 
 function probe(name: string): { readonly path: string; readonly version: string } | undefined {
