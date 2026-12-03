@@ -44,6 +44,7 @@ One key per flag. The schema is generated from `packages/compiler/src/cli/config
 A key a command does not use is ignored by that command, so one file serves both. A **flag** is
 not: on the command line, a flag that belongs to the other command is `STA0005` (`explain
 --emit=c`, `build --json`), because an inert flag hides a typo in a script (plan.md §9 Task 6.20).
+Only arguments starting with a dash are looked up as flags. A name like `constructor` is positional.
 A value flag never takes a next argument that starts with `-`: `-o --emit=c` is `STA0004`. A
 value that really starts with `-` uses the `--flag=value` spelling (`--link=-lm`); `-o` has no
 such spelling, so an output path cannot start with `-` (write `./-name`).

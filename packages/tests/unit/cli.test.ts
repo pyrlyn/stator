@@ -102,6 +102,19 @@ test('build and explain report a missing entry file as a path error', async () =
   }
 });
 
+test('positional arguments named like Object methods are never flags', async () => {
+  await inScratch({}, async (dir) => {
+    const [entry, extra] = await Promise.all([
+      statorIn(dir, 'explain', 'constructor'),
+      statorIn(dir, 'build', 'app.ts', 'toString'),
+    ]);
+    assert.equal(entry.status, 1);
+    assert.match(entry.stderr, /^stator: STA0007 entry file "constructor" does not exist/);
+    assert.equal(extra.status, 1);
+    assert.match(extra.stderr, /^stator: STA0006 unexpected argument "toString"/);
+  });
+});
+
 test('a directory as the entry is STA0007, not a checker diagnostic with no file', async () => {
   await inScratch({ 'app.ts': 'console.log(1);\n' }, async (dir) => {
     const [built, explained] = await Promise.all([
