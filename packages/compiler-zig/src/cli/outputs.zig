@@ -22,14 +22,18 @@ pub fn statKey(a: Allocator, io: Io, absolute: []const u8) ?[]const u8 {
 var case_probe_seq: u32 = 0;
 
 fn directoryFoldsCase(a: Allocator, io: Io, dir: []const u8) bool {
-    case_probe_seq += 1;
-    const probe_name = std.fmt.allocPrint(a, ".stator-case-{x}-{d}", .{ @intFromPtr(dir.ptr), case_probe_seq }) catch oom();
-    const other_name = a.dupe(u8, probe_name) catch oom();
-    for (other_name) |*c| c.* = if (c.* >= 'a' and c.* <= 'z') c.* - ('a' - 'A') else c.*;
-    if (std.mem.eql(u8, probe_name, other_name)) return false;
-    const probe = fspath.join(a, &.{ dir, probe_name }) catch oom();
-    const other = fspath.join(a, &.{ dir, other_name }) catch oom();
-    Io.Dir.cwd().writeFile(io, .{ .sub_path = probe, .data = "" }) catch return false;
+    const probe, const other = while (true) {
+        case_probe_seq += 1;
+        const probe_name = std.fmt.allocPrint(a, ".stator-case-{x}-{d}", .{ @intFromPtr(dir.ptr), case_probe_seq }) catch oom();
+        const path = fspath.join(a, &.{ dir, probe_name }) catch oom();
+        const file = Io.Dir.cwd().createFile(io, path, .{ .exclusive = true }) catch |err| switch (err) {
+            error.PathAlreadyExists => continue,
+            else => return false,
+        };
+        file.close(io);
+        const other_name = std.ascii.allocUpperString(a, probe_name) catch oom();
+        break .{ path, fspath.join(a, &.{ dir, other_name }) catch oom() };
+    };
     defer Io.Dir.cwd().deleteFile(io, probe) catch {};
     const a_st = Io.Dir.cwd().statFile(io, probe, .{}) catch return false;
     const b_st = Io.Dir.cwd().statFile(io, other, .{}) catch return false;
@@ -121,6 +125,21 @@ test "two spellings of one new file are one output" {
     try std.testing.expectEqualStrings("STA0004", r.failure.?.code);
 }
 
+test "case detection preserves an occupied probe name" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const occupied = try std.fmt.allocPrint(a, ".stator-case-{x}-{d}", .{ @intFromPtr(dir.ptr), case_probe_seq + 1 });
+    const contents = "keep me";
+    try tmp.dir.writeFile(io, .{ .sub_path = occupied, .data = contents });
+    _ = directoryFoldsCase(a, io, dir);
+    try std.testing.expectEqualStrings(contents, try tmp.dir.readFileAlloc(io, occupied, a, .unlimited));
+}
+
 test "case-only aliases of a new output are one file on a folding directory" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -128,9 +147,12 @@ test "case-only aliases of a new output are one file on a folding directory" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const rel = std.fmt.allocPrint(a, ".zig-cache/tmp/{s}", .{&tmp.sub_path}) catch oom();
-    const dir = Io.Dir.cwd().realPathFileAlloc(io, rel, a) catch return error.SkipZigTest;
-    if (!directoryFoldsCase(a, io, dir)) return error.SkipZigTest;
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+    try tmp.dir.writeFile(io, .{ .sub_path = "sample", .data = "" });
+    tmp.dir.access(io, "SAMPLE", .{}) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
     const upper = fspath.join(a, &.{ dir, "OUT.o" }) catch oom();
     const lower = fspath.join(a, &.{ dir, "out.o" }) catch oom();
     var r: Reporter = .{ .a = a };

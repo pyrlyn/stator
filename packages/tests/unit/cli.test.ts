@@ -647,8 +647,19 @@ test('--emit-header refuses to alias -o or the entry (F1)', async () => {
   });
 });
 
+test('checking output aliases preserves a file occupying the first case probe name', async () => {
+  const occupied = '.stator-case-1';
+  const contents = 'keep me\n';
+  await inScratch({ 'lib.ts': ADD, [occupied]: contents }, async (dir) => {
+    const run = await statorIn(dir, 'build', 'lib.ts', '-o', 'lib.c', '--emit=c');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(readFileSync(join(dir, occupied), 'utf8'), contents);
+  });
+});
+
 test('build refuses case-only aliases between new outputs on a folding file system (QA-9)', async () => {
   await inScratch({ 'lib.ts': ADD }, async (dir) => {
+    const foldsCase = existsSync(join(dir, 'LIB.TS'));
     const r = await statorIn(
       dir,
       'build',
@@ -658,8 +669,12 @@ test('build refuses case-only aliases between new outputs on a folding file syst
       '--emit=c',
       '--emit-header=out.o',
     );
-    // On a case-sensitive volume these are two files and the build may proceed; skip then.
-    if (r.status === 0) return; // case-sensitive volume: two different new files
+    if (!foldsCase) {
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(existsSync(join(dir, 'OUT.o')));
+      assert.ok(existsSync(join(dir, 'out.o')));
+      return;
+    }
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /STA0004 -o ".*OUT\.o" and --emit-header ".*out\.o" name the same file/);
     assert.equal(existsSync(join(dir, 'OUT.o')), false);
