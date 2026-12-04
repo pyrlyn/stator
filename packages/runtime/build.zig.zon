@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zgc = .{
-            .url = "git+https://github.com/pyrlyn/zgc#690a0ba2f715a5a6e0c1c8c151b84d65345f323a",
-            .hash = "zgc-0.1.0-qQGyHi7eBwD8TqVMWznkuwdiUvJoKqlSak4vtfEZh7MF",
+            .url = "git+https://github.com/pyrlyn/zgc#955f9f8efad0ccc40bab110c0a64f15b21d55fd2",
+            .hash = "zgc-0.1.0-qQGyHi7eBwDjFANVO_8xC33egk4ov3QqUBJ63OeT9l3v",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon" },
