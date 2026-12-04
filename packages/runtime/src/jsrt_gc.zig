@@ -65,7 +65,7 @@ pub const Kind = c.JSRTGcKind;
 
 const prefix: usize = 16;
 
-/// Bits above zgc's 35 belong to the runtime: the block size, then flags.
+/// Explicit embedded Perceus mode reserves upper header bits for our unchanged block size and flags.
 const size_shift: u6 = 35;
 const size_bits: u6 = 20;
 const size_field: u64 = (@as(u64, 1) << size_bits) - 1;
@@ -88,6 +88,11 @@ comptime {
     // What jsrt.h tells a code generator that tests the dirty bit inline.
     std.debug.assert(prefix == c.JSRT_GC_HEADER_BYTES);
     std.debug.assert(dirty_bit == @as(u64, 1) << c.JSRT_GC_DIRTY_BIT);
+    // The compiler/runtime header layout must never overlap collector-owned bits.
+    const runtime_metadata_mask = (size_field << size_shift) | listed_bit | young_bit |
+        page_bit | buffer_bit | swept_bit | dirty_bit | zct_bit | root_bit | dead_bit;
+    std.debug.assert(!collector.generations_enabled);
+    std.debug.assert(runtime_metadata_mask == collector.consumer_metadata_mask);
 }
 
 const Header = extern struct {

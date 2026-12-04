@@ -233,7 +233,7 @@ _runtime flavor:
     zig fmt --check src/*.zig
     zig translate-c ${ZIG_TARGET} -lc ${ZIG_C} src/jsrt_c.h > "${DIR}/jsrt_c.zig"
     # pyrlyn/zgc is a Zig package pinned by build.zig.zon; `--fetch` resolves it into zig-pkg/ (a
-    # no-op once it is there). Its collector imports two modules: `zgc` (its object layout) and
+    # no-op once it is there). Its collector imports `zgc` (object layout), options/leakcheck, and
     # `host`, the runtime symbols zgc.h asks for, which Stator supplies in src/jsrt_gc_host.zig.
     zig build --fetch --cache-dir "${DIR}/zig-cache" >/dev/null
     ZGC_PKG="zig-pkg/$(sed -n 's/.*\.hash = "\(zgc-[^"]*\)".*/\1/p' build.zig.zon)"
