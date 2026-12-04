@@ -1,4 +1,4 @@
-//! The `host` module pyrlyn/zgc's collectors import: the symbols `kxgc.h` says the runtime provides
+//! The `host` module pyrlyn/zgc's collectors import: the symbols `zgc.h` says the runtime provides
 //! (plan-notes 407). pyrlyn's own `src/host.zig` is a stand-in for its tests; Stator builds the
 //! collector against this file instead, so a collector failure reads as a runtime panic.
 
@@ -33,7 +33,7 @@ pub export fn rt_panic(msg: [*:0]const u8) noreturn {
     c.jsrt_panic(msg);
 }
 
-/// Pause percentiles are a ZKotlin statistic; the runtime keeps only the total in `rt_gc_stats`.
+/// Stator keeps only the total in `rt_gc_stats`; pause samples need no extra host storage.
 pub export fn rt_gc_note_pause(pause_ns: i64) void {
     _ = pause_ns;
 }
@@ -56,4 +56,24 @@ pub fn realloc(p: ?*anyopaque, n: usize) *anyopaque {
 
 pub fn free(p: ?*anyopaque) void {
     std.c.free(p);
+}
+
+// ZGC's auxiliary-memory ABI permits NULL for size zero, but never for a failed
+// positive request. Keep Stator's existing panic path for out-of-memory.
+pub fn memAlloc(n: usize) ?*anyopaque {
+    const p = std.c.malloc(n);
+    if (p == null and n != 0) oom();
+    return p;
+}
+
+pub fn memCalloc(n: usize) ?*anyopaque {
+    const p = std.c.calloc(1, n);
+    if (p == null and n != 0) oom();
+    return p;
+}
+
+pub fn memRealloc(p: ?*anyopaque, n: usize) ?*anyopaque {
+    const q = std.c.realloc(p, n);
+    if (q == null and n != 0) oom();
+    return q;
 }
