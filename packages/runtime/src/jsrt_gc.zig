@@ -1,9 +1,9 @@
 //! The collector: pyrlyn/zgc driven as coalesced deferred reference counting (docs/VALUE.md §4,
 //! plan-notes 407).
 //!
-//! Every collected block sits behind a hidden 16-byte prefix in the layout pyrlyn/zgc's kxgc.h
+//! Every collected block sits behind a hidden 16-byte prefix in the layout pyrlyn/zgc's zgc.h
 //! defines: a header word (count in bits 0-31, color 32-33, buffered bit 34) and a vtable pointer.
-//! The vtable is the object's `JSRTGcKind`, whose first member is the kxgc vtable. Runtime pointers
+//! The vtable is the object's `JSRTGcKind`, whose first member is the zgc vtable. Runtime pointers
 //! -- the payload of a boxed value, a `JSRTEnv *` -- address the object after the prefix, so no
 //! runtime layout changed.
 //!
@@ -53,7 +53,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const mem = @import("jsrt_mem.zig");
 const stack = @import("jsrt_stack.zig");
-const kx = @import("kxgc");
+const kx = @import("zgc");
 const host = @import("host");
 const collector = @import("collector");
 const c = mem.c;
@@ -65,7 +65,7 @@ pub const Kind = c.JSRTGcKind;
 
 const prefix: usize = 16;
 
-/// Bits above kxgc's 35 belong to the runtime: the block size, then flags.
+/// Bits above zgc's 35 belong to the runtime: the block size, then flags.
 const size_shift: u6 = 35;
 const size_bits: u6 = 20;
 const size_field: u64 = (@as(u64, 1) << size_bits) - 1;
@@ -1077,7 +1077,7 @@ fn decChild(child: *Header) void {
     }
 }
 
-// ---------------------------------------------------------------- the kxgc vtable
+// ---------------------------------------------------------------- the zgc vtable
 
 threadlocal var kx_visit: c.jsrt_gc_visit_fn = null;
 
@@ -1520,7 +1520,7 @@ fn sweepZct() void {
         traceBlocks(block, sweepChild);
         if (block.word & kx.BUF_BIT != 0) {
             // Trial deletion holds it as a candidate and frees it when it next drains, finding
-            // it black at count zero (kxgc.h); until then nothing may count it again.
+            // it black at count zero (zgc.h); until then nothing may count it again.
             block.word = (block.word & ~kx.COLOR_MASK) | swept_bit;
         } else {
             finalize(block);

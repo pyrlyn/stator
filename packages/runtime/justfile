@@ -233,20 +233,23 @@ _runtime flavor:
     zig fmt --check src/*.zig
     zig translate-c ${ZIG_TARGET} -lc ${ZIG_C} src/jsrt_c.h > "${DIR}/jsrt_c.zig"
     # pyrlyn/zgc is a Zig package pinned by build.zig.zon; `--fetch` resolves it into zig-pkg/ (a
-    # no-op once it is there). Its collector imports two modules: `kxgc` (its object layout) and
-    # `host`, the runtime symbols kxgc.h asks for, which Stator supplies in src/jsrt_gc_host.zig.
+    # no-op once it is there). Its collector imports two modules: `zgc` (its object layout) and
+    # `host`, the runtime symbols zgc.h asks for, which Stator supplies in src/jsrt_gc_host.zig.
     zig build --fetch --cache-dir "${DIR}/zig-cache" >/dev/null
-    KXGC="zig-pkg/$(sed -n 's/.*\.hash = "\(kxgc-[^"]*\)".*/\1/p' build.zig.zon)"
-    [[ -f "${KXGC}/src/perceus.zig" ]] || { echo "pyrlyn/zgc not fetched into ${KXGC}" >&2; exit 1; }
+    ZGC_PKG="zig-pkg/$(sed -n 's/.*\.hash = "\(zgc-[^"]*\)".*/\1/p' build.zig.zon)"
+    [[ -f "${ZGC_PKG}/src/perceus.zig" ]] || { echo "pyrlyn/zgc not fetched into ${ZGC_PKG}" >&2; exit 1; }
     # Optimize mode, target and PIC are per module, so each -M repeats them: translated headers
     # carry inline functions that end up in this object.
     ZIG_MODULE="-O ${ZIG_OPT} ${ZIG_TARGET} -fPIC -mcpu=baseline -fno-stack-check"
     zig build-obj ${ZIG_FLAGS} --cache-dir "${DIR}/zig-cache" -femit-bin="${DIR}/jsrt_zig.o" \
-      --dep jsrt_c --dep kxgc --dep host --dep collector -Mroot=src/jsrt_mem.zig \
+      --dep jsrt_c --dep zgc --dep host --dep collector -Mroot=src/jsrt_mem.zig \
       ${ZIG_MODULE} -Mjsrt_c="${DIR}/jsrt_c.zig" \
-      ${ZIG_MODULE} -Mkxgc="${KXGC}/src/kxgc.zig" \
+      ${ZIG_MODULE} -Mzgc="${ZGC_PKG}/src/zgc.zig" \
       ${ZIG_MODULE} --dep jsrt_c -Mhost=src/jsrt_gc_host.zig \
-      ${ZIG_MODULE} --dep kxgc --dep host -Mcollector="${KXGC}/src/perceus.zig"
+      ${ZIG_MODULE} --dep zgc --dep host --dep leakcheck --dep host_options -Mcollector="${ZGC_PKG}/src/perceus.zig" \
+      ${ZIG_MODULE} --dep host_options -Mleakcheck="${ZGC_PKG}/src/lib/leakcheck.zig" \
+      ${ZIG_MODULE} --dep gc_options -Mhost_options="${ZGC_PKG}/src/lib/host_options.zig" \
+      ${ZIG_MODULE} -Mgc_options=src/zgc_options.zig
     objs+=("${DIR}/jsrt_zig.o")
 
     # Recreated, never incrementally updated: `ar r` replaces matching members but keeps

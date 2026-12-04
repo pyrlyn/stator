@@ -29,7 +29,7 @@ _Noreturn void jsrt_panic(const char *msg);
  * that is not a collected object -- NULL, a static object, malloc'd memory -- is ignored. */
 typedef void (*jsrt_gc_visit_fn)(void *child);
 
-/* The vtable pyrlyn/zgc's kxgc.h defines, first in every kind so the collector reads it in place.
+/* The vtable pyrlyn/zgc's zgc.h defines, first in every kind so the collector reads it in place.
  * Every kind fills it from JSRT_GC_KIND; only the cyclic flag differs. */
 typedef struct JSRTGcVTab {
   void (*rel)(void *block);

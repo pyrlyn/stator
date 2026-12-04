@@ -4,9 +4,9 @@
     .fingerprint = 0x6909b0233a6a0ab9,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        .kxgc = .{
-            .url = "git+https://github.com/pyrlyn/zgc#ef3b4400dba9a0e5e10b8198f245945dffde5fec",
-            .hash = "kxgc-0.1.0-qQGyHvSzAgB-EFPxnZ1tVaPQGV9nvC6VI2NWj1Xb94wf",
+        .zgc = .{
+            .url = "git+https://github.com/pyrlyn/zgc#04e3ab28d0dd3ff7f1b7bfa94788b9ebe6ff96b7",
+            .hash = "zgc-0.1.0-qQGyHpLIBwBt5zKZkkJPJyNA2NHITUSCqFT9HxCXXv9n",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon" },
