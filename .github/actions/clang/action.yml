@@ -6,7 +6,7 @@ runs:
     # The tools are named without versions, so mise.toml stays the one place they are pinned; the
     # action caches the install per OS, arch and mise.toml. No shims and no `mise env` export:
     # mise.toml also pins Node, pnpm and Zig, which `setup` installs its own way.
-    - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+    - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       with:
         install_args: conda:clang conda:llvm
         add_shims_to_path: false
