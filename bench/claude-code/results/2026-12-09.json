@@ -1,0 +1,705 @@
+{
+  "date": "2026-12-09",
+  "note": "Stator produced no binary. Runtime cells for Stator are absent, not zero. The package was used locally and is not in this repository.",
+  "host": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "kernel": "6.18.67+",
+    "arch": "x86_64",
+    "cpu": "Intel Xeon, family 6 model 207 stepping 2",
+    "cpus": 4,
+    "threads_per_core": 1,
+    "l2": "8 MiB",
+    "l3": "320 MiB",
+    "ram": "15 GiB",
+    "virtualization": "KVM"
+  },
+  "tools": {
+    "stator_commit": "ea8ceb5bc027dfde7030729ab7769bfb5bc210b2",
+    "node_stator_host": "26.7.0",
+    "node_path_oom": "22.23.5 (/exec-daemon/node)",
+    "bun": "1.4.5",
+    "hyperfine": "1.18.0",
+    "gnu_time": "1.9",
+    "clang": "21.1.8"
+  },
+  "package": {
+    "name": "@anthropic-ai/claude-code",
+    "latest": "2.1.337",
+    "stable_dist_tag": "2.1.332",
+    "compiled": "2.1.112",
+    "compiled_reason": "2.1.113 and later ship a native launcher plus an optional-platform binary. 2.1.112 is the last published release whose bin is cli.js.",
+    "bun_version_stdout": "2.1.112 (Claude Code)"
+  },
+  "stator": {
+    "binary_bytes": null,
+    "explain": {
+      "host": "node on PATH; the default-heap build on the same PATH aborted inside /exec-daemon/node v22.23.5",
+      "heap": "--max-old-space-size=6144",
+      "exit": 0,
+      "wall_s": 164.16,
+      "user_s": 203.45,
+      "sys_s": 5.93,
+      "cpu_pct": 127,
+      "max_rss_kb": 5776684,
+      "verdict": "not-yet (STA1214)",
+      "diagnostic_counts": {
+        "STA1214": 13549,
+        "STA0012": 548,
+        "STA1212": 364,
+        "STA1201": 115,
+        "STA1213": 96,
+        "STA1205": 28,
+        "STA1210": 14,
+        "STA1215": 7,
+        "STA1207": 1,
+        "STA1211": 1,
+        "STA1216": 1
+      },
+      "diagnostic_total": 14724
+    },
+    "build_default_heap": {
+      "host": "/exec-daemon/node v22.23.5",
+      "heap": "default",
+      "exit": 134,
+      "signal": 6,
+      "reason": "JavaScript heap out of memory",
+      "wall_s": 41.64,
+      "user_s": 72.02,
+      "sys_s": 2.18,
+      "cpu_pct": 178,
+      "max_rss_kb": 2305216,
+      "binary_bytes": null
+    },
+    "build_node26": {
+      "host": "node 26.7.0",
+      "heap": "--max-old-space-size=8192",
+      "flags": ["--mode=js", "--node", "--no-config"],
+      "exit": 1,
+      "wall_s": 72.33,
+      "user_s": 94.6,
+      "sys_s": 4.05,
+      "cpu_pct": 136,
+      "max_rss_kb": 4520716,
+      "binary_bytes": null
+    }
+  },
+  "bun": {
+    "binary_bytes": 144554160,
+    "compile_runs": {
+      "runs": [
+        {
+          "wall_s": 0.8656500729998697,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.72149335600011,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7529086660001667,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7755796169999485,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7681009149998772,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7996381660000225,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7659271520001312,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7501724139999624,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7701045969999996,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.8178293749999739,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.8345342519999122,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        },
+        {
+          "wall_s": 0.7956945180001185,
+          "exit": 0,
+          "bytes": 144554160,
+          "stderr_tail": ""
+        }
+      ],
+      "n": 12,
+      "median_s": 0.772842106999974,
+      "p95_s": 0.848536371449893,
+      "min_s": 0.72149335600011,
+      "max_s": 0.8656500729998697,
+      "bytes": 144554160
+    },
+    "compile_time_v_one_sample": {
+      "wall_s": 1.02,
+      "user_s": 0.49,
+      "sys_s": 0.52,
+      "cpu_pct": 99,
+      "max_rss_kb": 358736,
+      "exit": 0,
+      "binary_bytes": 144554160
+    },
+    "startup_hyperfine": {
+      "warmup": 3,
+      "version": {
+        "command": "bun-aot --version",
+        "n": 15,
+        "times_s": [
+          0.3014608825, 0.2949800665, 0.2896310845, 0.2855684345, 0.29368011850000003, 0.2876534565,
+          0.2868886695, 0.29591922750000005, 0.2896618635, 0.28383573450000005, 0.28545996650000005,
+          0.2884328265, 0.2843067295, 0.29338210150000005, 0.29944460850000004
+        ],
+        "min_s": 0.28383573450000005,
+        "max_s": 0.3014608825,
+        "mean_s": 0.29068705136666667,
+        "median_s": 0.2896310845,
+        "stddev_s": 0.005521693255179287,
+        "p95_s": 0.30004949070000003
+      },
+      "help": {
+        "command": "bun-aot --help",
+        "n": 15,
+        "times_s": [
+          0.37183068290000004, 0.3762415639, 0.37797459890000007, 0.37978538790000005,
+          0.38359638390000006, 0.37879992190000006, 0.3714924949, 0.37286748490000005,
+          0.36690229490000004, 0.40448469690000005, 0.39022120590000003, 0.37215746690000007,
+          0.37551005890000005, 0.36966410290000007, 0.38000619390000007
+        ],
+        "min_s": 0.36690229490000004,
+        "max_s": 0.40448469690000005,
+        "mean_s": 0.37810230263333333,
+        "median_s": 0.3762415639,
+        "stddev_s": 0.009383255057243854,
+        "p95_s": 0.39450025320000004
+      },
+      "auto_mode_defaults": {
+        "command": "bun-aot auto-mode defaults",
+        "n": 15,
+        "times_s": [
+          0.43758665536, 0.46729779436, 0.44039377336, 0.44822091236000006, 0.43637154536000006,
+          0.44770323336, 0.44898858636000005, 0.45343978136, 0.44852962236000005,
+          0.46313997636000004, 0.44067337236000004, 0.43635169336, 0.44467041436000004,
+          0.43078767036000004, 0.43446718936000006
+        ],
+        "min_s": 0.43078767036000004,
+        "max_s": 0.46729779436,
+        "mean_s": 0.44524148136,
+        "median_s": 0.44467041436000004,
+        "stddev_s": 0.010350402254333263,
+        "p95_s": 0.46438732176
+      }
+    },
+    "cold_version": {
+      "n": 10,
+      "method": "sync; echo 3 > /proc/sys/vm/drop_caches before each run",
+      "times_s": [0.4014, 0.4193, 0.379, 0.3948, 0.3641, 0.3944, 0.3994, 0.3567, 0.3603, 0.3652],
+      "median_s": 0.3867,
+      "p95_s": 0.411245,
+      "min_s": 0.3567,
+      "max_s": 0.4193
+    },
+    "time_v": {
+      "version": {
+        "n": 10,
+        "rows": [
+          {
+            "user_s": 0.28,
+            "sys_s": 0.03,
+            "cpu_pct": 101.0,
+            "rss_kb": 110676.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.28,
+            "sys_s": 0.01,
+            "cpu_pct": 101.0,
+            "rss_kb": 110812.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.26,
+            "sys_s": 0.02,
+            "cpu_pct": 101.0,
+            "rss_kb": 110292.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.25,
+            "sys_s": 0.03,
+            "cpu_pct": 101.0,
+            "rss_kb": 110836.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.29,
+            "sys_s": 0.01,
+            "cpu_pct": 101.0,
+            "rss_kb": 111048.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.27,
+            "sys_s": 0.02,
+            "cpu_pct": 101.0,
+            "rss_kb": 110856.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.28,
+            "sys_s": 0.01,
+            "cpu_pct": 101.0,
+            "rss_kb": 111084.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.29,
+            "sys_s": 0.01,
+            "cpu_pct": 101.0,
+            "rss_kb": 110828.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.27,
+            "sys_s": 0.03,
+            "cpu_pct": 100.0,
+            "rss_kb": 110908.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.29,
+            "sys_s": 0.01,
+            "cpu_pct": 101.0,
+            "rss_kb": 112252.0,
+            "wall": null,
+            "exit": 0
+          }
+        ],
+        "median": {
+          "user_s": 0.28,
+          "sys_s": 0.015,
+          "cpu_pct": 101.0,
+          "rss_kb": 110846.0
+        },
+        "p95": {
+          "user_s": 0.29,
+          "sys_s": 0.03,
+          "cpu_pct": 101.0,
+          "rss_kb": 111726.4
+        }
+      },
+      "help": {
+        "n": 10,
+        "rows": [
+          {
+            "user_s": 0.38,
+            "sys_s": 0.01,
+            "cpu_pct": 107.0,
+            "rss_kb": 142456.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.37,
+            "sys_s": 0.02,
+            "cpu_pct": 107.0,
+            "rss_kb": 139728.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.37,
+            "sys_s": 0.02,
+            "cpu_pct": 106.0,
+            "rss_kb": 141488.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.37,
+            "sys_s": 0.01,
+            "cpu_pct": 107.0,
+            "rss_kb": 142212.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.36,
+            "sys_s": 0.02,
+            "cpu_pct": 107.0,
+            "rss_kb": 143948.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.34,
+            "sys_s": 0.04,
+            "cpu_pct": 107.0,
+            "rss_kb": 144300.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.36,
+            "sys_s": 0.04,
+            "cpu_pct": 106.0,
+            "rss_kb": 143564.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.34,
+            "sys_s": 0.04,
+            "cpu_pct": 107.0,
+            "rss_kb": 143444.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.38,
+            "sys_s": 0.02,
+            "cpu_pct": 107.0,
+            "rss_kb": 140364.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.38,
+            "sys_s": 0.02,
+            "cpu_pct": 107.0,
+            "rss_kb": 143068.0,
+            "wall": null,
+            "exit": 0
+          }
+        ],
+        "median": {
+          "user_s": 0.37,
+          "sys_s": 0.02,
+          "cpu_pct": 107.0,
+          "rss_kb": 142762.0
+        },
+        "p95": {
+          "user_s": 0.38,
+          "sys_s": 0.04,
+          "cpu_pct": 107.0,
+          "rss_kb": 144141.6
+        }
+      },
+      "auto_mode_defaults": {
+        "n": 10,
+        "rows": [
+          {
+            "user_s": 0.45,
+            "sys_s": 0.07,
+            "cpu_pct": 124.0,
+            "rss_kb": 205420.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.47,
+            "sys_s": 0.05,
+            "cpu_pct": 124.0,
+            "rss_kb": 205132.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.46,
+            "sys_s": 0.05,
+            "cpu_pct": 122.0,
+            "rss_kb": 201116.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.45,
+            "sys_s": 0.07,
+            "cpu_pct": 122.0,
+            "rss_kb": 193344.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.49,
+            "sys_s": 0.03,
+            "cpu_pct": 122.0,
+            "rss_kb": 195048.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.45,
+            "sys_s": 0.07,
+            "cpu_pct": 122.0,
+            "rss_kb": 194892.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.45,
+            "sys_s": 0.06,
+            "cpu_pct": 122.0,
+            "rss_kb": 194592.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.46,
+            "sys_s": 0.06,
+            "cpu_pct": 122.0,
+            "rss_kb": 194892.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.45,
+            "sys_s": 0.05,
+            "cpu_pct": 122.0,
+            "rss_kb": 193712.0,
+            "wall": null,
+            "exit": 0
+          },
+          {
+            "user_s": 0.45,
+            "sys_s": 0.07,
+            "cpu_pct": 122.0,
+            "rss_kb": 197496.0,
+            "wall": null,
+            "exit": 0
+          }
+        ],
+        "median": {
+          "user_s": 0.45,
+          "sys_s": 0.06,
+          "cpu_pct": 122.0,
+          "rss_kb": 194970.0
+        },
+        "p95": {
+          "user_s": 0.481,
+          "sys_s": 0.07,
+          "cpu_pct": 124.0,
+          "rss_kb": 205290.4
+        }
+      }
+    },
+    "output_bytes": {
+      "version": {
+        "bytes": 22,
+        "exit": 0
+      },
+      "help": {
+        "bytes": 9175,
+        "exit": 0
+      },
+      "automode": {
+        "bytes": 14309,
+        "exit": 0
+      }
+    },
+    "heap": "not exposed by the compiled binary",
+    "throughput": {
+      "workload": "auto-mode defaults (offline; no API key; no network stub)",
+      "output_bytes": 14309,
+      "median_s": 0.44467041436000004,
+      "commands_per_s": 2.2488566086396102,
+      "bytes_per_s": 32178.889213024184,
+      "tokens_per_s": null,
+      "tokens_note": "The offline command does not stream model tokens. No requests/sec or tokens/sec were invented."
+    }
+  },
+  "node_reference": {
+    "note": "Not a column of the Stator-vs-Bun table. Pinned Node 26.7.0 running cli.js, same hyperfine settings (warmup 3, 15 runs). An earlier run used Node 22.23.5 because cwd was outside the repo; those times are stored separately and are not the reference.",
+    "node": "26.7.0",
+    "version": {
+      "command": "node26 --version",
+      "n": 15,
+      "times_s": [
+        0.33902529364000006, 0.33353197964000003, 0.33221994364, 0.34950095464000003,
+        0.33341012564000005, 0.33011911764, 0.32002213264, 0.32373574264000005, 0.33106471064000004,
+        0.33251008864000003, 0.33099218864, 0.31678844864000005, 0.32138872764000004,
+        0.32569877564000005, 0.32858327164
+      ],
+      "min_s": 0.31678844864000005,
+      "max_s": 0.34950095464000003,
+      "mean_s": 0.3299061001066667,
+      "median_s": 0.33099218864,
+      "stddev_s": 0.00804931752090573,
+      "p95_s": 0.34216799194
+    },
+    "help": {
+      "command": "node26 --help",
+      "n": 15,
+      "times_s": [
+        0.47844804158000004, 0.47913207558000004, 0.48063938558, 0.47278391958000004,
+        0.48050573758000004, 0.48851621358, 0.48395910958000005, 0.48083129658, 0.51433237958,
+        0.49899111558000003, 0.5091325035800001, 0.48325600258, 0.49566100458, 0.48515235558,
+        0.53581915558
+      ],
+      "min_s": 0.47278391958000004,
+      "max_s": 0.53581915558,
+      "mean_s": 0.49114401978,
+      "median_s": 0.48395910958000005,
+      "stddev_s": 0.017046623357969384,
+      "p95_s": 0.52077841238
+    },
+    "auto_mode_defaults": {
+      "command": "node26 auto-mode",
+      "n": 15,
+      "times_s": [
+        0.57835735326, 0.5673335892600001, 0.5955330992600001, 0.5729025362600001,
+        0.5622955282600001, 0.5652251142600001, 0.6324742682600001, 0.5648321392600001,
+        0.57565670026, 0.57147392226, 0.5682797282600001, 0.5588779262600001, 0.5476872962600001,
+        0.57169486026, 0.57069880526
+      ],
+      "min_s": 0.5476872962600001,
+      "max_s": 0.6324742682600001,
+      "mean_s": 0.5735548577933333,
+      "median_s": 0.57069880526,
+      "stddev_s": 0.01931267414216057,
+      "p95_s": 0.60661544996
+    },
+    "node22_version_time_v": {
+      "n": 10,
+      "rows": [
+        {
+          "user_s": 0.28,
+          "sys_s": 0.07,
+          "cpu_pct": 102.0,
+          "rss_kb": 174248.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.28,
+          "sys_s": 0.07,
+          "cpu_pct": 102.0,
+          "rss_kb": 174200.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.31,
+          "sys_s": 0.05,
+          "cpu_pct": 102.0,
+          "rss_kb": 174264.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.3,
+          "sys_s": 0.06,
+          "cpu_pct": 102.0,
+          "rss_kb": 174228.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.28,
+          "sys_s": 0.07,
+          "cpu_pct": 102.0,
+          "rss_kb": 174264.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.31,
+          "sys_s": 0.05,
+          "cpu_pct": 102.0,
+          "rss_kb": 174264.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.31,
+          "sys_s": 0.05,
+          "cpu_pct": 102.0,
+          "rss_kb": 174260.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.31,
+          "sys_s": 0.07,
+          "cpu_pct": 102.0,
+          "rss_kb": 174260.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.31,
+          "sys_s": 0.07,
+          "cpu_pct": 101.0,
+          "rss_kb": 174264.0,
+          "wall": null,
+          "exit": 0
+        },
+        {
+          "user_s": 0.3,
+          "sys_s": 0.06,
+          "cpu_pct": 102.0,
+          "rss_kb": 174200.0,
+          "wall": null,
+          "exit": 0
+        }
+      ],
+      "median": {
+        "user_s": 0.305,
+        "sys_s": 0.065,
+        "cpu_pct": 102.0,
+        "rss_kb": 174260.0
+      },
+      "p95": {
+        "user_s": 0.31,
+        "sys_s": 0.07,
+        "cpu_pct": 102.0,
+        "rss_kb": 174264.0
+      }
+    }
+  }
+}

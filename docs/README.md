@@ -31,5 +31,6 @@ How stator is specified. [`plan.md`](../plan.md) is the spec and the authority, 
 | [sonarcloud-setup.md](sonarcloud-setup.md) | SonarCloud scanner configuration |
 | [NODE.md](NODE.md) | Generated: Node API coverage by Stator, % per `node:*` module and member (`pnpm run docs:node`) |
 | [research/node-mode.md](research/node-mode.md) | T11.0 research: `--node` platform, `std`-first layering, cost and go / no-go (not normative) |
+| [CLAUDE-CODE.md](CLAUDE-CODE.md) | Ahead-of-time comparison of `@anthropic-ai/claude-code` 2.1.112: Stator vs `bun build --compile`, with the measured gaps and the optimization plan |
 
 Architecture **source** is D2 in [`architecture/`](architecture/), not Mermaid. Regenerating the SVGs is a docs-tool step (`brew install d2`), not part of `pnpm run ci`. Commands are in [ARCHITECTURE.md](ARCHITECTURE.md).
