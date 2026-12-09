@@ -1,6 +1,6 @@
-// `file:` URLs and paths, as `url.pathToFileURL` and `url.fileURLToPath` convert them on POSIX
-// (Node v26.7.0 lib/internal/url.js). Only what `node:module` and `import.meta.url` need; the
-// `node:url` module is T11.6's.
+// `file:` URLs and paths, as `url.pathToFileURL` and `url.fileURLToPath` convert them
+// (Node v26.7.0 lib/internal/url.js). POSIX and Windows each follow that platform's rules.
+// Only what `node:module` and `import.meta.url` need; the `node:url` module is T11.6's.
 
 import { bytesToUtf8, utf8ToBytes } from 'std/encoding';
 import { platform } from 'std/os';
@@ -43,13 +43,54 @@ function withoutQueryOrFragment(href: string): string {
   return href.slice(0, end);
 }
 
-/** `url.fileURLToPath(href)` for a `file:` URL: the path, percent-decoded as UTF-8. */
-export function fileHrefToPath(href: string): string {
+function fileParts(href: string): { host: string; path: string } {
   const cut = withoutQueryOrFragment(href);
   const after = cut.startsWith('file://') ? cut.slice('file://'.length) : cut.slice('file:'.length);
   const slash = after.indexOf('/');
-  const host = slash === -1 ? after : after.slice(0, slash);
-  const path = slash === -1 ? '' : after.slice(slash);
+  return {
+    host: slash === -1 ? after : after.slice(0, slash),
+    path: slash === -1 ? '' : after.slice(slash),
+  };
+}
+
+function encodedSlash(path: string, backslash: boolean): boolean {
+  let at = 0;
+  while (at < path.length) {
+    if (path.charAt(at) === '%') {
+      const third = path.charAt(at + 2).toLowerCase();
+      const second = path.charAt(at + 1);
+      if (second === '2' && third === 'f') return true;
+      if (backslash && second === '5' && third === 'c') return true;
+    }
+    at += 1;
+  }
+  return false;
+}
+
+/** A Windows `file:` URL: a drive path, or a UNC path when the host is not localhost. */
+function windowsFilePath(host: string, path: string): string {
+  if (encodedSlash(path, true)) {
+    throw new NodeError(
+      'TypeError',
+      'ERR_INVALID_FILE_URL_PATH',
+      'File URL path must not include encoded \\ or / characters',
+    );
+  }
+  const decoded = decodePercentPath(path.split('/').join('\\'));
+  if (host !== '' && host.toLowerCase() !== 'localhost') {
+    return `\\\\${host.toLowerCase()}${decoded}`;
+  }
+  const letter = decoded.charCodeAt(1) | 32;
+  if (letter < 97 || letter > 122 || decoded.charAt(2) !== ':') {
+    throw new NodeError('TypeError', 'ERR_INVALID_FILE_URL_PATH', 'File URL path must be absolute');
+  }
+  return decoded.slice(1);
+}
+
+/** `url.fileURLToPath(href)` for a `file:` URL, on the host platform. */
+export function fileHrefToPath(href: string): string {
+  const { host, path } = fileParts(href);
+  if (platform() === 'win32') return windowsFilePath(host, path);
   if (host !== '' && host.toLowerCase() !== 'localhost') {
     throw new NodeError(
       'TypeError',
@@ -57,16 +98,12 @@ export function fileHrefToPath(href: string): string {
       `File URL host must be "localhost" or empty on ${platform()}`,
     );
   }
-  let at = 0;
-  while (at < path.length) {
-    if (path.charAt(at) === '%' && path.slice(at, at + 3).toLowerCase() === '%2f') {
-      throw new NodeError(
-        'TypeError',
-        'ERR_INVALID_FILE_URL_PATH',
-        'File URL path must not include encoded / characters',
-      );
-    }
-    at += 1;
+  if (encodedSlash(path, false)) {
+    throw new NodeError(
+      'TypeError',
+      'ERR_INVALID_FILE_URL_PATH',
+      'File URL path must not include encoded / characters',
+    );
   }
   const decoded = decodePercentPath(path);
   return decoded === '' ? '/' : decoded;

@@ -759,7 +759,11 @@ test('a read-only output that already exists is STA0019, not STA0009 "compiler b
     chmodSync(join(dir, 'app'), 0o444);
     const r = await statorIn(dir, 'build', 'app.ts', '-o', 'app');
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /^stator: STA0019 cannot write -o "app": EACCES \(permission denied\)/);
+    // Windows reports EPERM for a write to a read-only file; Unix reports EACCES.
+    assert.match(
+      r.stderr,
+      /^stator: STA0019 cannot write -o "app": E(ACCES \(permission denied\)|PERM \(operation not permitted\))/,
+    );
     assert.doesNotMatch(r.stderr, /STA0009|STA4072|compiler bug/);
     assert.equal(readFileSync(join(dir, 'app'), 'utf8'), 'old\n');
   });

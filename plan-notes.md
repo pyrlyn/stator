@@ -15344,3 +15344,22 @@ moved:
 
 **Evidence.** `node packages/tests/zigdiff/run.ts` exits 0: gate 30 different (baseline 37),
 lower 11 different and 11 refused (baseline 11 and 11), verifier, passes and codegen 0.
+
+## 421. Windows unit tests the live suite actually runs (2026-12-09)
+
+**What failed.** Run 48384372027 is the first CI run whose unit tests execute (plan-notes 416).
+`frontend (windows/x64)` and `frontend (windows/arm64)` failed four tests that Linux does not:
+
+- A relative `cc` in the config resolves with `path.resolve`, which on Windows includes the
+  drive. The test expected `path.join`'s drive-less form.
+- A write to a read-only file is `EPERM` on Windows and `EACCES` on Unix. `STA0019` already
+  names both (`packages/compiler/src/cli/outputs.ts`).
+- `SIGABRT` ends a Windows process with an exit code, not a signal, so the harness has no
+  signal to report.
+- `fileHrefToPath` followed the POSIX rules on Windows. Node's `fileURLToPath` there wants a
+  drive path or a UNC path, and it rejects an encoded `\` as well as an encoded `/`.
+
+**Change.** The `cc` expectation uses `path.resolve`. The read-only assertion accepts either
+errno. The signal test on Windows asserts an exit code and an empty harness note. `fileHrefToPath`
+follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules otherwise.
+`plan.md` was not edited.

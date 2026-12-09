@@ -1,7 +1,7 @@
 // The C compiler choice (plan/T35): precedence, the `--version` probe and the family flag table.
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'vitest';
 import { BuildError } from '../../compiler/src/cli/build.ts';
 import {
@@ -72,7 +72,7 @@ test('--cc beats config "cc"; a relative config path resolves next to the file',
     source: '--cc',
   });
   assert.deepEqual(resolveOptions(BASE, { opt: undefined }, file).cc, {
-    command: join('/proj', 'tools', 'cc'),
+    command: resolve(dirname(file.path), 'tools', 'cc'),
     source: 'config',
   });
   const named = { path: file.path, config: { cc: 'gcc-14' } };
