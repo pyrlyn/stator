@@ -32,7 +32,7 @@ Pins below are the ones in `mise.toml` and the package manifests. `docs/TOOLCHAI
 | @opentelemetry/exporter-trace-otlp-http 0.301.2 | `packages/compiler` | https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http | OTLP HTTP export |
 | @opentelemetry/resources 3.1.1 | `packages/compiler` | https://www.npmjs.com/package/@opentelemetry/resources | Trace resource attributes |
 | @opentelemetry/sdk-trace-node 2.12.0 | `packages/compiler` | https://www.npmjs.com/package/@opentelemetry/sdk-trace-node | Node trace SDK |
-| vite 8.3.8 | `packages/vite-stator` and `examples/vite` devDependencies; peer `^8.3.2` | https://www.npmjs.com/package/vite | Default bundler; `stator()` plugin |
+| vite 8.4.1 | `packages/vite-stator` and `examples/vite` devDependencies; peer `^8.3.2` | https://www.npmjs.com/package/vite | Default bundler; `stator()` plugin |
 | vitest 5.1.1 | root and `packages/tests` | https://www.npmjs.com/package/vitest | Unit tests (`pnpm run test`) |
 | @types/node 26.6.6 | root devDependency | https://www.npmjs.com/package/@types/node | Node types for the compiler and harnesses |
 | oxlint 1.94.0 | root devDependency | https://www.npmjs.com/package/oxlint | Lint |
