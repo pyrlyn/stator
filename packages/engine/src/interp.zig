@@ -427,9 +427,10 @@ test "exact integer remainder stays in native code and other operands use the VM
         .{helpers.binary},
     );
     try std.testing.expectEqual(2, slow.compiled);
-    // Three of the eleven need no division and so no helper: 1.5 % 1 is one subtraction, and
-    // 1 % Infinity and 3 % 2^53 are their dividends.
-    try std.testing.expectEqual(8, slow.calls[0]);
+    // On the fast chain, three of the eleven need no division and so no helper: 1.5 % 1 is one
+    // subtraction, and 1 % Infinity and 3 % 2^53 are their dividends. That chain is aarch64
+    // (`lower.fast_chain`). Elsewhere every one of them reaches the helper.
+    try std.testing.expectEqual(if (lower.fast_chain) 8 else 11, slow.calls[0]);
 }
 
 test "a global name is looked up once per function" {

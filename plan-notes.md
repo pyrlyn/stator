@@ -15253,3 +15253,26 @@ drops macOS jobs so a required context that never appears cannot block the merge
 
 **Not a collector gap.** The runtime still pins pyrlyn/zgc `955f9f8`, which is on merged zgc
 main. This note is the gate that pin has to pass.
+
+## 417. The interpreter archive stands alone, and the remainder count follows the fast chain (2026-12-09)
+
+**What failed.** The first run that actually executed the skipped steps (plan-notes 416, commit
+`8451a70`) failed three jobs:
+
+- `asan (linux/x64)`: `just interp` died with `../runtime/build/libjsrt.a: file not found`.
+  `test:asan` builds only `build-asan/libjsrt.a`. A local `pnpm run ci` had already built the
+  release archive, so the same gate passed on that tree.
+- `intl (linux/arm64)`: `js/eval_direct.js`, `js/eval_indirect.js` and `js/eval_modules` failed
+  with `STA0011`, the interpreter archive missing. `test:intl` never built it.
+- `zig suites`: `exact integer remainder stays in native code` expected 8 helper calls and saw
+  11. `lower.fast_chain` is aarch64 only. 8 is that chain's count. On x86_64 every one of the
+  eleven reaches the helper. The exact-integer half of the same test (0 helpers) passed.
+
+**Change.** `packages/engine/build.zig` links `libjsrt.a` into the test module, not the shared
+`stator_interp` module. `zig build lib` no longer requires `packages/runtime/build/libjsrt.a`; a
+program still links `libjsrt_interp.a` beside whichever runtime flavor it uses.
+`pnpm run test:intl` builds the interpreter before the golden run. The remainder test expects 8
+where the fast chain exists and 11 otherwise.
+
+**Evidence.** `just interp` with the release archive moved aside exits 0. The filtered
+interpreter test exits 0 on this x86_64 host.

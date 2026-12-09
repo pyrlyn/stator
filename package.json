@@ -30,7 +30,7 @@
     "test:leak": "node packages/tests/leak/run.ts",
     "test:asan": "node packages/tests/golden/asan-gate.ts",
     "test:ffi": "node packages/tests/ffi/run.ts",
-    "test:intl": "just -f packages/runtime/justfile -d packages/runtime runtime-intl && just -f packages/std/justfile -d packages/std std && STATOR_RUNTIME=intl node packages/tests/golden/run.ts",
+    "test:intl": "just -f packages/runtime/justfile -d packages/runtime runtime-intl && just -f packages/std/justfile -d packages/std std && just -f packages/engine/justfile -d packages/engine interp && STATOR_RUNTIME=intl node packages/tests/golden/run.ts",
     "runtime": "just -f packages/runtime/justfile -d packages/runtime runtime && just -f packages/std/justfile -d packages/std std && just -f packages/engine/justfile -d packages/engine interp",
     "vendor:update": "node packages/runtime/vendor/update.ts",
     "dupes": "cpd .",
