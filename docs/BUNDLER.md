@@ -276,7 +276,10 @@ Landed (plan-notes 316): the bundle's `__require` is `node:module`'s `createRequ
 over built-ins that throws `MODULE_NOT_FOUND` for anything else, and the frontend rewrites each
 free `__filename`/`__dirname` left in the vendor module, and each `import.meta.url`, into a
 run-time value relative to the executable, using the source map to find the file the read was
-written in (`docs/MODES.md` §6).
+written in (`docs/MODES.md` §6). Vite 8.4's rolldown rewrites that read into
+`var __filename = import.meta.filename` on a line the map does not cover (plan-notes 418). The
+shim takes the file of the next mapped line, which is the CommonJS module it was generated for.
+A helper that has no mapped neighbor stays the vendor module.
 Without `--node`, or in `ts` mode, a free `require`, `module.exports`, `exports`, `__filename` or
 `__dirname` is `STA1110`. Under `--node` one that reaches the gate is in an ES module (Node has
 none of them there) or in a build under `--bundler=none`, where nothing converts CommonJS, and it

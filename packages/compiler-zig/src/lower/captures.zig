@@ -4,6 +4,7 @@ const Allocator = std.mem.Allocator;
 const api = @import("../frontend/gate_api.zig");
 const gate = @import("../frontend/gate.zig");
 const gate_types = @import("../frontend/gate_types.zig");
+const gate_globals = @import("../frontend/gate_globals.zig");
 const ast = api.ast;
 const Gate = api.Gate;
 const Node = api.Node;
@@ -86,6 +87,49 @@ pub fn loopScopeOf(decl: *const Node) ?*Node {
     return null;
 }
 
+pub const VisibleDecl = struct { decl: *Node, name: []const u8 };
+
+const VisibleRow = struct { start: u32, decl: *Node, name: []const u8 };
+
+fn visibleLess(_: void, a: VisibleRow, b: VisibleRow) bool {
+    return a.start < b.start;
+}
+
+/// Variable and parameter bindings a direct `eval` at `node` can name, inner scopes first.
+pub fn visibleEvalDecls(a: Allocator, g: *Gate, node: *Node) []const VisibleDecl {
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var out: std.ArrayList(VisibleDecl) = .empty;
+    var at = node.parent;
+    while (at) |scope_node| : (at = scope_node.parent) {
+        const table = scope_node.locals() orelse continue;
+        var rows: std.ArrayList(VisibleRow) = .empty;
+        var keys = table.map.keyIterator();
+        while (keys.next()) |key| {
+            const sym = key.*.resolve();
+            if (sym.flags & api.F.variable == 0) continue;
+            const decl = sym.value_decl orelse continue;
+            if (decl.data != .var_decl and decl.data != .param) continue;
+            const decl_file = g.fileOf(decl) orelse continue;
+            const call_file = g.fileOf(node) orelse continue;
+            if (decl_file != call_file) continue;
+            const name_node = switch (decl.data) {
+                .var_decl => |v| v.name,
+                .param => |p| p.name,
+                else => continue,
+            };
+            if (name_node.data != .identifier) continue;
+            rows.append(a, .{ .start = decl.start, .decl = decl, .name = name_node.data.identifier }) catch oom();
+        }
+        std.mem.sort(VisibleRow, rows.items, {}, visibleLess);
+        for (rows.items) |row| {
+            if (seen.contains(row.name)) continue;
+            seen.put(a, row.name, {}) catch oom();
+            out.append(a, .{ .decl = row.decl, .name = row.name }) catch oom();
+        }
+    }
+    return out.items;
+}
+
 fn isPerIterationBinding(decl: *const Node) bool {
     if (decl.data != .var_decl) return false;
     const list = decl.parent orelse return false;
@@ -135,17 +179,26 @@ const Walk = struct {
         if (node.data == .identifier) {
             if (gate_types.isClassAliasUse(w.g, node)) return;
             if (w.g.symbolAt(node)) |symbol| if (symbol.value_decl) |decl| {
-                if (isCapturableDeclaration(decl) and api.declarationName(decl) != node) {
-                    const enclosing = enclosingFunction(decl);
-                    const decl_fn = enclosing orelse (if (isPerIterationBinding(decl)) w.source else null);
-                    if (decl_fn != null and enclosingFunction(node) != enclosing) if (declarationName(decl)) |name| {
-                        w.own(decl_fn.?).put(w.a, decl, name) catch oom();
-                        w.references.append(w.a, .{ .ref = node, .decl_fn = decl_fn.?, .name = name, .decl = decl }) catch oom();
-                    };
-                }
+                if (isCapturableDeclaration(decl) and api.declarationName(decl) != node) w.reference(node, decl, false);
             };
         }
+        // A direct eval reads every binding it can see through its address, including ones in its
+        // own function: the evaluated code may close over them (docs/INTERPRETER.md §3).
+        if (node.data == .call and gate_globals.isGlobalNamed(w.g, node.data.call.callee, "eval")) {
+            for (visibleEvalDecls(w.a, w.g, node)) |seen| w.reference(node, seen.decl, true);
+        }
         ast.forEachChild(node, w, visit);
+    }
+
+    fn reference(w: *Walk, ref: *Node, decl: *Node, same_owner: bool) void {
+        const enclosing = enclosingFunction(decl);
+        const name = declarationName(decl) orelse return;
+        const decl_fn = enclosing orelse (if (isPerIterationBinding(decl)) w.source else null);
+        const owner = decl_fn orelse return;
+        const crosses = enclosingFunction(ref) != enclosing;
+        if (!crosses and !same_owner) return;
+        w.own(owner).put(w.a, decl, name) catch oom();
+        if (crosses) w.references.append(w.a, .{ .ref = ref, .decl_fn = owner, .name = name, .decl = decl }) catch oom();
     }
 };
 

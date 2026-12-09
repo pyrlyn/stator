@@ -15276,3 +15276,71 @@ where the fast chain exists and 11 otherwise.
 
 **Evidence.** `just interp` with the release archive moved aside exits 0. The filtered
 interpreter test exits 0 on this x86_64 host.
+
+## 418. Vite 8.4's `__filename` shim is the package file, not the vendor module (2026-12-09)
+
+**What failed.** With the golden suite actually running (plan-notes 416), `js/node_pkg_location`
+printed `__stator_vendor__.js where` where Node prints `index.js where`. Vite 8.4's rolldown
+rewrites a CommonJS `__filename` into `var __filename = import.meta.filename` on a line the
+source map does not cover. The location rewrite treated that unmapped read as the vendor module.
+The same fixture passed on `main` before the Vite 8.4.1 bump (#369), whose CI had skipped the
+suite.
+
+**Change.** An unmapped `import.meta.filename` or `import.meta.dirname` that initializes
+`__filename` or `__dirname` takes the file of the next mapped line. A helper with no mapped
+neighbor is still the vendor module (the existing edge fixture). docs/BUNDLER.md says so.
+
+**Evidence.** The unit test `--node: an unmapped __filename shim takes the next mapped file`,
+and `js/node_pkg_location` against Node.
+
+## 419. System ICU, and the implicit constructor the Zig reader must accept (2026-12-09)
+
+**What failed.** `pnpm run test:intl` on the linux/x64 runner failed every golden fixture at the
+link (`STA0009`). The pinned conda clang ships its own `unicode/` headers (ICU 79). The runtime
+compiled against those, so the objects reference `u_strToLower_79`. The runner sets
+`LIBRARY_PATH` to `/usr/lib/x86_64-linux-gnu`, where `-licuuc` is the system ICU 74, and the link
+cannot resolve the `_79` symbols. The aarch64 runner has no conda ICU headers, so both sides were
+the system library and the same suite linked. `plan.md` was not edited.
+
+**Change.** On Linux the intl build puts a directory that contains only a symlink to the system
+`unicode/` on `-I`, and records `-L` of `icu-uc`'s libdir in `link-flags.txt`. libc headers stay
+the sysroot's (`-idirafter` is unchanged, plan-notes 410).
+
+**Also.** Turning the zigdiff suite on (plan-notes 416) showed the Zig HIR reader rejecting keys
+the TypeScript dump already writes (`STA4072`). A synthesized constructor is `implicit`, so the
+class object's `.length` is 0 (docs/HIR.md). A static call that passes the class as `this` is
+`withReceiver` and emits `jsrt_call_with_this`. The class object's table is `staticProps`, which
+the Zig lowering now fills the way the TypeScript lowering does. `plan.md` was not edited.
+
+**And.** `test:impact`'s archive step builds `libjsrt.a` and `libjsrt_std.a` but not
+`libjsrt_interp.a`, so a full run's `eval` fixtures die with `STA0011`. It now builds the
+interpreter archive too, as `pnpm run runtime` does.
+
+## 420. The Zig compiler lowers the constructs the TypeScript compiler already lowers (2026-12-09)
+
+**What failed.** With the zigdiff suite actually running (plan-notes 416), `lower.different`
+was 17 against a baseline of 11 and `lower.refused` was 13 against 11. `packages/tests/zigdiff/baseline.json`
+was not edited. `plan.md` was not edited. The gap was the Zig compiler, not the collector: the
+runtime pin is still pyrlyn/zgc `955f9f8`.
+
+**Change.** The Zig lowering now follows the TypeScript lowering on the fixtures that had
+moved:
+
+- A direct `eval` widens every binding it can see to Unknown before typing, and a loop whose
+  binding that `eval` can see sets `perIterationEnv`. A `for-of` header the `eval` can write
+  walks a temporary and redeclares the binding Unknown in the body.
+- A class used as a value reads a checkable static through the dynamic path, `new` on that
+  value is `new-value`, and `instanceof` on it is `instanceof-value`. A static method a
+  subclass can reach takes the receiver. `Function.prototype.bind` / `call` / `apply` on a
+  function value is a dynamic call; `bind`'s result is a constructable function. `globalThis`
+  is accepted as the receiver of `eval` and `Function`.
+- `(bytes[i] ?? 0).toString` on a `Uint8Array` subclass is a number operation: the index stays
+  Unknown and the `??` is a number.
+- An unannotated js array of class values that share no base is an array of Unknown. A list
+  that mixes `Buffer` with a plain `Uint8Array` is an array of Unknown.
+- An optional property's index check uses the non-missing type, which is what `tsc`'s
+  `getNonMissingTypeOfSymbol` compares. `{ [k: string]: number; b?: number }` is a legal type,
+  so `object_computed_keys` lowers.
+
+**Evidence.** `node packages/tests/zigdiff/run.ts` exits 0: gate 30 different (baseline 37),
+lower 11 different and 11 refused (baseline 11 and 11), verifier, passes and codegen 0.

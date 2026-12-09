@@ -61,6 +61,12 @@ fn checkerTypeAt(l: *Lower, node: *Node) *c.Type {
     return l.g.typeAt(node);
 }
 
+pub fn isDynamicBinding(l: *Lower, node: *Node, b: *Scope) bool {
+    if (!l.has_runtime_dynamic_symbols) return false;
+    const symbol = dynamicSymbolName(l, node) orelse return false;
+    return b.has(l.concat(&.{ "\x00dynamic:", l.fqn(symbol) }));
+}
+
 fn dynamicSymbolName(l: *Lower, node: *Node) ?*c.Symbol {
     return switch (node.data) {
         .param => |p| if (p.name.data == .identifier) l.g.symbolAt(p.name) else null,
@@ -267,6 +273,8 @@ fn lowerDelete(l: *Lower, node: *Node, b: *Scope) E!Expression {
 fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expression {
     if (l.optional_chain_cuts.get(node)) |cut| return l.ex(.optional_base, .{ .type = cut, .span = l.span(node) });
     if (node.data == .paren) return lowerExpression(l, node.data.paren.expr, b);
+    // Ahead of every global and call arm: `eval` and `Function` are globals too (docs/INTERPRETER.md §3).
+    if (try calls.lowerInterpreted(l, node, b)) |interpreted| return interpreted;
     if (node.data == .prop_access and gate_globals.isSelfBoundCallApply(l.g, node) and typeAt(l, node.data.prop_access.expr, b).* == .array) {
         const target = try lowerExpression(l, node.data.prop_access.expr, b);
         return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = members.propertyText(node) });
@@ -313,7 +321,17 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
         .array_lit => return arrays.lowerArrayLiteralExpression(l, node, b),
         .elem_access => return lowerElementAccess(l, node, b),
         .true_lit, .false_lit => return l.ex(.boolean_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = node.data == .true_lit }),
-        .this_expr => return members.receiverIdentifier(l, node, b),
+        .this_expr => {
+            // A bare `this` in a static method no subclass reaches is that class's one object.
+            if (b.get(members.RECEIVER) == null) if (gt.staticThisClass(node)) |owner| {
+                return l.ex(.class_value, .{
+                    .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)),
+                    .span = l.span(node),
+                    .class_name = members.hirClassName(l, owner),
+                });
+            };
+            return members.receiverIdentifier(l, node, b);
+        },
         .object_lit => return objects.lowerObjectLiteral(l, node, b),
         .new_expr => return calls.lowerNew(l, node, b),
         .null_lit => return l.ex(.null_literal, .{ .type = typeAt(l, node, b), .span = l.span(node) }),
@@ -365,11 +383,28 @@ fn lowerTemplate(l: *Lower, node: *Node, b: *Scope) E!Expression {
     return l.ex(.template_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .quasis = quasis.items, .expressions = values.items });
 }
 
+/// A member read through a class object that no spelling names (`k: typeof C`), so it is not the
+/// erased static binding. `this` in a static member is named by `staticMemberOf` when it erases.
+pub fn isClassValueReceiver(l: *Lower, node: *Node) bool {
+    if (node.data != .prop_access) return false;
+    const recv = node.data.prop_access.expr;
+    if (!gate_core.classConstructorTypeOf(l.g, l.g.typeAt(recv))) return false;
+    if (members.classObjectOwner(l, recv) != null) return false;
+    return gt.staticMemberOf(l.g, node, null) == null;
+}
+
 fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
     if (members.namespaceMemberRead(l, node, b)) |member| return member;
     const x = node.data.prop_access;
     const name = members.propertyText(node);
     if (c.eql(name, "value")) if (try lowerOutGet(l, x.expr, node, b)) |read| return read;
+    // `this.v` in a static method a subclass can reach is the class the call went through, not the
+    // defining class's binding. The read is dynamic and the check settles it as the declared type.
+    if (x.expr.data == .this_expr and gt.staticThisTakesReceiver(l.g, node)) {
+        const target = try lowerExpression(l, x.expr, b);
+        const read = l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
+        return boundary.maybeBoundary(l, read, typeAt(l, node, b), node, false);
+    }
     if (gt.staticMemberOf(l.g, node, null)) |found| if (gt.classDisplayName(found.owner) != null) {
         if (members.isAccessorMember(found.member)) return try members.staticAccessorCall(l, .get, found.owner, name, &.{}, typeAt(l, node, b), l.span(node), node, b);
         const static_name = members.staticName(l, members.hirClassName(l, found.owner), name);
@@ -381,6 +416,13 @@ fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
     if (c.eql(name, "name")) if (members.classObjectOwner(l, x.expr)) |owner| if (gt.classDisplayName(owner)) |display| {
         return l.string(l.span(node), if (c.eql(display, module_names.DEFAULT_EXPORT_BINDING)) "default" else display);
     };
+    // `k.count` on a class object: the descriptor's statics answer at run time, then the check
+    // settles the read as the declared type (docs/VALUE.md §4.26).
+    if (isClassValueReceiver(l, node)) {
+        const target = try lowerExpression(l, x.expr, b);
+        const read = l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
+        return boundary.maybeBoundary(l, read, typeAt(l, node, b), node, false);
+    }
     if (x.optional and x.name.data != .private_name and l.optional_chain_cuts.contains(x.expr)) {
         if (calls.nullableMethodInfo(l, x.expr, name, b)) |info| {
             const raw = try lowerExpression(l, x.expr, b);
@@ -479,6 +521,9 @@ fn lowerIdentifier(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (binding == null and c.eql(name, "NaN")) return l.number(span, std.math.nan(f64));
     if (binding == null and c.eql(name, "Infinity")) return l.number(span, std.math.inf(f64));
     if (try specialize.canonicalValueReference(l, node, b)) |canonical| return canonical;
+    if (members.classObjectOwner(l, node)) |owner| {
+        return l.ex(.class_value, .{ .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)), .span = span, .class_name = members.hirClassName(l, owner) });
+    }
     const t = binding orelse {
         if (assign.isUnresolvableIdentifier(l, node, b)) return l.ex(.reference_error, .{ .type = c.hUnknown(false), .span = span, .name = name });
         return l.internal(node, "STA4035", l.fmt("identifier '{s}' used before declaration", .{name}));
@@ -524,7 +569,7 @@ fn lowerBinary(l: *Lower, node: *Node, b: *Scope) E!Expression {
         if (x.right.data == .identifier and gate_core.isInstanceofBuiltin(x.right.data.identifier)) {
             return l.ex(.instanceof, .{ .type = H_BOOLEAN, .span = span, .target = target, .class_name = x.right.data.identifier, .builtin = true });
         }
-        if (gt.isFunctionValueCallee(l.g, x.right)) {
+        if (gt.isFunctionValueCallee(l.g, x.right) or (instanceofClass(l, x.right) == null and gate_core.classConstructorTypeOf(l.g, l.g.typeAt(x.right)))) {
             const ctor = try lowerExpression(l, x.right, b);
             return l.ex(.instanceof_value, .{ .type = H_BOOLEAN, .span = span, .target = target, .ctor = ctor });
         }
@@ -537,8 +582,11 @@ fn lowerBinary(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (operator == null and logical == null) return l.internal(node, "STA4036", l.fmt("unsupported binary operator: {t}", .{x.op}));
     const left = try lowerExpression(l, x.left, b);
     const right = try lowerExpression(l, x.right, b);
-    const t = typeAt(l, node, b);
+    var t = typeAt(l, node, b);
     const span = l.span(node);
+    // `bytes[i] ?? 0` on a `Uint8Array` subclass: the index lowers as Unknown (number | undefined)
+    // and the `??` is a number. The checker types the whole expression as implicit `any`.
+    if (logical == .@"??" and t.* == .unknown and left == .index_access and left.index_access.target.getType().* == .uint8array and right.getType().* == .number) t = c.H_NUMBER;
     if (logical) |op| return l.ex(.logical_op, .{ .type = t, .span = span, .operator = op, .left = left, .right = right });
     const op = operator.?;
     if (op == .@",") return l.ex(.binary_op, .{ .type = right.getType(), .span = span, .operator = op, .left = left, .right = right });

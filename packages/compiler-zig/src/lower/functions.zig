@@ -41,7 +41,7 @@ fn thisOfStep(function: *Node, n: *Node) ast_walk.Step {
     return .skip;
 }
 
-fn functionNeedsDynamicThis(node: *Node) bool {
+pub fn functionNeedsDynamicThis(node: *Node) bool {
     return ast_walk.contains(node, node, thisOfStep);
 }
 

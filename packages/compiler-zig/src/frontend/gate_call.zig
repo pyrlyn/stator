@@ -29,6 +29,36 @@ pub fn hasSpread(args: []const *Node) bool {
     return false;
 }
 
+/// Sloppy code (ECMA-262 §11.2.2) is a CommonJS file outside a class and every "use strict"
+/// prologue. Only `.cjs` is always CommonJS; a `.js` script is not, unless its package says so.
+fn isSloppyAt(g: *Gate, node: *Node) bool {
+    const file = g.fileOf(node) orelse return false;
+    if (!std.mem.endsWith(u8, file.path, ".cjs")) return false;
+    var at: ?*Node = node;
+    while (at) |n| : (at = n.parent) {
+        if (n.data == .class) return false;
+        if (n.data == .source_file) return !directiveUseStrict(g, n.data.source_file.stmts);
+        if (n.data == .func) if (n.data.func.body) |body| {
+            if (body.data == .block and directiveUseStrict(g, body.data.block.stmts)) return false;
+        };
+    }
+    return true;
+}
+
+fn directiveUseStrict(g: *Gate, stmts: []const *Node) bool {
+    for (stmts) |statement| {
+        if (statement.data != .expr_stmt) return false;
+        const expr = statement.data.expr_stmt.expr;
+        if (expr.data != .string_lit) return false;
+        const raw = api.sourceText(g, expr);
+        if (raw.len < 2) return false;
+        const quote = raw[0];
+        if ((quote != '\'' and quote != '"') or raw[raw.len - 1] != quote) return false;
+        if (std.mem.eql(u8, raw[1 .. raw.len - 1], "use strict")) return true;
+    }
+    return false;
+}
+
 fn hirKind(g: *Gate, n: *Node) std.meta.Tag(H.HType) {
     return types.tsTypeToHType(g, g.typeAt(n)).*;
 }
@@ -78,6 +108,14 @@ pub fn gateCall(g: *Gate, call: *Node) Result {
     const x = call.data.call;
     const args = api.nodes(x.args);
     if (core.dynamicCodeGeneration(g, x.callee)) |kind| {
+        // A direct eval in sloppy CommonJS would have to join the caller's scope (docs/INTERPRETER.md §3).
+        if (kind == .eval and g.mode == .js and globals.isGlobalNamed(g, x.callee, "eval") and isSloppyAt(g, call)) {
+            return api.notYetCode(
+                "STA1206",
+                "a direct eval() in sloppy (CommonJS) code is not yet supported: its `var`s would have to join the caller's scope; add \"use strict\" or use an indirect eval",
+                null,
+            );
+        }
         return if (kind == .eval) core.evalResult(g) else core.functionCtorResult(g);
     }
     const callee = api.skipParens(x.callee);
@@ -333,6 +371,13 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
     if (gateCollectionCall(g, call, callee)) |collection| return collection;
     if (hasSpread(args)) return gateSpreadMethodCall(g, call, callee);
     if (types.staticMemberOf(g, callee, true) != null) return accept;
+    if (core.constructorClass(g, g.typeAt(receiver))) |class| {
+        if (types.staticNamed(g, class, name, true) != null) {
+            const result = types.tsTypeToHType(g, g.typeAt(call));
+            if (result.* == .number or result.* == .string or result.* == .boolean or result.* == .undefined or result.* == .unknown) return accept;
+            return g.notYet("a static of this type read through a class object is not yet supported", 5);
+        }
+    }
     if (eql(name, "next") or eql(name, "return") or eql(name, "throw")) {
         if (hirKind(g, receiver) == .iterator) {
             if (!eql(name, "next") and !member.isGeneratorReceiver(g, receiver)) {
@@ -359,7 +404,7 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
             if (eql(field.name, name) and (field.type.* == .null or field.type.* == .undefined or field.type.* == .unknown)) return accept;
         }
     }
-    if ((eql(name, "call") or eql(name, "apply")) and globals.isPlainFunctionValue(g, receiver)) {
+    if ((eql(name, "call") or eql(name, "apply") or eql(name, "bind")) and (globals.isPlainFunctionValue(g, receiver) or g.callSignatures(g.typeAt(receiver)).len > 0)) {
         return if (hasSpread(args))
             g.notYet(g.fmt("a spread argument to Function.prototype.{s} is not yet supported", .{name}), 5)
         else
@@ -514,7 +559,7 @@ pub fn gateNew(g: *Gate, n: *Node) Result {
     if (api.typeArgsPresent(x.type_args) and !generics.isGenericNew(g, n)) {
         return g.notYet("explicit type arguments on a constructor call are not yet supported", 5);
     }
-    if (!api.isIdentifier(x.callee)) return g.notYet("new on anything but a named class is not yet supported", 5);
+    if (!api.isIdentifier(x.callee) and x.callee.data != .this_expr) return g.notYet("new on anything but a named class is not yet supported", 5);
     const made = g.typeAt(n);
     if (types.classDeclarationOf(made) == null) {
         const like = types.classLikeOf(made);

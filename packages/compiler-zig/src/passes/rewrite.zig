@@ -393,7 +393,7 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
     switch (expr) {
         // No child expressions: a literal is a value, a regexp carries text, and a reference or
         // type error carries a name because there is no binding to point at.
-        inline .regexp_literal, .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .collection_new, .reference_error, .type_error, .optional_base, .class_value, .out_new => |node| {
+        inline .regexp_literal, .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .collection_new, .reference_error, .type_error, .optional_base, .class_value, .interpret_global, .out_new => |node| {
             comptime assertWalksAll(@typeInfo(@TypeOf(node)).pointer.child, .{});
             return expr;
         },
@@ -428,5 +428,6 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
         inline .dyn_object_literal => |node, tag| return rewriteVariant(expr, tag, node, .{.entries}, r),
         .function => |node| return .{ .function = try rewriteFunction(node, r) },
         inline .call => |node, tag| return rewriteVariant(expr, tag, node, .{ .callee, .args }, r),
+        inline .direct_eval => |node, tag| return rewriteVariant(expr, tag, node, .{ .receiver, .args }, r),
     }
 }

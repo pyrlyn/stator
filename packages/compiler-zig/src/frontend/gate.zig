@@ -418,7 +418,7 @@ fn isSymbolIteratorComputedBase(g: *Gate, node: *Node) bool {
 }
 
 fn jsDynamicCode() Result {
-    return api.notYetCode("STA1206", "eval() and new Function() are not yet supported in js mode; planned for Phase 8 (dynamic tier)", 8);
+    return api.accept;
 }
 
 pub fn evalResult(g: *const Gate) Result {
@@ -457,6 +457,16 @@ fn aliasedDeclaration(g: *Gate, symbol: ?*Symbol) ?*Node {
     const s = symbol orelse return null;
     if (!api.isAlias(s)) return api.valueDeclaration(s);
     return api.valueDeclaration(g.aliased(s));
+}
+
+/// The one class a constructor type builds, when the type is a single class constructor.
+pub fn constructorClass(g: *Gate, t: *Type) ?*Node {
+    const parts = api.parts(g, t);
+    if (parts.len != 1) return null;
+    const signatures = g.constructSignatures(parts[0]);
+    if (signatures.len != 1) return null;
+    const like = types.classLikeOf(g.returnType(signatures[0])) orelse return null;
+    return if (types.classDisplayName(like) == null) null else like;
 }
 
 pub fn classConstructorTypeOf(g: *Gate, t: *Type) bool {
@@ -545,7 +555,48 @@ fn gateGlobalIdentifier(g: *Gate, node: *Node, parent: *Node, name: []const u8) 
     }
     if (isCalleeOf(parent, node) and globals.globalFunctionOf(g, node) != null) return accept;
     if (parent.data == .typeof_expr and globals.globalTypeofOf(g, node)) return accept;
+    // The receiver of `globalThis.eval` / `globalThis.Function`: the access arm decided it, and the
+    // lowering answers the pair with the interpreter's function.
+    if (eql(name, "globalThis") and parent.data == .prop_access and parent.data.prop_access.expr == node and dynamicCodeGeneration(g, parent) != null) {
+        return if (g.mode == .js) accept else evalResult(g);
+    }
     return g.notYet(g.fmt("the global '{s}' is not yet supported", .{name}), 5);
+}
+
+/// A module-level class has one class object for the program. A class inside a function is a
+/// fresh object per evaluation, and a generic class has one descriptor per tuple.
+fn hasOneClassObject(owner: *Node) bool {
+    if (owner.data != .class or owner.data.class.type_params.items.len > 0) return false;
+    if (api.isClassDeclaration(owner)) {
+        const parent = owner.parent orelse return false;
+        return api.isSourceFile(parent);
+    }
+    const declaration = owner.parent orelse return false;
+    if (declaration.data != .var_decl or declaration.data.var_decl.init != owner) return false;
+    const list = declaration.parent orelse return false;
+    if (list.data != .var_list) return false;
+    const statement = list.parent orelse return false;
+    if (statement.data != .var_stmt) return false;
+    const file = statement.parent orelse return false;
+    return api.isSourceFile(file);
+}
+
+/// A class spelling read as a value: the class object when the class has one constant, otherwise
+/// the refusal it always had (docs/VALUE.md §4.26).
+pub fn classValueVerdict(g: *Gate, owner: *Node, use: *Node) Result {
+    if (!hasOneClassObject(owner)) {
+        return g.notYet("using a class as a value whose evaluation can repeat is not yet supported", 5);
+    }
+    const expected = if (api.isExpression(use)) g.contextualType(use) else null;
+    if (expected == null or !classConstructorTypeOf(g, expected.?)) return accept;
+    const chain = types.ancestry(g, owner);
+    for (api.parts(g, expected.?)) |target| {
+        const signatures = g.constructSignatures(target);
+        if (signatures.len == 0) continue;
+        const like = types.classLikeOf(g.returnType(signatures[0])) orelse continue;
+        for (chain) |item| if (item == like) return accept;
+    }
+    return g.notYet("a class where an unrelated class is expected is not yet supported", 5);
 }
 
 fn gateIdentifier(g: *Gate, node: *Node) Result {
@@ -558,20 +609,22 @@ fn gateIdentifier(g: *Gate, node: *Node) Result {
     if (decl != null and api.isClassDeclaration(decl.?) and api.declarationName(decl.?) != node and
         !api.isTypeNode(parent) and !namesAClassInPlace(g, node) and !isSingleConstInitializer(node, parent))
     {
-        return g.notYet("using a class as a value is not yet supported", 5);
+        return classValueVerdict(g, decl.?, node);
     }
     if (types.isClassAliasUse(g, node)) {
+        const target = types.aliasedClassDeclaration(g, node) orelse return g.notYet("using a class as a value is not yet supported", 5);
         return if (isClassAliasNonValueUse(node) or isSingleConstInitializer(node, parent) or isClassAliasUseInPlace(g, node))
             accept
         else
-            g.notYet("using a class as a value is not yet supported", 5);
+            classValueVerdict(g, target, node);
     }
     if (api.isClassExpression(parent) and parent.data.class.name == node) return accept;
     if ((types.classExpressionTarget(g, node) orelse types.innerClassExpression(g, node)) != null) {
+        const expression = types.classExpressionTarget(g, node) orelse types.innerClassExpression(g, node).?;
         return if (parent.data == .import_spec or parent.data == .export_spec or namesAClassInPlace(g, node))
             accept
         else
-            g.notYet("using a class as a value is not yet supported", 5);
+            classValueVerdict(g, expression, node);
     }
     if (eql(name, "outSlot") and !extern_.isOutSlotCallee(g, node)) {
         if (decl) |d| {

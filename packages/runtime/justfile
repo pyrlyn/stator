@@ -158,9 +158,19 @@ _runtime flavor:
         fi
         # pkg-config leaves out /usr/include as a system directory, but the pinned clang's system
         # directories are its own sysroot's; -idirafter keeps the sysroot's libc headers first
-        # (plan-notes 410).
-        if [[ "$(uname -s)" == Linux ]]; then ICU_CFLAGS="${ICU_CFLAGS} -idirafter /usr/include"; fi
+        # (plan-notes 410). conda clang also ships its own unicode/ headers (a newer ICU than the
+        # system libicu the link finds once LIBRARY_PATH points at /usr/lib). A -I directory that
+        # contains only the system unicode/ symlink wins for <unicode/...> and leaves libc headers
+        # in the sysroot. -L the system libdir for the same reason (plan-notes 419).
         DIR=build-intl
+        if [[ "$(uname -s)" == Linux ]]; then
+          ICU_SHIM="${DIR}/icu-include"
+          mkdir -p "${ICU_SHIM}"
+          ln -sfn /usr/include/unicode "${ICU_SHIM}/unicode"
+          ICU_CFLAGS="-I${ICU_SHIM} ${ICU_CFLAGS} -idirafter /usr/include"
+          ICU_LIBDIR="$(pkg-config --variable=libdir icu-uc 2>/dev/null || true)"
+          if [[ -n "${ICU_LIBDIR}" ]]; then ICU_LIBS="-L${ICU_LIBDIR} ${ICU_LIBS}"; fi
+        fi
         # -DUCHAR_TYPE=uint16_t is ICU's own supported way to say UChar is the embedder's 16-bit
         # unit: JSString already holds uint16_t*, so the strings pass through without a copy.
         CFLAGS="${CFLAGS_COMMON} ${DEPFLAGS} -O2 ${LTO} -DJSRT_HAVE_ICU -DUCHAR_TYPE=uint16_t ${ICU_CFLAGS}"

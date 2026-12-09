@@ -25,7 +25,7 @@ const module_names = @import("module_names.zig");
 const generics = @import("../frontend/generics.zig");
 const specialize = @import("specialize.zig");
 const ast_walk = @import("../support/ast_walk.zig");
-const RECEIVER = c.captures.RECEIVER_NAME;
+pub const RECEIVER = c.captures.RECEIVER_NAME;
 
 pub fn propertyText(node: *const Node) []const u8 {
     return api.text(node.data.prop_access.name) orelse "";

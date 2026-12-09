@@ -84,6 +84,16 @@ const Scope = struct {
         return .{ .parent = parent, .is_function = true };
     }
 
+    /// Present in this scope or an outer one, including a binding whose initializer is the read.
+    /// A direct `eval` names that binding: the initializer is the eval, and the name is live storage.
+    fn declared(self: *const Scope, name: []const u8) ?Binding {
+        var scope: ?*const Scope = self;
+        while (scope) |current| : (scope = current.parent) {
+            if (current.own.get(name)) |binding| return binding;
+        }
+        return null;
+    }
+
     /// A binding still being initialized resolves only through a function boundary, because only
     /// a read that runs later can see it initialized.
     fn readable(self: *const Scope, name: []const u8) ?Binding {
@@ -717,7 +727,14 @@ const Verifier = struct {
             .instanceof => |node| try self.reportIf(!hTypeEquals(t, H_BOOLEAN), "instanceof", "STA4050", span, "instanceof {s} has type '{s}'", .{ node.class_name, t }),
             .instanceof_value => try self.reportIf(!hTypeEquals(t, H_BOOLEAN), "instanceof-value", "STA4050", span, "instanceof has type '{s}'", .{t}),
             // Their children are all there is to check.
-            .class_value, .optional_base, .logical_op, .array_literal, .new_value, .json_parse, .yield, .conditional, .optional_chain => {},
+            .class_value, .interpret_global, .optional_base, .logical_op, .array_literal, .new_value, .json_parse, .yield, .conditional, .optional_chain => {},
+            .direct_eval => |node| for (node.bindings) |seen| {
+                const binding = scope.declared(seen.name) orelse {
+                    try self.report("direct-eval", "STA4002", span, "eval binding '{s}' is not defined", .{seen.name});
+                    continue;
+                };
+                try self.reportIf(binding.type.* != .unknown, "direct-eval", "STA4010", span, "eval binding '{s}' has type '{s}', not Unknown", .{ seen.name, binding.type });
+            },
             .object_literal => |node| try self.objectLiteral(node, scope),
             .dyn_object_literal => |node| {
                 for (node.entries) |entry| switch (entry) {

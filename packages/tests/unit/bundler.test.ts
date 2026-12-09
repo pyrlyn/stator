@@ -548,6 +548,42 @@ test(
   },
 );
 
+/** Vite 8.4 rewrites CommonJS `__filename` into an unmapped `import.meta.filename` shim. The
+ * location is the file of the next mapped line, which is the package, not the vendor module. */
+test('--node: an unmapped __filename shim takes the next mapped file', NATIVE_ONLY, async () => {
+  const main = "import { file, where } from 'loc';\nconsole.log(file, where);\n";
+  const root = project({
+    'package.json': '{"type":"module"}',
+    'node_modules/loc/package.json': '{"name":"loc","main":"index.js"}',
+    'node_modules/loc/index.js':
+      "const path = require('path');\nexports.file = path.basename(__filename);\nexports.where = 'where';\n",
+    'main.js': main,
+  });
+  const code = [
+    'import { createRequire } from "node:module";',
+    'const __require = createRequire(import.meta.url);',
+    'var __filename = import.meta.filename;',
+    'export const file = __require("path").basename(__filename);',
+    'export const where = "where";',
+    '',
+  ].join('\n');
+  const out = join(root, 'app');
+  const result = await compile({
+    entry: join(root, 'main.js'),
+    mode: 'js',
+    node: true,
+    out,
+    bundle: {
+      code,
+      map: lineMap('node_modules/loc/index.js', [1, 1, undefined, 2, 3]),
+      inputs: [],
+    },
+  });
+  assert.equal(result.ok, true, result.stderr);
+  const run = spawnSync(out, [], { encoding: 'utf8' });
+  assert.equal(run.stdout, 'index.js where\n', run.stderr);
+});
+
 test('STA0014: an adapter package that is not installed; a module path that does not exist', async () => {
   const root = leftpadProject("import { pad } from 'leftpad';\nconsole.log(pad('x', 3));\n");
   // The default, `vite-stator`, is a workspace package since T12.2 (unit/vite-stator.test.ts).

@@ -11,6 +11,7 @@ const helpers = @import("helpers.zig");
 const literals = @import("literals.zig");
 const tables = @import("tables.zig");
 const slotOperands = @import("runtime_calls.zig").slotList;
+const slot_refs = @import("slots.zig");
 
 const Emitter = emitter.Emitter;
 const Error = emitter.Error;
@@ -215,6 +216,8 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             const loc = try e.callLocation(x.span);
             const invoke = if (x.spread == true)
                 try e.fmt("jsrt_call_spread_at({s}, NULL, {s}, {s})", .{ call.head, try e.slotAt(call.base + 1), loc })
+            else if (x.with_receiver orelse false)
+                try helpers.receiverCall(e.arena, call.head, try e.slotAt(call.base + 1), x.args.len -| 1)
             else
                 try e.fmt("jsrt_call_at({s}, {d}, {s}, {s})", .{ call.head, x.args.len, call.argv, loc });
             return e.finishStatement(&call.parts, try e.fmt("{s} = {s}", .{ call.head, invoke }), call.head, x.span);
@@ -486,6 +489,32 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         .class_value => |x| {
             _ = try e.classAt(x.class_name);
             return e.fmt("jsrt_closure(&_jsrt_class_object_{d})", .{e.class_ids.get(x.class_name).?});
+        },
+        .interpret_global => |x| return e.fmt("jsrt_interp_global(\"{s}\")", .{@tagName(x.name)}),
+        .direct_eval => |x| {
+            var call = try beginSlotCall(e, x, x.receiver, x.args, "direct-eval");
+            const source = if (x.args.len == 0) "JSRT_UNDEFINED" else try e.slotAt(call.base + 1);
+            var entries: emitter.Parts = .empty;
+            for (x.bindings) |binding| {
+                const escaped = try literals.escapeCString(e.arena, binding.source);
+                try entries.append(e.arena, try e.fmt("{{\"{s}\", &{s}, {s}}}", .{
+                    escaped,
+                    try slot_refs.slotRef(e, binding.name),
+                    if (binding.constant) "true" else "false",
+                }));
+            }
+            const table = if (entries.items.len == 0)
+                "NULL"
+            else
+                try e.fmt("(const JSRTEvalBinding[]){{{s}}}", .{try e.join(entries.items)});
+            const invoke = try e.fmt("{s} = jsrt_interp_eval_direct({s}, {s}, {d}, {s})", .{
+                call.head,
+                source,
+                call.head,
+                entries.items.len,
+                table,
+            });
+            return e.finishStatement(&call.parts, invoke, call.head, x.span);
         },
     }
 }

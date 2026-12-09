@@ -20,6 +20,7 @@ const H_STRING = c.H_STRING;
 const H_BOOLEAN = c.H_BOOLEAN;
 const H_UNDEFINED = c.H_UNDEFINED;
 const expressions = @import("expressions.zig");
+const functions = @import("functions.zig");
 const members = @import("members.zig");
 const arrays = @import("arrays.zig");
 const boundary = @import("boundary.zig");
@@ -28,6 +29,9 @@ const program = @import("program.zig");
 const gate_globals = @import("../frontend/gate_globals.zig");
 const gate_member = @import("../frontend/gate_member.zig");
 const gate_extern = @import("../frontend/gate_extern.zig");
+const gate_call = @import("../frontend/gate_call.zig");
+const gate_core = @import("../frontend/gate.zig");
+const captures = @import("captures.zig");
 const lowerExpression = expressions.lowerExpression;
 const typeAt = expressions.typeAt;
 
@@ -260,6 +264,7 @@ pub fn lowerClassMemberRead(l: *Lower, target: Expression, field: []const u8, re
 
 fn lowerDynMethodCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
     if (e.data != .prop_access) return null;
+    if (gate_core.dynamicCodeGeneration(l.g, e) != null) return null;
     const x = e.data.prop_access;
     const obj = x.expr;
     if (obj.data == .super_expr or gate_member.isMatchReceiver(l.g, obj)) return null;
@@ -268,17 +273,18 @@ fn lowerDynMethodCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression
     const slot = H.callableFieldSlot(receiver, name);
     const function_member = gt.isFunctionValueMember(l.g, obj, name);
     const grown = gt.isUndeclaredMemberRead(l.g, e);
-    const call_apply = (c.eql(name, "call") or c.eql(name, "apply")) and gate_globals.isPlainFunctionValue(l.g, obj);
+    const call_apply = (c.eql(name, "call") or c.eql(name, "apply") or c.eql(name, "bind")) and (gate_globals.isPlainFunctionValue(l.g, obj) or l.g.callSignatures(l.g.typeAt(obj)).len > 0);
+    const class_value = expressions.isClassValueReceiver(l, e);
     var field_value = false;
     if (slot == null and receiver.* == .object and receiver.object.namespace != true) {
         for (receiver.object.fields) |field| {
             if (c.eql(field.name, name) and (field.type.* == .null or field.type.* == .undefined or field.type.* == .unknown)) field_value = true;
         }
     }
-    if (receiver.* != .unknown and slot == null and !function_member and !grown and !call_apply and !field_value) return null;
+    if (receiver.* != .unknown and slot == null and !function_member and !grown and !call_apply and !field_value and !class_value) return null;
     const target = try lowerExpression(l, obj, b);
     const args = try lowerCallArguments(l, node, b);
-    const t = if (function_member or grown or call_apply or field_value) c.hUnknown(false) else typeAt(l, node, b);
+    const t = if (function_member or grown or call_apply or field_value or class_value) c.hUnknown(false) else typeAt(l, node, b);
     const span = l.span(node);
     if (slot) |s| return l.ex(.field_call, .{ .type = t, .span = span, .target = target, .field = name, .slot = @intCast(s), .args = args });
     return l.ex(.dyn_method_call, .{ .type = t, .span = span, .target = target, .method = name, .args = args, .not_function = notFunctionSubject(l, e) });
@@ -398,6 +404,65 @@ fn collectionOperation(name: []const u8) ?N.CollectionOperation {
     return std.meta.stringToEnum(N.CollectionOperation, name);
 }
 
+// ---- the interpreter (docs/INTERPRETER.md §3)
+
+fn constBinding(decl: *Node) bool {
+    if (decl.data != .var_decl) return false;
+    const parent = decl.parent orelse return false;
+    return parent.data == .var_list and parent.data.var_list.kind == .@"const";
+}
+
+/// Names a direct `eval` can see. A name the HIR scope does not hold yet (a later `const` in the
+/// same block) is skipped, which is what the TypeScript lowering does with `bindings.get`.
+fn evalBindings(l: *Lower, node: *Node, b: *Scope) []const N.EvalBinding {
+    var out: std.ArrayList(N.EvalBinding) = .empty;
+    for (captures.visibleEvalDecls(l.a, l.g, node)) |row| {
+        if (b.get(row.name) == null) continue;
+        out.append(l.a, .{ .source = row.name, .name = b.hirName(row.name), .constant = constBinding(row.decl) }) catch c.oom();
+    }
+    return out.items;
+}
+
+fn directEval(l: *Lower, node: *Node, b: *Scope) E!Expression {
+    const span = l.span(node);
+    const args = try lowerArguments(l, node.data.call.args, b, null);
+    const owner = captures.enclosingFunction(node);
+    const receiver = if (owner != null and owner.?.data == .func and owner.?.data.func.kind != .arrow and b.get(captures.RECEIVER_NAME) != null)
+        try members.receiverIdentifier(l, node, b)
+    else
+        l.undef(span);
+    return l.ex(.direct_eval, .{
+        .type = c.hUnknown(false),
+        .span = span,
+        .receiver = receiver,
+        .args = args,
+        .bindings = evalBindings(l, node, b),
+    });
+}
+
+/// `eval`, `new Function` and a read of either global. `null` leaves the ordinary arms to run.
+pub fn lowerInterpreted(l: *Lower, node: *Node, b: *Scope) E!?Expression {
+    switch (node.data) {
+        .call => |x| {
+            if (!gate_globals.isGlobalNamed(l.g, x.callee, "eval") or gate_call.hasSpread(x.args)) return null;
+            return try directEval(l, node, b);
+        },
+        .new_expr => |x| {
+            if (gate_core.dynamicCodeGeneration(l.g, x.callee) != .function) return null;
+            const target = try lowerExpression(l, x.callee, b);
+            const args = try lowerArguments(l, x.args, b, null);
+            return l.ex(.new_value, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .args = args });
+        },
+        else => {},
+    }
+    const named = gate_core.dynamicCodeGeneration(l.g, node) orelse return null;
+    return l.ex(.interpret_global, .{
+        .type = c.hUnknown(false),
+        .span = l.span(node),
+        .name = if (named == .eval) .eval else .Function,
+    });
+}
+
 // ---- `new`
 
 fn isWeakCollection(l: *Lower, node: *Node) bool {
@@ -448,6 +513,11 @@ pub fn lowerNew(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (t.* == .promise) {
         if (args.len == 0) return l.internal(node, "STA4031", "new Promise without an executor reached lowering");
         return l.ex(.promise_construct, .{ .type = t, .span = span, .executor = args[0] });
+    }
+    // `new this()` / `new k()` builds whichever class the value holds. A named class stays `new`.
+    if (t.* == .object and members.classObjectOwner(l, x.callee) == null and gate_core.classConstructorTypeOf(l.g, l.g.typeAt(x.callee))) {
+        const target = try lowerExpression(l, x.callee, b);
+        return l.ex(.new_value, .{ .type = t, .span = span, .target = target, .args = args });
     }
     if (t.* != .object) return l.internal(node, "STA4062", l.fmt("new produced {s}, which is not a class instance", .{l.hTypeName(t)}));
     const specialized = try specialize.specializedClassName(l, node, b);
@@ -553,6 +623,8 @@ fn substitutedKind(l: *Lower, obj: *Node, b: *Scope) ?std.meta.Tag(HType) {
 }
 
 fn lowerMemberCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
+    // `globalThis.eval(...)` is a call of the interpreter's eval, not a member of the global object.
+    if (gate_core.dynamicCodeGeneration(l.g, e) != null) return null;
     const x = e.data.prop_access;
     const obj = x.expr;
     const name = members.propertyText(e);
@@ -597,10 +669,14 @@ fn lowerMemberCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
         return l.ex(.promise_method, .{ .type = if (checker_type.* == .promise) checker_type else l.hPromise(c.hUnknown(false)), .span = span, .method = method, .target = target, .args = args });
     };
     if (gate_globals.isGlobalMath(g, obj) and gate_globals.isMathMethod(name)) return try lowerMath(l, node, name, b);
-    if (receiver_type.* == .number) if (std.meta.stringToEnum(N.NumberOperation, name)) |op| {
-        const p = try lowerReceiverCall(l, obj, node, b);
-        return l.ex(.number_op, .{ .type = H_STRING, .span = p.span, .op = op, .target = p.target, .args = padToArity(l, p.args, 1, p.span) });
-    };
+    if (std.meta.stringToEnum(N.NumberOperation, name)) |op| {
+        if (receiver_type.* == .number or receiver_type.* == .unknown) {
+            const p = try lowerReceiverCall(l, obj, node, b);
+            if (p.target.getType().* == .number) {
+                return l.ex(.number_op, .{ .type = H_STRING, .span = p.span, .op = op, .target = p.target, .args = padToArity(l, p.args, 1, p.span) });
+            }
+        }
+    }
     const not_unknown = receiver_type.* != .unknown;
     if (not_unknown and (gate_globals.isDateReceiver(g, obj) or substitutedKind(l, obj, b) == .date)) if (std.meta.stringToEnum(N.DateOperation, name)) |op| {
         const p = try lowerReceiverCall(l, obj, node, b);
@@ -692,5 +768,40 @@ pub fn lowerCall(l: *Lower, node: *Node, b: *Scope) E!Expression {
     const args = try lowerCallArguments(l, node, b);
     const ct = callee.getType();
     if (ct.* != .@"fn" and ct.* != .unknown) return nonFunctionCall(l, node, e, callee, args);
+    if (try staticCallReceiver(l, e, b)) |recv| if (ct.* == .@"fn") {
+        const rest = if (ct.@"fn".params.len == 0) ct.@"fn".params else ct.@"fn".params[1..];
+        const with_this = l.hFunction(rest, ct.@"fn".ret);
+        var all: std.ArrayList(Expression) = .empty;
+        all.append(l.a, recv) catch c.oom();
+        for (boundary.checkCallArgs(l, with_this, args, node)) |arg| all.append(l.a, arg) catch c.oom();
+        return l.ex(.call, .{
+            .type = typeAt(l, node, b),
+            .span = l.span(node),
+            .callee = callee,
+            .args = all.items,
+            .with_receiver = true,
+        });
+    };
     return l.ex(.call, .{ .type = typeAt(l, node, b), .span = l.span(node), .callee = callee, .args = boundary.checkCallArgs(l, ct, args, node) });
+}
+
+/// The class a receiver-taking static method was reached through, as argument zero. `null` when
+/// the callee takes no such receiver.
+fn staticCallReceiver(l: *Lower, callee: *Node, b: *Scope) E!?Expression {
+    if (callee.data != .prop_access) return null;
+    const found = gt.staticMemberOf(l.g, callee, true) orelse return null;
+    if (!api.isMethodDeclaration(found.member)) return null;
+    const body = found.member.data.func.body orelse return null;
+    if (!functions.functionNeedsDynamicThis(found.member) or !gt.staticThisTakesReceiver(l.g, body)) return null;
+    const receiver = callee.data.prop_access.expr;
+    if (receiver.data == .super_expr or receiver.data == .this_expr) {
+        if (b.get(captures.RECEIVER_NAME) != null) return try members.receiverIdentifier(l, receiver, b);
+        const self = gt.staticThisClass(callee) orelse return null;
+        return l.ex(.class_value, .{
+            .type = gt.tsTypeToHType(l.g, l.g.typeAt(receiver)),
+            .span = l.span(receiver),
+            .class_name = members.hirClassName(l, self),
+        });
+    }
+    return try expressions.lowerExpression(l, receiver, b);
 }
