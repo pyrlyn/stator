@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, test } from 'vitest';
-import { adapter } from 'vite-stator';
+import { adapter, sourceMapSources } from 'vite-stator';
 import { compile, vendorEntry } from '../../compiler/src/api.ts';
 import { NATIVE_ONLY } from './helpers.ts';
 
@@ -45,6 +45,14 @@ function forty(): string {
 
 const PACKAGE_JSON = (name: string): string =>
   JSON.stringify({ name, version: '1.0.0', type: 'module', main: 'index.js' });
+
+test('a null source-map source becomes an empty string', () => {
+  // Vite 8.4's Rolldown map type allows null. Dropping the entry would shift sourcesContent.
+  assert.deepEqual(sourceMapSources(['node_modules/forty/index.js', null]), [
+    'node_modules/forty/index.js',
+    '',
+  ]);
+});
 
 test(
   'the adapter tree-shakes: one import of forty functions bundles one',

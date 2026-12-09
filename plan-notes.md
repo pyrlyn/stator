@@ -15221,6 +15221,21 @@ objects 239.025 against 4.530, cycles 162.022 against 5.908; after it, three rou
 series differ in rounds, so the difference is an indication, not a claim; Stator still loses
 every kernel.
 
+## 415. Vite 8.4.1: null source-map sources (2026-12-09)
+
+**Plan:** docs/TOOLCHAIN.md and docs/BUNDLER.md pins. `plan.md` NOT edited — the bundler
+contract is unchanged; only the installed Vite pin and one adapter coercion moved.
+
+**Change.** Dependabot #369 bumps `vite` from 8.3.8 to 8.4.1 in `packages/vite-stator` and
+`examples/vite`. Vite 8.4 types a Rolldown source map's `sources` as `(string | null)[]`.
+`packages/vite-stator/src/adapter.ts` hands that list to `SourceMapV3`, which is
+`readonly string[]`, so `pnpm run typecheck` failed with TS2322 at `adapter.ts`. A null source
+becomes `""` (`sourceMapSources`) so the list stays aligned with `sourcesContent`. The peer
+range stays `^8.3.2`.
+
+**Evidence.** The unit test `a null source-map source becomes an empty string` locks the
+coercion. CI on #369 is the gate for the bump.
+
 ## 416. CI runs its test steps; `SKIP_CI_TESTS` no longer skips them (2026-12-09)
 
 **What was wrong.** On run 48274445602 (`main` at `d17f642`) and on PR #369 run 48363585582, the

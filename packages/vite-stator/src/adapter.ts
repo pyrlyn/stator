@@ -46,6 +46,15 @@ function builtinSideEffects(moduleId: string, isExternal: boolean): boolean | un
   return isExternal && isBuiltin(moduleId) ? false : undefined;
 }
 
+/** Vite 8.4 types a Rolldown map's `sources` as `(string | null)[]`. The compiler accepts only
+ * strings (`SourceMapV3`); a null name is an entry with no file, kept as `""` so the list stays
+ * aligned with `sourcesContent`. */
+export function sourceMapSources(sources: readonly (string | null)[]): readonly string[] {
+  const names: string[] = [];
+  for (const source of sources) names.push(source ?? '');
+  return names;
+}
+
 /** One Vite build of `entry`, docs/BUNDLER.md §2's table row by row. */
 export async function bundle(entry: VendorEntry, options: BundleOptions): Promise<BundleResult> {
   const root = entry.resolveDir.replace(/\\/g, '/');
@@ -93,7 +102,7 @@ export async function bundle(entry: VendorEntry, options: BundleOptions): Promis
     code: chunk.code,
     map: {
       version: 3,
-      sources: map.sources,
+      sources: sourceMapSources(map.sources),
       names: map.names,
       mappings: map.mappings,
       ...(map.sourcesContent === undefined ? {} : { sourcesContent: map.sourcesContent }),
