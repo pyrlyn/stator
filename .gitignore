@@ -58,3 +58,5 @@ packages/engine/.zig-cache/
 packages/engine/zig-out/
 packages/engine/zig-pkg/
 packages/engine/build/
+# Local output of bench/claude-code/run.ts. The recorded run is results/2026-12-09.json.
+bench/claude-code/results/local.json
