@@ -142,7 +142,9 @@ table leaves open:
 - `configFile: false`, `envFile: false`, `publicDir: false`: the project's own
   `vite.config.*` never shapes the vendor build.
 - `build.outDir` is `resolveDir` with `write: false`. Nothing is written, and the map's
-  `sources` come out relative to `resolveDir`, which is what §5 promises.
+  `sources` come out relative to `resolveDir`, which is what §5 promises. Vite 8.4 types a
+  source name as `string | null`; the adapter keeps a null as `""` so the list stays a string
+  list, aligned with `sourcesContent`, which is what the compiler's map accepts.
 - `external` is the compiler's list (§3), passed to `esmExternalRequirePlugin` only.
   Rolldown's own `external` answers before any plugin, so with the list there `require('path')`
   stayed `__require("path")` through `createRequire` (measured). The plugin leaves every match
@@ -152,9 +154,9 @@ table leaves open:
 - `inputs` are the chunk's absolute module ids, less the virtual entry. A build that answers
   more than one chunk, or no map, is an error, so `STA0015`.
 
-The installed devDependency is Vite **8.3.8** (`packages/vite-stator` and `examples/vite`; peer
+The installed devDependency is Vite **8.4.1** (`packages/vite-stator` and `examples/vite`; peer
 `^8.3.2`). The creator approved the bump to 8.3.2 (plan-notes 321 item 2); 8.3.3 landed in #141
-and the later patch bumps came through Dependabot.
+and the later bumps came through Dependabot, including 8.3.8 → 8.4.1 (#369, plan-notes 415).
 The measurements in this section were taken on 8.3.1; the unit tests and goldens re-ran green on 8.3.2.
 
 **The `stator()` plugin** (`src/plugin.ts`) makes `vite build` produce the binary:
