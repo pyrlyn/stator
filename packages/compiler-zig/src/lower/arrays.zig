@@ -95,16 +95,87 @@ const PlainLower = struct {
     }
 };
 
+fn contextualArrayIsSpecific(l: *Lower, node: *Node) bool {
+    const contextual = gt.layoutContextualType(l.g, node) orelse return false;
+    if (!l.g.isArrayType(contextual)) return false;
+    const args = l.g.typeArguments(contextual);
+    if (args.len == 1 and (c.api.isAnyFlag(args[0]) or args[0].data == .unknown)) return false;
+    return true;
+}
+
+fn classOfElement(l: *Lower, el: *Node) ?*Node {
+    if (el.data == .spread_elem) return null;
+    return gt.aliasedClassDeclaration(l.g, el) orelse gt.classExpressionTarget(l.g, el) orelse gt.innerClassExpression(l.g, el);
+}
+
+fn classExtends(l: *Lower, derived: *Node, base: *Node) bool {
+    if (derived == base) return true;
+    if (derived.data != .class) return false;
+    for (derived.data.class.heritage) |clause| {
+        if (clause.data != .heritage_clause) continue;
+        for (clause.data.heritage_clause.types) |super| {
+            const target = if (super.data == .expr_with_type_args) super.data.expr_with_type_args.expr else super;
+            const parent = classOfElement(l, target) orelse continue;
+            if (classExtends(l, parent, base)) return true;
+        }
+    }
+    return false;
+}
+
+fn mixedTypedArray(elems: []const Expression) bool {
+    var first: ?*const HType = null;
+    for (elems) |e| {
+        const element = e.getType();
+        if (element.* != .uint8array) return false;
+        if (first) |seen| {
+            if (!H.hTypeEquals(seen, element)) return true;
+        } else first = element;
+    }
+    return false;
+}
+
+fn shareABase(l: *Lower, classes: []const *Node) bool {
+    for (classes) |base| {
+        var ok = true;
+        for (classes) |class| if (!classExtends(l, class, base)) {
+            ok = false;
+        };
+        if (ok) return true;
+    }
+    return false;
+}
+
+/// `[Shape, Square]` with no annotation. The checker merges the constructors into one function;
+/// tsc keeps them apart, so the array's element is Unknown.
+fn arrayLiteralType(l: *Lower, node: *Node, b: *Scope) *const HType {
+    const t = expressions.typeAt(l, node, b);
+    // ts mode's one merged constructor is what tsc records. js mode keeps unrelated classes apart.
+    if (l.g.mode != .js or t.* != .array or t.array.element.* != .@"fn") return t;
+    if (contextualArrayIsSpecific(l, node)) return t;
+    const elems = node.data.array_lit.elems;
+    if (elems.len < 2) return t;
+    const classes = l.a.alloc(*Node, elems.len) catch c.oom();
+    for (elems, classes) |el, *slot| slot.* = classOfElement(l, el) orelse return t;
+    if (shareABase(l, classes)) return t;
+    return H.hArray(l.a, c.hUnknown(false)) catch c.oom();
+}
+
 pub fn lowerArrayLiteralExpression(l: *Lower, node: *Node, b: *Scope) E!Expression {
     const span = l.span(node);
     const elements = node.data.array_lit.elems;
-    const literal_type = emptyArrayContextType(l, node, b) orelse expressions.typeAt(l, node, b);
+    const literal_type = emptyArrayContextType(l, node, b) orelse arrayLiteralType(l, node, b);
     var has_spread = false;
     for (elements) |element| has_spread = has_spread or element.data == .spread_elem;
     if (!has_spread) {
         const out = l.a.alloc(Expression, elements.len) catch c.oom();
         for (elements, out) |element, *slot| slot.* = try expressions.lowerExpression(l, element, b);
-        return l.ex(.array_literal, .{ .type = literal_type, .span = span, .elements = out });
+        // `Buffer` is a `Uint8Array` subclass. A list that mixes the two is the union, which is
+        // Unknown; the checker's best common type collapses both to the plain view.
+        const element_type = if (mixedTypedArray(out) and literal_type.* == .array and H.hTypeEquals(literal_type.array.element, H.H_UINT8ARRAY))
+            H.hArray(l.a, c.hUnknown(false)) catch c.oom()
+        else
+            literal_type;
+        return l.ex(.array_literal, .{ .type = element_type, .span = span, .elements = out });
     }
     const segments = try lowerSpreadSegments(l, elements, PlainLower{ .l = l, .b = b });
     return foldSpreadList(l, segments.items, literal_type, span);

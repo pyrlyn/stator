@@ -154,6 +154,23 @@ pub const InstanceOfValue = struct { type: *const HType, span: Span, target: Exp
 
 pub const ClassValue = struct { type: *const HType, span: Span, class_name: []const u8 };
 
+/// `eval` or `Function` read as a value: the interpreter's own function object.
+pub const InterpGlobalName = enum { eval, Function };
+
+pub const InterpretGlobal = struct { type: *const HType, span: Span, name: InterpGlobalName };
+
+/// One caller binding a direct `eval` sees. `source` is the name in the evaluated code.
+pub const EvalBinding = struct { source: []const u8, name: []const u8, constant: bool };
+
+/// `eval(s)` by its bare global name. `args` are the call's; only the first is the source.
+pub const DirectEval = struct {
+    type: *const HType,
+    span: Span,
+    receiver: Expression,
+    args: []const Expression,
+    bindings: []const EvalBinding,
+};
+
 /// `slot` is stored rather than recomputed so the verifier can check it.
 pub const FieldAccess = struct { type: *const HType, span: Span, target: Expression, field: []const u8, slot: i32 };
 
@@ -548,6 +565,8 @@ pub const CallExpr = struct {
     args: []const Expression,
     /// `args` is then one array holding every argument, spreads expanded.
     spread: ?bool = null,
+    /// `args[0]` is the `this` of a `has_receiver` callee, not its first parameter.
+    with_receiver: ?bool = null,
 };
 
 pub const ExternAbiKind = enum {
@@ -1021,6 +1040,8 @@ pub const Expression = union(enum) {
     instanceof: *const InstanceOf,
     instanceof_value: *const InstanceOfValue,
     class_value: *const ClassValue,
+    interpret_global: *const InterpretGlobal,
+    direct_eval: *const DirectEval,
     field_access: *const FieldAccess,
     method_call: *const MethodCall,
     dyn_method_call: *const DynMethodCall,
@@ -1202,7 +1223,9 @@ pub const DynFieldAssignment = struct {
 };
 
 /// `fn`'s parameter list begins with the receiver, under a name no source can spell.
-pub const ClassMethod = struct { name: []const u8, @"fn": *const FunctionExpr };
+/// `implicit` is the constructor JavaScript supplies when the class writes none. It declares no
+/// parameter, so the class object's `.length` is 0 whatever `fn` forwards.
+pub const ClassMethod = struct { name: []const u8, @"fn": *const FunctionExpr, implicit: ?bool = null };
 
 /// `fields` is in slot order and is the single source of that order.
 pub const ClassDeclaration = struct {

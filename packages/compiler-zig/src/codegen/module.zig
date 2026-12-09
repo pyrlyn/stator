@@ -61,6 +61,7 @@ pub fn emit(e: *Emitter, module: *const Module, library: ?LibraryEmit) Error![]c
     if (e.extern_stdlib or library != null) try out.append(e.arena, "#include <stdlib.h>");
     if (library != null) try out.append(e.arena, "#include <stdbool.h>");
     for (e.extern_headers.items) |header| try push(e, &out, "#include {s}", .{header});
+    if (e.interprets) try out.append(e.arena, "#include \"jsrt_interp.h\"");
     try out.append(e.arena, "");
     try push(e, &out, "JSRT_GLOBALS({d});", .{global_slots});
     try out.append(e.arena, "");
@@ -95,6 +96,32 @@ pub fn emit(e: *Emitter, module: *const Module, library: ?LibraryEmit) Error![]c
     return text.items;
 }
 
+fn staticKind(kind: nodes.StaticPropKind) []const u8 {
+    return switch (kind) {
+        .field => "JSRT_STATIC_FIELD",
+        .method => "JSRT_STATIC_METHOD",
+        .get => "JSRT_STATIC_GETTER",
+        .set => "JSRT_STATIC_SETTER",
+    };
+}
+
+/// The class object's static table. `null` when a row's binding has no module global: the table
+/// would dangle, so the descriptor gets `NULL` instead (docs/VALUE.md §4.26).
+fn staticsTable(e: *Emitter, class: *const nodes.ClassDeclaration) Error!?[]const u8 {
+    if (class.static_props.len == 0) return null;
+    var entries: emitter.Parts = .empty;
+    for (class.static_props) |row| {
+        const slot = e.global_map.get(row.binding) orelse return null;
+        try entries.append(e.arena, try e.fmt("{{{s}, &JSRT_GLOBAL({d}), {s}}}", .{
+            try literals.cNameLiteral(e.arena, row.name),
+            slot,
+            staticKind(row.kind),
+        }));
+    }
+    try entries.append(e.arena, "{NULL, NULL, 0}");
+    return try e.join(entries.items);
+}
+
 fn pushClass(e: *Emitter, out: *Out, class: *const nodes.ClassDeclaration, id: usize) Error!void {
     var names: emitter.Parts = .empty;
     for (class.fields) |field| try names.append(e.arena, try literals.cNameLiteral(e.arena, field.name));
@@ -121,8 +148,10 @@ fn pushClass(e: *Emitter, out: *Out, class: *const nodes.ClassDeclaration, id: u
         for (order) |key| try keys.append(e.arena, try e.fmt("{d}", .{key}));
         try push(e, out, "static const uint32_t _jsrt_keys_{d}[] = {{{s}}};", .{ id, try e.join(keys.items) });
     }
+    const statics = try staticsTable(e, class);
+    if (statics) |text| try push(e, out, "static const JSRTStaticEntry _jsrt_statics_{d}[] = {{{s}}};", .{ id, text });
     const display = try literals.cNameLiteral(e.arena, literals.descriptorName(class.name));
-    try push(e, out, "static const JSRTClass _jsrt_class_{d} = {{{s}, {d}, _jsrt_fields_{d}, {s}, {s}, {s}, NULL}};", .{
+    try push(e, out, "static const JSRTClass _jsrt_class_{d} = {{{s}, {d}, _jsrt_fields_{d}, {s}, {s}, {s}, {s}}};", .{
         id,
         display,
         class.fields.len,
@@ -130,9 +159,13 @@ fn pushClass(e: *Emitter, out: *Out, class: *const nodes.ClassDeclaration, id: u
         try e.baseDescriptor(class, id),
         table,
         if (key_order == null) "NULL" else try e.fmt("_jsrt_keys_{d}", .{id}),
+        if (statics == null) "NULL" else try e.fmt("_jsrt_statics_{d}", .{id}),
     });
     const ctor_fn = if (class.ctor) |ctor| try e.fmt("_jsrt_fn_{d}", .{try e.functionId(ctor.@"fn")}) else "NULL";
-    const ctor_arity = if (class.ctor) |ctor| helpers.closureMeta(ctor.@"fn").arity else 0;
+    const ctor_arity = if (class.ctor) |ctor|
+        if (ctor.implicit orelse false) 0 else helpers.closureMeta(ctor.@"fn").arity
+    else
+        0;
     try push(e, out, "static const JSRTClosure _jsrt_class_object_{d} = {{{s}, {d}, {s}, NULL, false, &_jsrt_class_{d}}};", .{ id, ctor_fn, ctor_arity, display, id });
 }
 

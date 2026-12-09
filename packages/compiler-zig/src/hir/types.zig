@@ -281,6 +281,17 @@ pub fn hTypeAssignable(value: *const HType, target: *const HType) bool {
     if (value.* == .array and target.* == .array) {
         return hTypeAssignable(value.array.element, target.array.element);
     }
+    // A subclass constructor stands in for its base's: the instance it returns is a pointer either
+    // way, so only an object return may widen. Parameters must match exactly.
+    if (value.* == .@"fn" and target.* == .@"fn" and value.@"fn".ret.* == .object) {
+        if (target.@"fn".ret.* != .object) return false;
+        if (!hTypeAssignable(value.@"fn".ret, target.@"fn".ret)) return false;
+        if (value.@"fn".params.len != target.@"fn".params.len) return false;
+        for (value.@"fn".params, target.@"fn".params) |param, other| {
+            if (!hTypeEquals(param, other)) return false;
+        }
+        return true;
+    }
     return hTypeEquals(value, target);
 }
 
@@ -470,6 +481,10 @@ test "assignability follows the base chain and unknown either way" {
     const dog = try hObject(arena, "Dog", &.{}, &.{}, &.{"Animal"}, null);
     try std.testing.expect(hTypeAssignable(dog, animal));
     try std.testing.expect(!hTypeAssignable(animal, dog));
+    const square_ctor = try hFunction(arena, &.{H_NUMBER}, dog);
+    const shape_ctor = try hFunction(arena, &.{H_NUMBER}, animal);
+    try std.testing.expect(hTypeAssignable(square_ctor, shape_ctor));
+    try std.testing.expect(!hTypeAssignable(shape_ctor, square_ctor));
     try std.testing.expect(hTypeAssignable(hUnknown(false), H_NUMBER));
     try std.testing.expect(hTypeAssignable(
         try hArray(arena, hUnknown(true)),

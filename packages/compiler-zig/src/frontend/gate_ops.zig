@@ -163,6 +163,8 @@ fn isAssignableTarget(g: *Gate, node: *Node) bool {
     if (node.data != .prop_access) return false;
     const x = node.data.prop_access;
     const receiver = g.typeAt(x.expr);
+    // `k.count = 1` and `D.count = 1` on a subclass make an own property one shared binding cannot hold.
+    if (core.classConstructorTypeOf(g, receiver) and (types.staticMemberOf(g, node, null) == null or types.isInheritedStaticFieldWrite(g, node))) return false;
     const name = api.text(x.name) orelse "";
     if (types.classLikeOf(receiver) != null or member.constraintDeclaration(g, receiver) != null) return true;
     if (member.typeParameterConstraint(g, receiver)) |constraint| {

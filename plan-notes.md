@@ -15235,3 +15235,131 @@ range stays `^8.3.2`.
 
 **Evidence.** The unit test `a null source-map source becomes an empty string` locks the
 coercion. CI on #369 is the gate for the bump.
+
+## 416. CI runs its test steps; `SKIP_CI_TESTS` no longer skips them (2026-12-09)
+
+**What was wrong.** On run 48274445602 (`main` at `d17f642`) and on PR #369 run 48363585582, the
+step named `tests skipped (SKIP_CI_TESTS)` completed successfully and the following steps were
+skipped: `test:subset`, unit tests, `test:coverage`, `test:runtime`, `test:golden`, the zig
+suites, Test262, ASan, intl, ffi. The job was still green. That is issue #358. Listing the
+repository's Actions variables returned 403 for this integration, so the variable could not be
+cleared in place.
+
+**Change.** `.github/workflows/ci.yml` and `.github/workflows/nightly.yml` no longer read
+`SKIP_CI_TESTS`. A green check is a check whose test command ran. Nightly keeps its schedule
+gates (daily differential and impact map, weekly bench). `MACOS_CI_DISABLED` is unchanged: it
+drops macOS jobs so a required context that never appears cannot block the merge (plan-notes
+370). docs/TOOLCHAIN.md states the same rule.
+
+**Not a collector gap.** The runtime still pins pyrlyn/zgc `955f9f8`, which is on merged zgc
+main. This note is the gate that pin has to pass.
+
+## 417. The interpreter archive stands alone, and the remainder count follows the fast chain (2026-12-09)
+
+**What failed.** The first run that actually executed the skipped steps (plan-notes 416, commit
+`8451a70`) failed three jobs:
+
+- `asan (linux/x64)`: `just interp` died with `../runtime/build/libjsrt.a: file not found`.
+  `test:asan` builds only `build-asan/libjsrt.a`. A local `pnpm run ci` had already built the
+  release archive, so the same gate passed on that tree.
+- `intl (linux/arm64)`: `js/eval_direct.js`, `js/eval_indirect.js` and `js/eval_modules` failed
+  with `STA0011`, the interpreter archive missing. `test:intl` never built it.
+- `zig suites`: `exact integer remainder stays in native code` expected 8 helper calls and saw
+  11. `lower.fast_chain` is aarch64 only. 8 is that chain's count. On x86_64 every one of the
+  eleven reaches the helper. The exact-integer half of the same test (0 helpers) passed.
+
+**Change.** `packages/engine/build.zig` links `libjsrt.a` into the test module, not the shared
+`stator_interp` module. `zig build lib` no longer requires `packages/runtime/build/libjsrt.a`; a
+program still links `libjsrt_interp.a` beside whichever runtime flavor it uses.
+`pnpm run test:intl` builds the interpreter before the golden run. The remainder test expects 8
+where the fast chain exists and 11 otherwise.
+
+**Evidence.** `just interp` with the release archive moved aside exits 0. The filtered
+interpreter test exits 0 on this x86_64 host.
+
+## 418. Vite 8.4's `__filename` shim is the package file, not the vendor module (2026-12-09)
+
+**What failed.** With the golden suite actually running (plan-notes 416), `js/node_pkg_location`
+printed `__stator_vendor__.js where` where Node prints `index.js where`. Vite 8.4's rolldown
+rewrites a CommonJS `__filename` into `var __filename = import.meta.filename` on a line the
+source map does not cover. The location rewrite treated that unmapped read as the vendor module.
+The same fixture passed on `main` before the Vite 8.4.1 bump (#369), whose CI had skipped the
+suite.
+
+**Change.** An unmapped `import.meta.filename` or `import.meta.dirname` that initializes
+`__filename` or `__dirname` takes the file of the next mapped line. A helper with no mapped
+neighbor is still the vendor module (the existing edge fixture). docs/BUNDLER.md says so.
+
+**Evidence.** The unit test `--node: an unmapped __filename shim takes the next mapped file`,
+and `js/node_pkg_location` against Node.
+
+## 419. System ICU, and the implicit constructor the Zig reader must accept (2026-12-09)
+
+**What failed.** `pnpm run test:intl` on the linux/x64 runner failed every golden fixture at the
+link (`STA0009`). The pinned conda clang ships its own `unicode/` headers (ICU 79). The runtime
+compiled against those, so the objects reference `u_strToLower_79`. The runner sets
+`LIBRARY_PATH` to `/usr/lib/x86_64-linux-gnu`, where `-licuuc` is the system ICU 74, and the link
+cannot resolve the `_79` symbols. The aarch64 runner has no conda ICU headers, so both sides were
+the system library and the same suite linked. `plan.md` was not edited.
+
+**Change.** On Linux the intl build puts a directory that contains only a symlink to the system
+`unicode/` on `-I`, and records `-L` of `icu-uc`'s libdir in `link-flags.txt`. libc headers stay
+the sysroot's (`-idirafter` is unchanged, plan-notes 410).
+
+**Also.** Turning the zigdiff suite on (plan-notes 416) showed the Zig HIR reader rejecting keys
+the TypeScript dump already writes (`STA4072`). A synthesized constructor is `implicit`, so the
+class object's `.length` is 0 (docs/HIR.md). A static call that passes the class as `this` is
+`withReceiver` and emits `jsrt_call_with_this`. The class object's table is `staticProps`, which
+the Zig lowering now fills the way the TypeScript lowering does. `plan.md` was not edited.
+
+**And.** `test:impact`'s archive step builds `libjsrt.a` and `libjsrt_std.a` but not
+`libjsrt_interp.a`, so a full run's `eval` fixtures die with `STA0011`. It now builds the
+interpreter archive too, as `pnpm run runtime` does.
+
+## 420. The Zig compiler lowers the constructs the TypeScript compiler already lowers (2026-12-09)
+
+**What failed.** With the zigdiff suite actually running (plan-notes 416), `lower.different`
+was 17 against a baseline of 11 and `lower.refused` was 13 against 11. `packages/tests/zigdiff/baseline.json`
+was not edited. `plan.md` was not edited. The gap was the Zig compiler, not the collector: the
+runtime pin is still pyrlyn/zgc `955f9f8`.
+
+**Change.** The Zig lowering now follows the TypeScript lowering on the fixtures that had
+moved:
+
+- A direct `eval` widens every binding it can see to Unknown before typing, and a loop whose
+  binding that `eval` can see sets `perIterationEnv`. A `for-of` header the `eval` can write
+  walks a temporary and redeclares the binding Unknown in the body.
+- A class used as a value reads a checkable static through the dynamic path, `new` on that
+  value is `new-value`, and `instanceof` on it is `instanceof-value`. A static method a
+  subclass can reach takes the receiver. `Function.prototype.bind` / `call` / `apply` on a
+  function value is a dynamic call; `bind`'s result is a constructable function. `globalThis`
+  is accepted as the receiver of `eval` and `Function`.
+- `(bytes[i] ?? 0).toString` on a `Uint8Array` subclass is a number operation: the index stays
+  Unknown and the `??` is a number.
+- An unannotated js array of class values that share no base is an array of Unknown. A list
+  that mixes `Buffer` with a plain `Uint8Array` is an array of Unknown.
+- An optional property's index check uses the non-missing type, which is what `tsc`'s
+  `getNonMissingTypeOfSymbol` compares. `{ [k: string]: number; b?: number }` is a legal type,
+  so `object_computed_keys` lowers.
+
+**Evidence.** `node packages/tests/zigdiff/run.ts` exits 0: gate 30 different (baseline 37),
+lower 11 different and 11 refused (baseline 11 and 11), verifier, passes and codegen 0.
+
+## 421. Windows unit tests the live suite actually runs (2026-12-09)
+
+**What failed.** Run 48384372027 is the first CI run whose unit tests execute (plan-notes 416).
+`frontend (windows/x64)` and `frontend (windows/arm64)` failed four tests that Linux does not:
+
+- A relative `cc` in the config resolves with `path.resolve`, which on Windows includes the
+  drive. The test expected `path.join`'s drive-less form.
+- A write to a read-only file is `EPERM` on Windows and `EACCES` on Unix. `STA0019` already
+  names both (`packages/compiler/src/cli/outputs.ts`).
+- `SIGABRT` ends a Windows process with an exit code, not a signal, so the harness has no
+  signal to report.
+- `fileHrefToPath` followed the POSIX rules on Windows. Node's `fileURLToPath` there wants a
+  drive path or a UNC path, and it rejects an encoded `\` as well as an encoded `/`.
+
+**Change.** The `cc` expectation uses `path.resolve`. The read-only assertion accepts either
+errno. The signal test on Windows asserts an exit code and an empty harness note. `fileHrefToPath`
+follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules otherwise.
+`plan.md` was not edited.

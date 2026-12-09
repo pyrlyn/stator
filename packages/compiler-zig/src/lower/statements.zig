@@ -288,8 +288,41 @@ fn lowerForOf(l: *Lower, node: *Node, b: *Scope, label: ?[]const u8) E!Statement
     const declaration: ?*Node = if (list.data == .var_list and list.data.var_list.decls.len > 0) list.data.var_list.decls[0] else null;
     if (declaration == null or declaration.?.data.var_decl.name.data != .identifier) return l.internal(node, "STA4035", "for-of binding must be a single named declaration");
     const binding = declaration.?.data.var_decl.name.data.identifier;
+    const element_type = N.forOfElementType(dispatched.getType(), view);
+    // A header binding a direct `eval` can write cannot hold the loop's typed element: the loop
+    // walks a temporary and the body opens by declaring the binding Unknown from it.
+    if (element_type.* != .unknown and expressions.isDynamicBinding(l, declaration.?.data.var_decl.name, b)) {
+        const span = l.span(node);
+        const temp = l.nextBindTemp();
+        const outer = b.child();
+        outer.set(temp, element_type);
+        const inner = outer.child();
+        const hir_name = inner.declare(binding, c.hUnknown(false));
+        l.setHirName(declaration.?, hir_name);
+        const body = try lowerBody(l, f.body, inner);
+        const declared = l.st(.declaration, .{
+            .type = c.hUnknown(false),
+            .span = span,
+            .name = hir_name,
+            .decl_kind = if (list.data.var_list.kind == .@"const") .@"const" else .let,
+            .value = l.ident(element_type, span, temp),
+        });
+        var copy = body.*;
+        copy.statements = std.mem.concat(l.a, Statement, &.{ &.{declared}, body.statements }) catch c.oom();
+        return l.st(.for_of_statement, .{
+            .type = c.H_UNDEFINED,
+            .span = span,
+            .binding = temp,
+            .decl_kind = .@"const",
+            .iterable = dispatched,
+            .view = view,
+            .body = l.create(copy),
+            .label = label,
+            .per_iteration_env = perIteration(l, node),
+        });
+    }
     const inner = b.child();
-    const hir_binding = inner.declare(binding, N.forOfElementType(dispatched.getType(), view));
+    const hir_binding = inner.declare(binding, element_type);
     l.setHirName(declaration.?, hir_binding);
     const body = try lowerBody(l, f.body, inner);
     return l.st(.for_of_statement, .{ .type = c.H_UNDEFINED, .span = l.span(node), .binding = hir_binding, .decl_kind = if (list.data.var_list.kind == .@"const") .@"const" else .let, .iterable = dispatched, .view = view, .body = body, .label = label, .per_iteration_env = perIteration(l, node) });

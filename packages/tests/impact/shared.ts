@@ -66,7 +66,8 @@ export function justCommand(recipe: string): Command {
   };
 }
 
-/** The archives `pnpm run runtime` builds: `libjsrt.a`, then the std package's `libjsrt_std.a`. */
+/** The archives `pnpm run runtime` builds: `libjsrt.a`, the std package's `libjsrt_std.a`, and the
+ * interpreter. A golden fixture that calls `eval` will not link without the last of those. */
 export function archiveCommands(): Command[] {
   return [
     justCommand('runtime'),
@@ -74,6 +75,11 @@ export function archiveCommands(): Command[] {
       label: 'just std',
       command: 'just',
       args: ['-f', 'packages/std/justfile', '-d', 'packages/std', 'std'],
+    },
+    {
+      label: 'just interp',
+      command: 'just',
+      args: ['-f', 'packages/engine/justfile', '-d', 'packages/engine', 'interp'],
     },
   ];
 }

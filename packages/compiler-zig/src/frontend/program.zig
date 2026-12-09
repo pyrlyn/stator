@@ -17,7 +17,9 @@ const support = @import("../support/root.zig");
 const report = support.diagnostics;
 const crash = @import("../cli/crash.zig");
 const api = @import("gate_api.zig");
+const gate_globals = @import("gate_globals.zig");
 const gate_modules = @import("gate_modules.zig");
+const captures = @import("../lower/captures.zig");
 const gate_types = @import("gate_types.zig");
 const modules = @import("modules.zig");
 const node_edge = @import("node.zig");
@@ -184,6 +186,7 @@ pub fn load(a: Allocator, io: Io, tp: *pool.ThreadPool, request: Request) Loaded
     crash.setChecking(false);
     for (checked) |d| classify.diagnostic(d);
     classify.earlyImportErrors();
+    classify.seedDirectEval();
 
     const entry_file = if (root.path) |path| prog.by_path.get(path) else null;
     return .{
@@ -359,6 +362,33 @@ const Classify = struct {
     fn widen(k: *Classify, sym: Sym) void {
         k.runtime_dynamic.put(k.a, symbolKey(sym), {}) catch oom();
         k.runtime_dynamic_names.append(k.a, k.session.fullyQualifiedName(sym)) catch oom();
+    }
+
+    /// A direct `eval` can write any value into a binding it sees, so none of them keep a static
+    /// type (docs/INTERPRETER.md §3). Only js mode reaches here.
+    fn seedDirectEval(k: *Classify) void {
+        if (k.request.mode != .js) return;
+        const Visit = struct {
+            k: *Classify,
+            fn visit(s: *@This(), n: *Node) void {
+                if (n.data == .call and gate_globals.isGlobalNamed(&s.k.gate, n.data.call.callee, "eval")) {
+                    for (captures.visibleEvalDecls(s.k.a, &s.k.gate, n)) |row| {
+                        const name = switch (row.decl.data) {
+                            .var_decl => |v| v.name,
+                            .param => |p| p.name,
+                            else => continue,
+                        };
+                        if (s.k.session.symbolAt(name)) |sym| s.k.widen(sym);
+                    }
+                }
+                ast.forEachChild(n, s, visit);
+            }
+        };
+        for (k.session.prog.files.items) |sf| {
+            if (sf.is_lib or sf.file.is_dts or std.mem.indexOf(u8, sf.file.src, "eval") == null) continue;
+            var visit: Visit = .{ .k = k };
+            ast.forEachChild(sf.file.root, &visit, Visit.visit);
+        }
     }
 
     fn valueDeclaration(sym: Sym) ?*Node {

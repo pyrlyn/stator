@@ -31,8 +31,23 @@ pub fn gateThis(g: *Gate, node: *Node) Result {
     while (cursor) |n| : (cursor = n.parent) {
         if (isReceiverMember(n)) {
             if (!types.isStaticMember(n)) return accept;
-            if (n.data == .property_decl and isStaticThisMemberUse(g, node)) return accept;
-            return g.notYet("this in a static class member is not yet supported", 5);
+            // A static field initializer's `this` is the class being defined. A static method's
+            // `this` is the defining class unless a subclass can reach the method.
+            if (n.data == .property_decl) {
+                return if (isStaticThisMemberUse(g, node)) accept else g.notYet("this in a static class member is not yet supported", 5);
+            }
+            if (types.staticThisTakesReceiver(g, node)) {
+                return if (api.isMethodDeclaration(n))
+                    accept
+                else
+                    g.notYet("this in a static accessor a subclass can reach is not yet supported", 5);
+            }
+            if (isStaticThisMemberUse(g, node)) return accept;
+            const parent = n.parent orelse return g.notYet("this in a static class member is not yet supported", 5);
+            return if (parent.data == .class)
+                core.classValueVerdict(g, parent, node)
+            else
+                g.notYet("this in a static class member is not yet supported", 5);
         }
         if (n.data == .static_block) {
             return if (isStaticThisMemberUse(g, node)) accept else g.notYet("this in a static initialization block is not yet supported", 5);
@@ -272,7 +287,10 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
     if (types.staticMemberOf(g, access, null) != null) return accept;
     if (core.classConstructorTypeOf(g, g.typeAt(receiver))) {
         if (eql(name, "prototype")) return g.notYet("the prototype surface is not yet supported", 8);
-        if (eql(name, "name")) return accept;
+        if (eql(name, "name") or eql(name, "length")) return accept;
+        if (x.name.data == .private_name) return g.notYet("a private static read through a class object is not yet supported", 5);
+        if (classValueStatic(g, access, name)) |result| return result;
+        if (eql(name, "bind")) return g.notYet("Function.prototype.bind on a class is not yet supported", 5);
         return g.notYet("a member read through a class object is not yet supported", 5);
     }
     if (hir(g, receiver).* == .iterator) {
@@ -297,6 +315,21 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         return g.notYet("a dynamic key on a class with an index signature is not yet supported", 8);
     }
     return accept;
+}
+
+/// A static the class declares or inherits, read through whatever class the value holds. A method
+/// is a callee only. The read comes back unknown and is checked where it narrows, so only a
+/// primitive, `undefined` or `unknown` is admitted.
+fn classValueStatic(g: *Gate, access: *Node, name: []const u8) ?Result {
+    const class = core.constructorClass(g, g.typeAt(access.data.prop_access.expr)) orelse return null;
+    const found = types.staticNamed(g, class, name, null) orelse return null;
+    const parent = access.parent orelse return null;
+    const callee = parent.data == .call and parent.data.call.callee == access;
+    if (!callee and api.isMethodDeclaration(found.member)) return null;
+    const site = if (callee) parent else access;
+    const result = types.tsTypeToHType(g, g.typeAt(site));
+    if (result.* == .number or result.* == .string or result.* == .boolean or result.* == .undefined or result.* == .unknown) return accept;
+    return g.notYet("a static of this type read through a class object is not yet supported", 5);
 }
 
 fn isMethodLike(d: *const Node) bool {
@@ -338,7 +371,7 @@ fn gateShapeMember(g: *Gate, access: *Node, name: []const u8, is_callee: bool) R
         return g.notYet("a property that is not a field of the shape is not yet supported", 5);
     }
     if (types.isFunctionValueMember(g, receiver, name)) return call_.functionMemberResult(g);
-    if ((eql(name, "call") or eql(name, "apply")) and is_callee and globals.isPlainFunctionValue(g, receiver)) return accept;
+    if ((eql(name, "call") or eql(name, "apply") or eql(name, "bind")) and is_callee and (globals.isPlainFunctionValue(g, receiver) or g.callSignatures(g.typeAt(receiver)).len > 0)) return accept;
     return g.notYet("property access is not yet supported", 5);
 }
 

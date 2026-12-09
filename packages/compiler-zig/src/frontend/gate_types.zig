@@ -830,7 +830,11 @@ fn isFunctionConstructorInstance(t: *Type) bool {
 pub fn isFunctionValueCallee(g: *Gate, callee: *Node) bool {
     if (g.declaredOnlyInDeclarationFiles(g.symbolAt(callee))) return false;
     const t = g.typeAt(callee);
-    if (classLikeOf(t) != null or g.declaredOnlyInDeclarationFiles(api.typeSymbol(t))) return false;
+    const symbol = api.typeSymbol(t);
+    // `bind`'s return type is an anonymous type literal from the lib, a shape rather than a builtin
+    // constructor the runtime has no value for.
+    const lib_shape = if (symbol) |s| s.resolve().flags & F.type_literal != 0 else false;
+    if (classLikeOf(t) != null or (!lib_shape and g.declaredOnlyInDeclarationFiles(symbol))) return false;
     const shape = tsTypeToHType(g, t);
     return shape.* == .@"fn" or shape.* == .unknown;
 }
@@ -887,6 +891,9 @@ pub fn staticMemberOf(g: *Gate, access: *Node, want_method: ?bool) ?StaticMember
     const x = access.data.prop_access;
     const name = api.text(x.name).?;
     if (x.expr.data == .this_expr) {
+        // A subclass can reach this method, so `this` is the class the call went through, not the
+        // defining class's binding.
+        if (staticThisTakesReceiver(g, access)) return null;
         const owner = staticThisClass(access) orelse return null;
         return staticMemberIn(g, owner, name, want_method);
     }
@@ -903,6 +910,29 @@ pub fn staticMemberOf(g: *Gate, access: *Node, want_method: ?bool) ?StaticMember
     return staticMemberIn(g, declaration, name, want_method);
 }
 
+pub fn staticNamed(g: *Gate, declaration: *Node, name: []const u8, want_method: ?bool) ?StaticMember {
+    return staticMemberIn(g, declaration, name, want_method);
+}
+
+/// `D.count = 1` on `class D extends C` creates D's own property. One shared binding cannot hold it.
+pub fn isInheritedStaticFieldWrite(g: *Gate, access: *Node) bool {
+    const expr = access.data.prop_access.expr;
+    if (expr.data == .super_expr) return false;
+    const start = staticStart(g, access) orelse return false;
+    const name = api.text(access.data.prop_access.name) orelse return false;
+    const found = staticMemberIn(g, start, name, null) orelse return false;
+    return found.owner != start and found.member.data == .property_decl;
+}
+
+fn staticStart(g: *Gate, access: *Node) ?*Node {
+    const expr = access.data.prop_access.expr;
+    if (expr.data == .this_expr) return staticThisClass(access);
+    if (!api.isIdentifier(expr)) return null;
+    const direct = api.valueDeclaration(g.symbolAt(expr));
+    if (direct != null and api.isClassDeclaration(direct.?)) return direct.?;
+    return classExpressionTarget(g, expr) orelse innerClassExpression(g, expr) orelse aliasedClassDeclaration(g, expr);
+}
+
 fn staticMemberIn(g: *Gate, declaration: *Node, name: []const u8, want_method: ?bool) ?StaticMember {
     for (lineage(g, declaration)) |current| {
         for (current.data.class.members) |m| {
@@ -912,6 +942,53 @@ fn staticMemberIn(g: *Gate, declaration: *Node, name: []const u8, want_method: ?
         }
     }
     return null;
+}
+
+const StaticContext = struct { owner: *Node, in_method: bool };
+
+fn staticThisContext(node: *const Node) ?StaticContext {
+    var in_method = false;
+    var cur = node.parent;
+    while (cur) |n| : (cur = n.parent) {
+        if (n.data == .class) return .{ .owner = n, .in_method = in_method };
+        if (api.isConstructor(n) or api.isMethodDeclaration(n) or api.isGetAccessor(n) or api.isSetAccessor(n) or n.data == .property_decl) {
+            if (!isStaticMember(n)) return null;
+            in_method = n.data != .property_decl;
+            continue;
+        }
+        if (api.isFunctionDeclaration(n) or api.isFunctionExpression(n)) return null;
+    }
+    return null;
+}
+
+fn classIsExtended(g: *Gate, owner: *Node) bool {
+    const Find = struct {
+        owner: *Node,
+        g: *Gate,
+        found: bool = false,
+        fn visit(s: *@This(), n: *Node) void {
+            if (s.found) return;
+            if (n.data == .class and baseClassOf(s.g, n) == s.owner) {
+                s.found = true;
+                return;
+            }
+            api.ast.forEachChild(n, s, visit);
+        }
+    };
+    for (g.c.prog.files.items) |source| {
+        if (source.file.is_dts or source.is_lib) continue;
+        var find: Find = .{ .owner = owner, .g = g };
+        Find.visit(&find, source.file.root);
+        if (find.found) return true;
+    }
+    return false;
+}
+
+/// `this` in a static method is the class the method was reached through when some class extends
+/// the owner (plan.md T27 step 4). Otherwise it is the defining class.
+pub fn staticThisTakesReceiver(g: *Gate, node: *Node) bool {
+    const context = staticThisContext(node) orelse return false;
+    return context.in_method and classIsExtended(g, context.owner);
 }
 
 pub fn staticThisClass(access: *const Node) ?*Node {

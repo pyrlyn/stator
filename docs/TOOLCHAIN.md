@@ -141,7 +141,9 @@ stage 1. `zig suites` runs `zig-core:test` and `interp:test`, builds `statorc-zi
 `test:zigdiff`. `revert-on-failure` reverts a push to `main` whose run failed. `gcc goldens` builds the runtime and runs `test:golden` with `CC=gcc`
 (plan/T35, "C compiler" below). Every other job that builds or links C, Test262 included, first
 runs `.github/actions/clang`, so statorc's default and the justfiles' `clang` are mise's pinned
-LLVM 21.1.8 on Linux and macOS (plan-notes 410).
+LLVM 21.1.8 on Linux and macOS (plan-notes 410). Test commands in `ci.yml` and `nightly.yml` always
+run: the workflow does not read `SKIP_CI_TESTS` (issue #358, plan-notes 416). A green job is a job
+whose tests ran. `MACOS_CI_DISABLED` still omits the macOS jobs rather than reporting them skipped.
 
 **Required to merge into `main`** (the `protect-main` ruleset; cloud-review T21, plan-notes 370):
 `static analysis`, `frontend (linux/x64)`, `frontend (windows/x64)` and
@@ -310,7 +312,7 @@ compiled against (plan-notes 106).
 | fdlibm (V8 `ieee754.cc`, mechanically ported to C11) | vendored, fdlibm + BSD-3-Clause | yes                          | `Math.sin` and 19 siblings, bit-identical to the pinned Node's                                                     | `packages/runtime/vendor/fdlibm/` — provenance in its `VENDOR.md`                          |
 | Ryū (`d2s`)                                          | vendored, Apache-2.0 OR Boost-1.0 | yes                        | shortest round-trip digits for `Number::toString` (golden rule 5; docs/VALUE.md §3.1)                              | `packages/runtime/vendor/ryu/` — provenance in its `VENDOR.md`                            |
 | libm (`-lm`)                                         | system                          | yes                          | `floor`/`trunc`/`sqrt`/`fmod` — ToInt32, array indexing, the print path                                            | part of libSystem on macOS (the flag is a no-op there), separate on glibc (plan-notes 122) |
-| pyrlyn/zgc (`kxgc`)                                  | Zig package, MIT                | yes                          | the collector (`docs/VALUE.md` §4.12, plan/T66)                                                                    | `packages/runtime/build.zig.zon` pins it; the justfile fetches it into `packages/runtime/zig-pkg/` |
+| pyrlyn/zgc (`zgc`)                                  | Zig package, Apache-2.0                | yes                          | the collector (`docs/VALUE.md` §4.12, plan/T66)                                                                    | `packages/runtime/build.zig.zon` pins `955f9f8`; the justfile fetches it into `packages/runtime/zig-pkg/` |
 | ICU (`icu-uc`, `icu-i18n`)                           | system                          | optional, feature build only | `Intl` — `just -f packages/runtime/justfile -d packages/runtime runtime-intl`, into `packages/runtime/build-intl/` | `pkg-config`; macOS `brew install icu4c`, Debian `apt install libicu-dev`                  |
 
 The default archive is byte-identical whether or not ICU is installed on the host — that is why

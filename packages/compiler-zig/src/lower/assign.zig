@@ -17,6 +17,7 @@ const N = c.N;
 const Tok = c.Tok;
 const gt = c.gt;
 const boundary = @import("boundary.zig");
+const gate_globals = @import("../frontend/gate_globals.zig");
 const expressions = @import("expressions.zig");
 const patterns = @import("patterns.zig");
 const statements_mod = @import("statements.zig");
@@ -396,8 +397,15 @@ fn loopBindingStep(s: LoopCapture, node: *Node) ast_walk.Step {
 }
 
 fn closureStep(s: LoopCapture, node: *Node) ast_walk.Step {
-    if (!c.isFunctionLike(node)) return .descend;
-    return if (ast_walk.contains(node, s, loopBindingStep)) .match else .skip;
+    // A direct `eval` can close over any binding it sees, the same as a nested function naming it.
+    if (node.data == .call and gate_globals.isGlobalNamed(s.l.g, node.data.call.callee, "eval")) {
+        for (c.captures.visibleEvalDecls(s.l.a, s.l.g, node)) |row| {
+            const is_var = row.decl.data == .var_decl and row.decl.parent != null and row.decl.parent.?.data == .var_list and row.decl.parent.?.data.var_list.kind == .@"var";
+            if (c.captures.loopScopeOf(row.decl) == s.loop and !is_var) return .match;
+        }
+    }
+    if (c.isFunctionLike(node) and ast_walk.contains(node, s, loopBindingStep)) return .match;
+    return .descend;
 }
 
 pub fn loopNeedsPerIterationEnv(l: *Lower, loop: *Node) bool {

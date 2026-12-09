@@ -135,6 +135,41 @@ function globalsHeader(globals: ReadonlySet<string>): string {
   return header;
 }
 
+/** Vite 8.4's rolldown rewrites a CommonJS `__filename` into `var __filename = import.meta.filename`
+ * on a line the source map does not cover. That shim is the file's location, so it takes the
+ * next mapped line's file. A helper with no mapped neighbor stays the vendor module. */
+function cjsLocationShimFile(
+  file: ts.SourceFile,
+  node: ts.Node,
+  vendor: LocatedVendor,
+  asRelative: (filePath: string) => string,
+): string | undefined {
+  if (!ts.isPropertyAccessExpression(node)) return undefined;
+  const decl = node.parent;
+  if (!ts.isVariableDeclaration(decl) || decl.initializer !== node || !ts.isIdentifier(decl.name)) {
+    return undefined;
+  }
+  if (decl.name.text !== '__filename' && decl.name.text !== '__dirname') return undefined;
+  const startLine = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
+  const lineCount = file.getLineStarts().length;
+  const last = Math.min(lineCount, startLine + 30);
+  for (let line = startLine + 1; line < last; line++) {
+    const original = mappedOnLine(vendor, line + 1);
+    if (original !== undefined) return asRelative(original);
+  }
+  return undefined;
+}
+
+/** The first original file a line maps, at any column. A segment often starts past column 0, and
+ * `findEntry` will not borrow a mapping from the line before. */
+function mappedOnLine(vendor: LocatedVendor, line: number): string | undefined {
+  for (let column = 1; column <= 240; column++) {
+    const original = vendor.map(line, column);
+    if (original !== undefined) return original.file;
+  }
+  return undefined;
+}
+
 function sitesOf(
   file: ts.SourceFile,
   checker: ts.TypeChecker,
@@ -143,18 +178,21 @@ function sitesOf(
 ): Site[] {
   const inVendor = vendor !== undefined && file.fileName === vendor.path;
   const own = relative(entryDir, file.fileName).replace(/\\/g, '/');
-  const writtenIn = (start: number): string => {
-    if (!inVendor) return own;
+  const asRelative = (filePath: string): string => relative(entryDir, filePath).replace(/\\/g, '/');
+  const writtenIn = (node: ts.Node): string => {
+    if (!inVendor || vendor === undefined) return own;
+    const start = node.getStart(file);
     const { line, character } = file.getLineAndCharacterOfPosition(start);
     const original = vendor.map(line + 1, character + 1);
-    return original === undefined ? own : relative(entryDir, original.file).replace(/\\/g, '/');
+    if (original !== undefined) return asRelative(original.file);
+    return cjsLocationShimFile(file, node, vendor, asRelative) ?? own;
   };
   const sites: Site[] = [];
   const visit = (node: ts.Node): void => {
     const read = importMetaRead(node) ?? (inVendor ? nodePathRead(node, checker) : undefined);
     if (read !== undefined) {
       const start = node.getStart(file);
-      sites.push({ start, end: node.getEnd(), read, relative: writtenIn(start) });
+      sites.push({ start, end: node.getEnd(), read, relative: writtenIn(node) });
       return;
     }
     ts.forEachChild(node, visit);

@@ -913,7 +913,7 @@ fn checkExportAssign(c: *Checker, n: *Node) void {
     }
     // Exporting a name that is only a type or a namespace is fine; tsc checks it as a value
     // only when it is one or does not resolve.
-    if (x.expr.data == .identifier) if (d.resolveName(c, x.expr, x.expr.data.identifier, F.value | F.@"type" | F.namespace | F.alias)) |s| {
+    if (x.expr.data == .identifier) if (d.resolveName(c, x.expr, x.expr.data.identifier, F.value | F.type | F.namespace | F.alias)) |s| {
         const target = d.targetOf(c, s) orelse s;
         if (target.flags & F.value == 0) return;
     };
@@ -1359,7 +1359,9 @@ fn checkIndexConstraints(c: *Checker, t: *Type, owner: ?*Symbol, node: *Node, is
         if (is_static and std.mem.eql(u8, p.name, "prototype")) continue;
         if (p.name.len > 0 and (p.name[0] == '#' or std.mem.startsWith(u8, p.name, "__@"))) continue;
         const local_prop = declaredIn(p.decl, owner, node);
-        const pt = d.propType(c, p);
+        // tsc's `getNonMissingTypeOfSymbol`: the `undefined` an optional `?` adds is not part of
+        // the index check, so `{ [k: string]: number; b?: number }` is a legal type.
+        const pt = d.nonMissingPropType(c, p);
         for (infos) |info| {
             if (!appliesTo(c, info.key, p.name)) continue;
             const site = if (local_prop) binder.nameNode(p.decl.?) orelse p.decl.? else if (declaredIn(info.decl, owner, node)) info.decl.? else interfaceSite(c, t, node, p.name, info.key, info.key) orelse continue;

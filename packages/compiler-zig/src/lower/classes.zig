@@ -185,7 +185,15 @@ fn renameBase(l: *Lower, node: *Node, name: []const u8) []const u8 {
     return name;
 }
 
-fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope, statics: *std.ArrayList(*const N.Declaration)) E!void {
+fn addStaticProp(l: *Lower, rows: *std.ArrayList(N.StaticProp), member: *Node, binding: []const u8, kind: N.StaticPropKind) void {
+    const name_node = api.declarationName(member) orelse return;
+    if (name_node.data == .private_name) return;
+    const spelled = gt.staticPropertyName(l.g, name_node) orelse return;
+    if (members.isPrivateMemberName(spelled)) return;
+    l.push(rows, N.StaticProp{ .name = spelled, .binding = binding, .kind = kind });
+}
+
+fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope, statics: *std.ArrayList(*const N.Declaration), props: ?*std.ArrayList(N.StaticProp)) E!void {
     for (parts.statics.items) |member| b.set(members.staticName(l, self_name, members.declaredMemberName(l, member)), typeAt(l, member, b));
     for (parts.static_accessors.items) |member| {
         const is_get = api.isGetAccessor(member);
@@ -201,13 +209,16 @@ fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope
         const at = l.span(member);
         var value: Expression = undefined;
         if (is_method) {
-            value = .{ .function = try functions.lowerFunction(l, member, b) };
+            const body = member.data.func.body;
+            const reached = body != null and functions.functionNeedsDynamicThis(member) and gt.staticThisTakesReceiver(l.g, body.?);
+            value = .{ .function = try functions.lowerFunctionWith(l, member, b, if (reached) c.hUnknown(false) else null) };
         } else if (member.data.property_decl.init == null or std.mem.indexOfScalar(*Node, first_run, member) == null) {
             value = l.undef(at);
         } else {
             value = try lowerExpression(l, member.data.property_decl.init.?, b);
         }
         const declared = if (is_method) value.getType() else typeAt(l, member, b);
+        if (props) |rows| addStaticProp(l, rows, member, name, if (is_method) .method else .field);
         l.push(statics, l.create(N.Declaration{ .type = declared, .span = at, .name = name, .decl_kind = if (is_method) .@"const" else .let, .value = value }));
         b.set(name, declared);
     }
@@ -222,6 +233,7 @@ fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope
         const copy = l.create(value.*);
         copy.type = fn_type;
         copy.provenance = functions.provenanceOf(member.data.func, value.params, fn_type);
+        if (props) |rows| addStaticProp(l, rows, member, name, if (half == .get) .get else .set);
         l.push(statics, l.create(N.Declaration{ .type = fn_type, .span = at, .name = name, .decl_kind = .@"const", .value = .{ .function = copy } }));
         b.set(name, fn_type);
     }
@@ -281,7 +293,7 @@ fn constructorOf(l: *Lower, node: *Node, parts: *const Parts, layout: *const HTy
     body.statements = joined.items;
     const copy = l.create(lowered.*);
     copy.body = body;
-    return .{ .name = "constructor", .@"fn" = copy };
+    return .{ .name = "constructor", .@"fn" = copy, .implicit = if (parts.ctor == null) true else null };
 }
 
 pub fn lowerClass(l: *Lower, node: *Node, b: *Scope) E!Statement {
@@ -340,7 +352,8 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
         parts.static_blocks = .empty;
     }
     var statics: std.ArrayList(*const N.Declaration) = .empty;
-    try lowerStatics(l, &parts, self_name, b, &statics);
+    var static_props: std.ArrayList(N.StaticProp) = .empty;
+    try lowerStatics(l, &parts, self_name, b, &statics, if (spec == null) &static_props else null);
     var methods: std.ArrayList(N.ClassMethod) = .empty;
     for (parts.methods.items) |method| {
         const lowered = try functions.lowerFunctionWith(l, method, b, receiver_type);
@@ -366,6 +379,7 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
         .ctor = ctor,
         .methods = methods.items,
         .statics = statics.items,
+        .static_props = static_props.items,
         .vtable = vtableOf(l, node, layout, spec, display_name),
     });
     if (parts.static_blocks.items.len == 0) return class_decl;

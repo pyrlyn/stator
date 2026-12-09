@@ -30,19 +30,15 @@ pub fn build(b: *std.Build) void {
     // pyrlyn/zjit's IR, register allocator and backends: the JIT tier lowers bytecode into its IR
     // (src/jit/, docs/ENGINE.md §3).
     const pyrlyn_jit = b.dependency("pyrlyn_jit", .{ .target = target, .optimize = optimize }).module("pyrlyn_jit");
+    const jsrt_c = jsrt_h.createModule();
 
-    const interp = b.addModule("stator_interp", .{
-        .root_source_file = b.path("src/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "parser", .module = parser },
-            .{ .name = "jsrt_c", .module = jsrt_h.createModule() },
-            .{ .name = "pyrlyn_jit", .module = pyrlyn_jit },
-        },
-    });
+    const interp = interpreterSources(b, target, optimize, parser, jsrt_c, pyrlyn_jit);
+    // `addModule` is this registration. Done by hand so the test executable can have its own
+    // copy of the same sources (`linkRuntime` must not land on this one).
+    b.modules.put(b.graph.arena, b.graph.dupeString("stator_interp"), interp) catch @panic("OOM");
     // What executes JavaScript links the runtime it calls: the archive `pnpm run runtime` builds,
-    // or another flavor's (`-Druntime=packages/runtime/build-asan/libjsrt.a`).
+    // or another flavor's (`-Druntime=packages/runtime/build-asan/libjsrt.a`). The library does
+    // not: a program links `libjsrt_interp.a` beside whichever runtime flavor it already links.
     const runtime = b.option([]const u8, "runtime", "libjsrt.a to link") orelse "../runtime/build/libjsrt.a";
 
     // A program with an `Interpret` node links this archive beside the runtime's, whose `jsrt_*`
@@ -89,7 +85,10 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
     }) });
-    const unit = b.addTest(.{ .root_module = interp });
+    // Not the shared `interp` module. `linkRuntime` adds `libjsrt.a` to the module it is given,
+    // and `zig build lib` configures every step, so attaching it there makes the compiler's
+    // archive require `packages/runtime/build/libjsrt.a`. ASan and intl never build that path.
+    const unit = b.addTest(.{ .root_module = interpreterSources(b, target, optimize, parser, jsrt_c, pyrlyn_jit) });
     linkRuntime(b, unit.root_module, runtime);
     const test_step = b.step("test", "Run the interpreter's tests");
     test_step.dependOn(&b.addRunArtifact(unit).step);
@@ -110,6 +109,28 @@ pub fn build(b: *std.Build) void {
     run_exec.addPassthruArgs();
     run_exec.has_side_effects = true;
     b.step("test262-exec", "Run Test262's language/ tests through the interpreter and ratchet the pass counts").dependOn(&run_exec.step);
+}
+
+/// The interpreter's own sources. The library and the unit tests each get a module: the tests
+/// link `libjsrt.a`, and that attachment must not be visible to `zig build lib`.
+fn interpreterSources(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    parser: *std.Build.Module,
+    jsrt_c: *std.Build.Module,
+    jit: *std.Build.Module,
+) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "parser", .module = parser },
+            .{ .name = "jsrt_c", .module = jsrt_c },
+            .{ .name = "pyrlyn_jit", .module = jit },
+        },
+    });
 }
 
 /// The runtime archive and the system libraries it records in `link-flags.txt` (SYS_LIBS in

@@ -288,6 +288,11 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         inline .field_access, .method_value, .match_read, .regexp_read, .instanceof, .accessor_place => |x| try e.countExpression(x.target),
         .instanceof_value => |x| try e.countRooted(x, x.target, &.{x.ctor}),
         .class_value => {},
+        .interpret_global => e.interprets = true,
+        .direct_eval => |x| {
+            e.interprets = true;
+            try e.countRooted(x, x.receiver, x.args);
+        },
         inline .dyn_field_access, .get_iterator => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{x.target}),
         .regexp_literal => |x| try claimSlots(e, &e.call_slots, x, 1),
         .collection_new,

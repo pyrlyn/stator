@@ -12,6 +12,14 @@ test('a run killed at its timeout says so, with the budget', () => {
 
 test('a run a signal ended names the signal', () => {
   const r = spawnSync(process.execPath, ['-e', "process.kill(process.pid, 'SIGABRT')"]);
+  // Windows ends the process with an exit code. It does not report a signal, so the harness
+  // has nothing to name.
+  if (process.platform === 'win32') {
+    assert.equal(r.signal, null);
+    assert.equal(typeof r.status, 'number');
+    assert.equal(endedBy(r, 60_000), '');
+    return;
+  }
   assert.equal(r.status, null);
   assert.equal(endedBy(r, 60_000), '\n[harness] killed by SIGABRT');
 });
