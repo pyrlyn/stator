@@ -15220,3 +15220,21 @@ objects 239.025 against 4.530, cycles 162.022 against 5.908; after it, three rou
 140.953 against 22.545, objects 227.153 against 4.965, cycles 142.106 against 5.448. The two
 series differ in rounds, so the difference is an indication, not a claim; Stator still loses
 every kernel.
+
+## 416. CI runs its test steps; `SKIP_CI_TESTS` no longer skips them (2026-12-09)
+
+**What was wrong.** On run 48274445602 (`main` at `d17f642`) and on PR #369 run 48363585582, the
+step named `tests skipped (SKIP_CI_TESTS)` completed successfully and the following steps were
+skipped: `test:subset`, unit tests, `test:coverage`, `test:runtime`, `test:golden`, the zig
+suites, Test262, ASan, intl, ffi. The job was still green. That is issue #358. Listing the
+repository's Actions variables returned 403 for this integration, so the variable could not be
+cleared in place.
+
+**Change.** `.github/workflows/ci.yml` and `.github/workflows/nightly.yml` no longer read
+`SKIP_CI_TESTS`. A green check is a check whose test command ran. Nightly keeps its schedule
+gates (daily differential and impact map, weekly bench). `MACOS_CI_DISABLED` is unchanged: it
+drops macOS jobs so a required context that never appears cannot block the merge (plan-notes
+370). docs/TOOLCHAIN.md states the same rule.
+
+**Not a collector gap.** The runtime still pins pyrlyn/zgc `955f9f8`, which is on merged zgc
+main. This note is the gate that pin has to pass.
