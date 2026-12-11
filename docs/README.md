@@ -1,11 +1,12 @@
 # Docs
 
-How stator is specified. [`plan.md`](../plan.md) is the spec and the authority, and [`plan/`](../plan/README.md) holds the tasks still open; these files operationalize them.
+How stator is specified. [`plan.md`](../plan.md) is the spec and the authority, and [`plan/`](../plan/README.md) holds the tasks still open; these files operationalize them. [`BACKLOG.md`](../BACKLOG.md) is the review inventory of what is still open; it does not replace `plan/` or [`roadmap.md`](../roadmap.md).
 
 **Getting started:** [project README](../README.md) → [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md). **Contributing:** [`CONTRIBUTING.md`](../CONTRIBUTING.md), [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
 | File | What it is |
 |---|---|
+| [REVIEW.md](REVIEW.md) | 2026-12-09 review: architecture, quality, coverage, risks. The task list is [`BACKLOG.md`](../BACKLOG.md) |
 | [HOW-IT-WORKS.md](HOW-IT-WORKS.md) | Pipeline narrative + CLI and example walkthroughs (todo, FFI) |
 | [EXAMPLES.md](EXAMPLES.md) | `stator explain` on small programs: static, dynamic and refused, with real output |
 | [CONFIG.md](CONFIG.md) | `stator.config.json`: every CLI option in one validated file — keys, precedence, discovery |
