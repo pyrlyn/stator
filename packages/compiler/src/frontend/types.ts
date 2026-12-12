@@ -1700,6 +1700,34 @@ export function isUndeclaredMemberRead(expr: ts.Expression, checker: ts.TypeChec
   );
 }
 
+/** A non-class object shape whose OWN layout omits `name` (including names the checker inherited
+ * from `Object.prototype`). In js mode these read and write through the overflow table. */
+export function isOrdinaryObjectOverflowMemberName(
+  receiver: ts.Expression,
+  name: string,
+  checker: ts.TypeChecker,
+): boolean {
+  const type = checker.getTypeAtLocation(receiver);
+  const shape = tsTypeToHType(type, checker);
+  if (shape.kind !== 'object' || shape.namespace === true || classLikeOf(type) !== undefined) {
+    return false;
+  }
+  return !shape.fields.some((field) => field.name === name);
+}
+
+/** Whether `expr` reads an ordinary-object overflow member (see
+ * `isOrdinaryObjectOverflowMemberName`). */
+export function isOrdinaryObjectOverflowMember(
+  expr: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return (
+    ts.isPropertyAccessExpression(expr) &&
+    !ts.isPrivateIdentifier(expr.name) &&
+    isOrdinaryObjectOverflowMemberName(expr.expression, expr.name.text, checker)
+  );
+}
+
 /** Whether `expr` READS a member of an ordinary function value (`F.prototype`, `f.cache`). The
  * value is whatever the program last stored there, so the checker's type for it -- inferred from
  * one assignment such as `F.prototype = { … }` -- is no layout, and every use of it goes through

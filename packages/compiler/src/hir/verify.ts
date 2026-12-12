@@ -2195,6 +2195,9 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     // chain in one place, which is the only place the two definitions can drift.
     case 'error-new': {
       verifyExpression(expr.arg, problems, bindings);
+      if (expr.options !== undefined) {
+        verifyExpression(expr.options, problems, bindings);
+      }
       if (!hTypeEquals(expr.type, errorHType(expr.ctor))) {
         problems.push({
           kind: 'error-new',

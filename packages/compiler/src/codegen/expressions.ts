@@ -1058,7 +1058,6 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
 
     // A single-operand runtime walk: the argument rides in its rooted slot across the call.
     case 'date-new':
-    case 'error-new':
     case 'json-parse':
     case 'json-stringify':
     case 'promise-static': {
@@ -1083,12 +1082,8 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
           ? `jsrt_promise_${expr.method}`
           : expr.kind === 'date-new'
             ? 'jsrt_date_from_value'
-            : expr.kind === 'error-new'
-              ? 'jsrt_error_new'
-              : `jsrt_json_${expr.kind === 'json-parse' ? 'parse' : 'stringify'}`;
-      // The only one of these that names a DESCRIPTOR as well as its operand: the error class is
-      // a runtime constant, not an emitted one, so it rides in front of the rooted slot.
-      const leading = expr.kind === 'error-new' ? `&${errorDescriptor(expr.ctor)}, ` : '';
+            : `jsrt_json_${expr.kind === 'json-parse' ? 'parse' : 'stringify'}`;
+      const leading = '';
       const opCall = `${runtimeCall}(${leading}${emitter.slotAt(base)})`;
       return emitter.finishOp(
         parts,
@@ -1098,6 +1093,32 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
         flushed,
         expr.kind === 'json-stringify',
       );
+    }
+
+    case 'error-new': {
+      const base = emitter.callSlots.get(expr);
+      if (base === undefined) {
+        throw new Error('error-new call was not registered during counting');
+      }
+      const parts: string[] = [];
+      let flushed = emitter.sequencePart(
+        parts,
+        expr.arg,
+        expr.span,
+        (v) => `${emitter.slotAt(base)} = ${v}`,
+      );
+      const optionsSlot = expr.options === undefined ? 'JSRT_UNDEFINED' : emitter.slotAt(base + 1);
+      if (expr.options !== undefined) {
+        flushed =
+          emitter.sequencePart(
+            parts,
+            expr.options,
+            expr.span,
+            (v) => `${emitter.slotAt(base + 1)} = ${v}`,
+          ) || flushed;
+      }
+      const opCall = `jsrt_error_new_ex(&${errorDescriptor(expr.ctor)}, ${emitter.slotAt(base)}, ${optionsSlot})`;
+      return emitter.finishOp(parts, base, opCall, expr.span, flushed, false);
     }
 
     case 'promise-construct': {
