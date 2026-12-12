@@ -1562,6 +1562,9 @@ export function methodIdOrNull(emitter: Emitter, entry: VtableEntry): number | n
 
 export function baseDescriptor(emitter: Emitter, cls: ClassDeclaration, id: number): string {
   if (cls.base === undefined) {
+    if (cls.builtinParent !== undefined) {
+      return `&${errorDescriptor(cls.builtinParent)}`;
+    }
     // The parent walk `instanceof` and method lookup do then reaches the builtin's descriptor,
     // which is what makes a subclass instance a `Uint8Array` everywhere the runtime asks.
     return cls.view === true ? '&jsrt_class_uint8array' : 'NULL';

@@ -165,7 +165,9 @@ import {
   DATE_OPS,
   NUMBER_OPS,
   DATE_STATICS,
+  ERROR_CLASSES,
   errorHType,
+  type ErrorClass,
   externKindHType,
   forOfElementType,
   GLOBAL_CALLS,
@@ -10499,6 +10501,7 @@ function lowerClass(
     }
     baseTuple = tuple;
   }
+  const builtinParent = frontendTypes.heritageBuiltinBase(node, checker);
   const base =
     baseDecl === undefined
       ? undefined
@@ -10507,12 +10510,16 @@ function lowerClass(
         : spec === undefined
           ? hirClassName(baseDecl)
           : baseDecl.name?.text;
+  const superBase = base ?? builtinParent;
   let ctor: ClassMethod | undefined;
   // The carrier builds no constructor: it is never constructed, and its body would lower a
   // type parameter no substitution binds. Nor does a view class: the gate admits no constructor
   // in its chain, so constructing one is building the view (`new` lowers to the typed op).
   if (
-    (ctorNode !== undefined || initializers.length > 0 || base !== undefined) &&
+    (ctorNode !== undefined ||
+      initializers.length > 0 ||
+      base !== undefined ||
+      builtinParent !== undefined) &&
     spec?.staticsOnly !== true &&
     !isView
   ) {
@@ -10523,7 +10530,7 @@ function lowerClass(
       capturesFor(sourceFile, checker).get(node)?.envVars.includes(RECEIVER) ?? false;
     const fn =
       ctorNode === undefined
-        ? synthesizedConstructor(node, sourceFile, checker, layout, base, receiverNeeded)
+        ? synthesizedConstructor(node, sourceFile, checker, layout, superBase, receiverNeeded)
         : lowerFunction(ctorNode, sourceFile, checker, bindings, diagnostics, layout);
     if (fn === null) {
       return null;
@@ -10618,6 +10625,7 @@ function lowerClass(
     span,
     name: selfName,
     ...(base !== undefined && { base }),
+    ...(builtinParent !== undefined && { builtinParent }),
     ...(isView && { view: true as const }),
     fields,
     ...(ctor !== undefined && { ctor }),
@@ -10705,11 +10713,13 @@ function lowerSuperCall(
   if (args === null) {
     return null;
   }
+  const builtinCtor = ERROR_CLASSES.includes(base as ErrorClass) ? (base as ErrorClass) : undefined;
   const superCall: SuperCall = {
     kind: 'super-call',
     type: H_UNDEFINED,
     span,
     className: base,
+    ...(builtinCtor !== undefined && { builtinCtor }),
     receiver: { kind: 'identifier', type: self, span, name: RECEIVER },
     args,
   };
@@ -10789,12 +10799,12 @@ function synthesizedConstructor(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   self: HObject,
-  base: string | undefined,
+  superBase: string | undefined,
   withReceiver: boolean,
 ): FunctionExpr {
   const span = nodeSpan(node, sourceFile);
   const forwarded =
-    base === undefined
+    superBase === undefined
       ? []
       : (nearestConstructor(node, checker)?.parameters ?? []).map((p, index) => ({
           name: ts.isIdentifier(p.name) ? p.name.text : `_arg${index}`,
@@ -10802,15 +10812,20 @@ function synthesizedConstructor(
           span,
         }));
   const receiver: Identifier = { kind: 'identifier', type: self, span, name: RECEIVER };
+  const builtinCtor =
+    superBase !== undefined && ERROR_CLASSES.includes(superBase as ErrorClass)
+      ? (superBase as ErrorClass)
+      : undefined;
   const statements: Statement[] =
-    base === undefined
+    superBase === undefined
       ? []
       : [
           {
             kind: 'super-call',
             type: H_UNDEFINED,
             span,
-            className: base,
+            className: superBase,
+            ...(builtinCtor !== undefined && { builtinCtor }),
             receiver,
             args: forwarded.map((p) => ({
               kind: 'identifier' as const,

@@ -4558,7 +4558,7 @@ function gateClass(
       // is the shape real constructors take; a `super()` nested in an arrow, a loop, or any
       // other uncountable position does not count.
       if (
-        frontendTypes.baseClassOf(declaration, checker) !== undefined &&
+        frontendTypes.hasDeclaredBase(declaration, checker) &&
         !derivedConstructorOrderOk(member, declaration)
       ) {
         return notYet(
@@ -4740,8 +4740,12 @@ function gateHeritage(
       return gateViewClass(declaration);
     }
     const base = frontendTypes.baseClassOf(declaration, checker);
-    if (base === undefined) {
+    const builtinBase = frontendTypes.heritageBuiltinBase(declaration, checker);
+    if (base === undefined && builtinBase === undefined) {
       return notYet('extending anything but a class declaration is not yet supported', 5);
+    }
+    if (builtinBase !== undefined) {
+      continue;
     }
     // A generic base lays out per tuple: `extends Box<number>` threads the base's substituted
     // layout through the ancestry the type model builds once per declaration. That grounding is
@@ -4752,7 +4756,7 @@ function gateHeritage(
     // nothing binds) keeps the refusal, as does a nested subclass, whose descriptors are
     // function-scoped. A generic subclass of an ordinary base is unaffected — only the base
     // position is held.
-    if (base.typeParameters !== undefined && base.typeParameters.length > 0) {
+    if (base !== undefined && base.typeParameters !== undefined && base.typeParameters.length > 0) {
       if (!genericBaseArgumentsAreConcrete(declaration, base, checker)) {
         return notYet('extending a generic class is not yet supported', 5);
       }
