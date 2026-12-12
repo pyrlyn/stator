@@ -1898,6 +1898,7 @@ export function errorHType(ctor: ErrorClass): HObject {
     fields: [
       { name: 'name', type: H_STRING },
       { name: 'message', type: H_STRING },
+      { name: 'cause', type: hUnknown(false) },
     ],
     methods: [],
     bases: ctor === 'Error' ? [] : ['Error'],
@@ -1914,6 +1915,8 @@ export interface ErrorNew extends Node {
   readonly kind: 'error-new';
   readonly ctor: ErrorClass;
   readonly arg: Expression;
+  /** The options bag (`{ cause }`, ES2022); `undefined` when `new Error(message)` has one argument. */
+  readonly options?: Expression;
 }
 
 /** Reading a name that nothing in the program declares.

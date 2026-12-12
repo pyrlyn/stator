@@ -370,9 +370,20 @@ export const JS_MODE_RUNTIME_CODES: ReadonlySet<number> = new Set([
   // model exists the runtime can answer it: `ReferenceError: x is not defined`, catchable, with
   // Node's wording (plan.md §8 step 2a(c)). This is the largest bucket the sweep left, and it is
   // the one that needed no runtime it did not have -- only somewhere for the answer to come from.
-  // 2552 is the same refusal with a spelling suggestion attached.
+  // 2552 is the same refusal with a spelling suggestion attached. The `@types/node` / Bun hint
+  // spellings (2580, 2867, 2868) are the same runtime question: `typeof` answers `"undefined"`,
+  // a value read is a `ReferenceError` (plan.md §8 step 2a(c)).
   2304, // Cannot find name 'X'.
   2552, // Cannot find name 'X'. Did you mean 'Y'?
+  2580, // Cannot find name 'X'. Do you need to install type definitions for node? …
+  2867, // Cannot find name 'X'. Do you need to install type definitions for Bun? …
+  2868, // Cannot find name 'X'. … add 'bun' to the types field in your tsconfig.
+  // A property the pinned lib has not declared yet (`Symbol.dispose`, well-known symbols): at
+  // run time the name exists on the intrinsic when Node provides it; the checker's lib lag is
+  // not a reason to refuse the program in js mode.
+  2550, // Property 'X' does not exist on type 'Y'. Do you need to change your target library? …
+  // An empty statement is legal JavaScript (`if (false);`); the body executes zero times.
+  1313, // The body of an 'if' statement cannot be the empty statement.
   2540, // Cannot assign to 'X' because it is a read-only property.
   2704, // The operand of a 'delete' operator cannot be a read-only property.
   // TypeScript refuses `delete` on a REQUIRED property because deleting one would falsify the
@@ -441,6 +452,9 @@ export const JS_MODE_RUNTIME_CODES: ReadonlySet<number> = new Set([
   18047, // 'x' is possibly 'null'.
   18048, // 'x' is possibly 'undefined'.
   18049, // 'x' is possibly 'null' or 'undefined'.
+  // Property access and member calls through `unknown` (`Error.prototype.cause`, catch bindings in
+  // older libs, and other values the checker leaves open): the dynamic path reads at run time.
+  18046, // 'x' is of type 'unknown'.
   // Definite assignment (slice 2454): an uninitialized annotated binding's runtime value
   // IS `undefined` -- this is not TDZ (true syntactic TDZ is 2448, unmodelled). The binding is
   // widened to Unknown below so no use trusts the annotation; every use then takes the dynamic

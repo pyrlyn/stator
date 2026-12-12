@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmitOnError": "yes",
+    "outDir": "dist",
+    "skipLibCheck": true,
+    "types": []
+  },
+  "files": ["src/a.ts"]
+}
