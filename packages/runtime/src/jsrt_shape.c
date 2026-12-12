@@ -247,6 +247,28 @@ static bool fixed_set(jsrt_value obj, const char *key, jsrt_value value) {
 
 static bool fixed_has(jsrt_value obj, const char *key) { return fixed_slot(obj, key) >= 0; }
 
+/* Own keys on a fixed layout: declared slots, methods and accessor halves, then overflow extras. */
+static bool fixed_own_has(jsrt_value obj, const char *key) {
+  if (fixed_has(obj, key)) {
+    return true;
+  }
+  bool found = false;
+  (void)fixed_method_get(obj, key, &found);
+  if (found) {
+    return true;
+  }
+  (void)fixed_member_get(obj, "get ", key, &found);
+  if (found) {
+    return true;
+  }
+  (void)fixed_member_get(obj, "set ", key, &found);
+  if (found) {
+    return true;
+  }
+  const JSRTDynObject *extras = jsrt_fixed_extras(obj);
+  return extras != NULL && jsrt_shape_find(extras->shape, key) != NULL;
+}
+
 /* The property table, as the two receivers that own one both expose it: a dynamic object keeps it
  * inline, an array keeps it beside its elements. Everything below walks this view, so a match
  * array's `m.index` and a `{ }` receiver's `o.x` are literally the same code path -- which is what
@@ -336,6 +358,33 @@ static bool accessor_write(jsrt_value slot, const char *key, jsrt_value recv, js
   }
   jsrt_call_with_this(cell->set, recv, 1, &value);
   return true;
+}
+
+static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC *ic,
+                       bool honor_accessor);
+
+/* Overflow slots belong to the fixed receiver for accessor get/set: the table object is only
+ * storage; `this` inside a getter installed by Object.defineProperty is the host (plan T8). */
+static jsrt_value fixed_extras_get(jsrt_value fixed, const JSRTDynObject *extras, const char *key) {
+  const JSRTShape *hit = jsrt_shape_find(extras->shape, key);
+  if (hit == NULL) {
+    return JSRT_UNDEFINED;
+  }
+  return accessor_read(extras->slots[hit->offset], fixed);
+}
+
+static void fixed_extras_set(jsrt_value fixed, JSRTDynObject *extras, const char *key,
+                             jsrt_value value, bool honor_accessor) {
+  const JSRTShape *hit = jsrt_shape_find(extras->shape, key);
+  if (hit == NULL) {
+    store_prop(extras_value(extras), key, value, NULL, honor_accessor);
+    return;
+  }
+  if (honor_accessor && accessor_write(extras->slots[hit->offset], key, fixed, value)) {
+    return;
+  }
+  jsrt_gc_write(&extras->slots[hit->offset]);
+  extras->slots[hit->offset] = value;
 }
 
 /* `fn.length` on a statically-typed function value: the declared arity, which never counts
@@ -604,7 +653,7 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
       /* An undeclared OWN property shadows a method the prototype would answer. */
       const JSRTDynObject *extras = jsrt_fixed_extras(obj);
       if (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL) {
-        return jsrt_get_prop(extras_value(extras), key, NULL);
+        return fixed_extras_get(obj, extras, key);
       }
       bool found = false;
       jsrt_value method = fixed_method_get(obj, key, &found);
@@ -735,7 +784,7 @@ static bool fixed_user_get(jsrt_value obj, const char *key, jsrt_value *out, con
   }
   const JSRTDynObject *extras = jsrt_fixed_extras(obj);
   if (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL) {
-    *out = jsrt_get_prop(extras_value(extras), key, NULL);
+    *out = fixed_extras_get(obj, extras, key);
     return true;
   }
   const int32_t index = method_index(o->cls, key);
@@ -841,9 +890,7 @@ bool jsrt_has_prop(jsrt_value obj, const char *key) {
   }
   if (!has_prop_table(obj)) {
     if (jsrt_is(obj, JSRT_TAG_OBJECT)) {
-      const JSRTDynObject *extras = jsrt_fixed_extras(obj);
-      return fixed_has(obj, key) ||
-             (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL);
+      return fixed_own_has(obj, key);
     }
     if (jsrt_is(obj, JSRT_TAG_STRING)) {
       if (strcmp(key, "length") == 0) {
@@ -1049,7 +1096,7 @@ static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC
           jsrt_gc_write(o);
           o->extras = extras;
         }
-        store_prop(extras_value(o->extras), key, value, NULL, honor_accessor);
+        fixed_extras_set(obj, o->extras, key, value, honor_accessor);
         return;
       }
       jsrt_panic(

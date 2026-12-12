@@ -908,6 +908,7 @@ bool jsrt_instanceof_ctor(jsrt_value obj, jsrt_value ctor);
  * and the absence of a stack trace) are recorded. */
 #define JSRT_ERROR_SLOT_NAME 0u
 #define JSRT_ERROR_SLOT_MESSAGE 1u
+#define JSRT_ERROR_SLOT_CAUSE 2u
 
 extern const JSRTClass jsrt_class_error;
 extern const JSRTClass jsrt_class_type_error;
@@ -921,6 +922,7 @@ const JSRTClass *jsrt_error_class(const char *name);
 /* `new <cls>(message)`. `message` is already a value because the caller may have one that is not a
  * C string; jsrt_throw_error is the convenience for the runtime's own literal messages. */
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message);
+jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options);
 void jsrt_throw_error(const JSRTClass *cls, const char *message);
 /* Throws `ReferenceError: <name> is not defined` and answers undefined so an expression
  * position has a value; the caller checks jsrt_pending() and unwinds (plan.md §8 step 2a(c)). */
@@ -1939,7 +1941,6 @@ jsrt_value jsrt_typeof(jsrt_value v);
 jsrt_value jsrt_check_number(jsrt_value v, const char *where);
 jsrt_value jsrt_check_string(jsrt_value v, const char *where);
 jsrt_value jsrt_check_boolean(jsrt_value v, const char *where);
-jsrt_value jsrt_check_bigint(jsrt_value v, const char *where);
 /* A `Uint8Array` extern argument (docs/FFI.md §2): the one non-primitive check, because the
  * emitter reads the view's layout straight after it. */
 jsrt_value jsrt_check_uint8array(jsrt_value v, const char *where);
