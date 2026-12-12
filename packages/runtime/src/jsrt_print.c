@@ -2306,6 +2306,8 @@ jsrt_value jsrt_builtin_to_string(jsrt_value v) {
 
   if (jsrt_is_double(v)) {
     format_double(jsrt_to_double(v), buf, sizeof buf, false);
+  } else if (jsrt_is_symbol(v)) {
+    return jsrt_symbol_to_string(v);
   } else if (jsrt_is(v, JSRT_TAG_STRING)) {
     return v; /* already a string */
   } else if (jsrt_is(v, JSRT_TAG_BOOL)) {

@@ -1385,11 +1385,6 @@ function gateIdentifier(
         return { kind: 'accept' };
       }
       if (node.text === 'Symbol') {
-        // `[Symbol.iterator]` as a class method name is the well-known iterator, not the primitive.
-        // Every other use (`Symbol("id")`, `Symbol.iterator` as a stored value, `Symbol.for`) stays
-        // STA1212 until the primitive lands — except `u[Symbol.iterator]` as an element key, which
-        // the element gate owns (static dispatch or the precise GetIterator refusal), so the
-        // identifier is never the refusal there either.
         if (isSymbolIteratorComputedBase(node, typeChecker)) {
           return { kind: 'accept' };
         }
@@ -1403,6 +1398,18 @@ function gateIdentifier(
           acceptsSymbolKeyBase(keyUse.parent.expression, typeChecker)
         ) {
           return { kind: 'accept' };
+        }
+        if (mode === 'js') {
+          if (
+            ts.isCallExpression(node.parent) &&
+            node.parent.expression === node &&
+            globalFunctionOf(node, typeChecker) === 'Symbol'
+          ) {
+            return gateGlobalArguments('Symbol', node.parent, typeChecker);
+          }
+          if (ts.isTypeOfExpression(node.parent)) {
+            return { kind: 'accept' };
+          }
         }
         return symbolNotYet();
       }
@@ -2859,6 +2866,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
   // type is accepted -- every one of these coerces.
   const globalFunction = globalFunctionOf(callee, typeChecker);
   if (globalFunction !== undefined) {
+    if (globalFunction === 'Symbol' && mode !== 'js') {
+      return symbolNotYet();
+    }
     return gateGlobalArguments(globalFunction, call, typeChecker);
   }
   if (ts.isPropertyAccessExpression(callee) && isWebAssemblyExpr(callee.expression)) {
@@ -7325,21 +7335,20 @@ function mayBeArrayLength(type: ts.Type): boolean {
 
 /** The most arguments a global function's node holds: a conversion reads one. */
 export function globalFunctionArity(name: GlobalFunction): number {
-  return name === 'String' || name === 'Number' || name === 'Boolean'
+  return name === 'String' || name === 'Number' || name === 'Boolean' || name === 'Symbol'
     ? 1
     : GLOBAL_CALLS[name].arity;
 }
 
 /** `typeof` of the ECMAScript globals (ECMA-262 §19), which no program can change without
  * shadowing the name -- and a shadowing binding fails the declaration-file test. The namespace
- * objects answer "object" and every constructor and function "function". `Symbol` is absent on
- * purpose: its identifier keeps its own refusal until the primitive lands. */
+ * objects answer "object" and every constructor and function "function". */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(
   'globalThis JSON Math Reflect Atomics Intl'.split(' '),
 );
 const GLOBAL_CALLABLES: ReadonlySet<string> = new Set(
   (
-    'Object Function Array String Number Boolean BigInt Date RegExp Map Set WeakMap WeakSet ' +
+    'Object Function Array String Number Boolean Symbol BigInt Date RegExp Map Set WeakMap WeakSet ' +
     'WeakRef FinalizationRegistry Promise Proxy ArrayBuffer SharedArrayBuffer DataView ' +
     'Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array ' +
     'Float32Array Float64Array BigInt64Array BigUint64Array Error EvalError RangeError ' +
