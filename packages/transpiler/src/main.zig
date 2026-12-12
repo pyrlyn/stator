@@ -25,6 +25,8 @@ const usage =
     \\  -p, --project <p>   tsconfig.json, or a directory to use as the project
     \\  -j, --jobs <n>      worker threads and test processes (default: CPU count)
     \\      --outDir <d>    output directory for build
+    \\      --noEmit        skip JavaScript output (tsconfig: noEmit)
+    \\      --noEmitOnError forbid output when diagnostics exist
     \\      --lib-dir <d>   directory holding lib.*.d.ts
     \\      --runtime <r>   node or bun, for test
     \\  -t, --test-name <re> run only tests whose name matches, for test
@@ -38,6 +40,8 @@ const Cli = struct {
     out_dir: ?[]const u8 = null,
     lib_dir: ?[]const u8 = null,
     all_diagnostics: bool = false,
+    no_emit: bool = false,
+    no_emit_on_error: bool = false,
     runtime: []const u8 = "node",
     test_name: ?[]const u8 = null,
     rest: std.ArrayList([]const u8) = .empty,
@@ -64,6 +68,10 @@ fn parseCli(a: Allocator, args: []const []const u8) !Cli {
             c.lib_dir = try value.get(args, &i);
         } else if (std.mem.eql(u8, x, "--all-diagnostics")) {
             c.all_diagnostics = true;
+        } else if (std.mem.eql(u8, x, "--noEmit")) {
+            c.no_emit = true;
+        } else if (std.mem.eql(u8, x, "--noEmitOnError")) {
+            c.no_emit_on_error = true;
         } else if (std.mem.eql(u8, x, "--runtime")) {
             c.runtime = try value.get(args, &i);
         } else if (std.mem.eql(u8, x, "-t") or std.mem.eql(u8, x, "--test-name")) {
@@ -89,6 +97,8 @@ fn loadConfig(a: Allocator, io: Io, cli: *const Cli) !*project.Config {
         cfg.* = .{ .root = target };
     }
     if (cli.out_dir) |d| cfg.options.outDir = try fspath.resolve(a, &.{ cwd, d });
+    if (cli.no_emit) cfg.options.noEmit = true;
+    if (cli.no_emit_on_error) cfg.options.noEmitOnError = true;
     return cfg;
 }
 
@@ -208,6 +218,7 @@ test {
     _ = @import("pool.zig");
     _ = @import("project.zig");
     _ = @import("driver.zig");
+    _ = @import("output_plan.zig");
     _ = @import("testrun.zig");
     _ = @import("spelling.zig");
     _ = @import("session.zig");
