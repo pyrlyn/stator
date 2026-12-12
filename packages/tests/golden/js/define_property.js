@@ -5,7 +5,7 @@ console.log(obj.a);
 const host = { _x: 9 };
 Object.defineProperty(host, 'x', {
   enumerable: true,
-  get: function () {
+  get() {
     return this._x;
   },
 });

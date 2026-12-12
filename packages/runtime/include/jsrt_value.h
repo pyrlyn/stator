@@ -1941,6 +1941,7 @@ jsrt_value jsrt_typeof(jsrt_value v);
 jsrt_value jsrt_check_number(jsrt_value v, const char *where);
 jsrt_value jsrt_check_string(jsrt_value v, const char *where);
 jsrt_value jsrt_check_boolean(jsrt_value v, const char *where);
+jsrt_value jsrt_check_bigint(jsrt_value v, const char *where);
 /* A `Uint8Array` extern argument (docs/FFI.md §2): the one non-primitive check, because the
  * emitter reads the view's layout straight after it. */
 jsrt_value jsrt_check_uint8array(jsrt_value v, const char *where);

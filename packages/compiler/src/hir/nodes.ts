@@ -57,11 +57,6 @@ export interface NumberLiteral extends Node {
   readonly value: number;
 }
 
-export interface BigIntLiteral extends Node {
-  readonly kind: 'bigint-literal';
-  readonly text: string;
-}
-
 export interface StringLiteral extends Node {
   readonly kind: 'string-literal';
   readonly value: string;
@@ -884,7 +879,6 @@ export const GLOBAL_CALLS = {
     throws: false,
   },
   RegExp: { arity: 2, fn: 'jsrt_regexp_construct', result: 'regexp', throws: true },
-  BigInt: { arity: 1, fn: 'jsrt_bigint_from_value', result: 'bigint', throws: true },
   Array: { arity: 1, fn: 'jsrt_array_construct', result: 'array', throws: true },
   'Array.from': { arity: 1, fn: 'jsrt_array_from', result: 'array', throws: true },
   '...': { arity: 1, fn: 'jsrt_spread_operand', result: 'array', throws: true },
@@ -893,7 +887,7 @@ export const GLOBAL_CALLS = {
   {
     readonly arity: number;
     readonly fn: string;
-    readonly result: 'number' | 'boolean' | 'regexp' | 'array' | 'bigint' | 'unknown';
+    readonly result: 'number' | 'boolean' | 'regexp' | 'array' | 'unknown';
     readonly throws: boolean;
   }
 >;
@@ -1909,6 +1903,7 @@ export function errorHType(ctor: ErrorClass): HObject {
     fields: [
       { name: 'name', type: H_STRING },
       { name: 'message', type: H_STRING },
+      { name: 'cause', type: hUnknown(false) },
     ],
     methods: [],
     bases: ctor === 'Error' ? [] : ['Error'],
@@ -1925,6 +1920,8 @@ export interface ErrorNew extends Node {
   readonly kind: 'error-new';
   readonly ctor: ErrorClass;
   readonly arg: Expression;
+  /** The options bag (`{ cause }`, ES2022); `undefined` when `new Error(message)` has one argument. */
+  readonly options?: Expression;
 }
 
 /** Reading a name that nothing in the program declares.
@@ -2002,19 +1999,6 @@ export type NumberOperation = keyof typeof NUMBER_OPS;
 export interface NumberOp extends Node {
   readonly kind: 'number-op';
   readonly op: NumberOperation;
-  readonly target: Expression;
-  readonly args: readonly Expression[];
-}
-
-export const BIGINT_OPS = {
-  toString: { fn: 'jsrt_bigint_to_string_radix' },
-} as const satisfies Record<string, { readonly fn: string }>;
-
-export type BigIntOperation = keyof typeof BIGINT_OPS;
-
-export interface BigIntOp extends Node {
-  readonly kind: 'bigint-op';
-  readonly op: BigIntOperation;
   readonly target: Expression;
   readonly args: readonly Expression[];
 }
@@ -2190,7 +2174,6 @@ export type Expression =
   | TypedOp
   | DateStaticCall
   | NumberLiteral
-  | BigIntLiteral
   | StringLiteral
   | BooleanLiteral
   | NullLiteral
@@ -2228,7 +2211,6 @@ export type Expression =
   | DynMethodCall
   | FieldCall
   | NumberOp
-  | BigIntOp
   | MethodValue
   | ObjectLiteral
   | DynObjectLiteral
