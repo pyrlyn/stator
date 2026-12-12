@@ -5627,6 +5627,16 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   if (global === 'RegExp' || global === 'Array') {
     return gateGlobalArguments(global, node, checker);
   }
+  // `new Proxy(target, handler)` is Phase 8's dynamic tier (STA1203), not the generic constructor
+  // refusal — Proxy is a lib global the lowering does not model yet.
+  if (ts.isIdentifier(node.expression) && isGlobalNamed(node.expression, checker, 'Proxy')) {
+    return {
+      kind: 'not-yet',
+      code: 'STA1203',
+      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
+      phase: 8,
+    };
+  }
   // `new F(...)` on an ordinary function, or on a value of unknown type -- tsc's
   // `new (NodeConstructor || (NodeConstructor = getNodeConstructor()))(kind)` -- constructs
   // through the value at run time (`jsrt_construct`, plan-notes 310). In `ts` mode the checker
