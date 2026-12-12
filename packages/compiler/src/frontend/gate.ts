@@ -2268,6 +2268,13 @@ function isAssignableTarget(node: ts.Expression, checker: ts.TypeChecker, mode: 
   // `a.length = n` resizes an array (ECMA-262 §10.4.2.4): shrinking drops the tail, a non-uint32
   // is a RangeError, and growing would create holes, which the runtime refuses (STA2002) as it
   // refuses a write past the end (plan-notes 310).
+  if (
+    mode === 'js' &&
+    ts.isPropertyAccessExpression(node) &&
+    frontendTypes.isOrdinaryObjectOverflowMemberName(node.expression, node.name.text, checker)
+  ) {
+    return true;
+  }
   return (
     shape.kind === 'unknown' ||
     (shape.kind === 'array' && node.name.text === 'length') ||
@@ -3466,6 +3473,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
               5,
             )
           : { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(callee, typeChecker)) {
+        return { kind: 'accept' };
       }
       return notYet('method calls are not yet supported', 5);
     }
@@ -6418,6 +6428,9 @@ function gateMemberAccess(
       // answers `undefined` until a write grows it (docs/VALUE.md §4.24). Calling it is a
       // get-then-call on the Unknown that read answers.
       if (mode === 'js' && frontendTypes.isUndeclaredMemberRead(access, checker)) {
+        return { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(access, checker)) {
         return { kind: 'accept' };
       }
       return notYet('a property that is not a field of the shape is not yet supported', 5);
