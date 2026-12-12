@@ -1619,6 +1619,11 @@ static inline jsrt_value jsrt_method(jsrt_value obj, uint32_t slot) {
 jsrt_value jsrt_closure_new(jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv, JSRTEnv *env),
                             uint32_t arity, const char *name, JSRTEnv *env, bool has_receiver);
 
+jsrt_value jsrt_class_object_new(const struct JSRTClass *klass,
+                                 jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv,
+                                                  JSRTEnv *env),
+                                 uint32_t arity, const char *name);
+
 /* Marks a fresh heap closure as a `function` that captures -- one `new` can build through
  * (`constructible`) -- and answers it. Nothing allocates between the two calls. */
 jsrt_value jsrt_closure_constructible(jsrt_value closure);

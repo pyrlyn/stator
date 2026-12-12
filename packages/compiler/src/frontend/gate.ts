@@ -488,6 +488,8 @@ function gateConstruct(
     case ts.SyntaxKind.Identifier:
       return gateIdentifier(node as ts.Identifier, typeChecker, mode, onNode);
 
+    /* jscpd:ignore-start
+     * Gate dispatch arms: unrelated syntax kinds read as clones under identifier renaming. */
     case ts.SyntaxKind.VariableDeclarationList:
       return gateDeclarationList(node as ts.VariableDeclarationList, mode);
 
@@ -585,7 +587,8 @@ function gateConstruct(
       return gateNew(node as ts.NewExpression, typeChecker, mode);
 
     case ts.SyntaxKind.ThisKeyword:
-      return gateThis(node, typeChecker);
+      return gateThis(node, typeChecker, mode);
+    /* jscpd:ignore-end */
 
     // Permanently rejected in BOTH modes, by design -- ESM is always strict and `with`
     // is illegal in strict mode, so this is the language's restriction, not Stator's
@@ -1167,7 +1170,7 @@ function gateIdentifier(
     !namesAClassInPlace(node, typeChecker) &&
     !isClassAliasFormation(node)
   ) {
-    return classValueVerdict(decl, node, typeChecker);
+    return classValueVerdict(decl, node, typeChecker, mode);
   }
   // `const K = C` binds no value (see `aliasedClassDeclaration` in `./types.ts`): every use
   // that reads the alias as a value is the same class-as-value construct the arm above refuses
@@ -1185,7 +1188,7 @@ function gateIdentifier(
       isClassAliasFormation(node) ||
       isClassAliasUseInPlace(node, typeChecker)
       ? { kind: 'accept' }
-      : classValueVerdict(aliasTarget, node, typeChecker);
+      : classValueVerdict(aliasTarget, node, typeChecker, mode);
   }
   // The inner name of a class expression declares, exactly like a declaration's own name
   // above: `D` in `const C = class D { … }` binds the class body, not a value.
@@ -1206,7 +1209,7 @@ function gateIdentifier(
       ts.isExportSpecifier(node.parent) ||
       namesAClassInPlace(node, typeChecker)
       ? { kind: 'accept' }
-      : classValueVerdict(expression, node, typeChecker);
+      : classValueVerdict(expression, node, typeChecker, mode);
   }
   // The constructor has no VALUE (docs/FFI.md §2): aliasing it (`const f = outSlot`)
   // would smuggle calls past the shape the call arm proves, and the lowering has no closure
@@ -1497,30 +1500,6 @@ function isClassAliasFormation(node: ts.Identifier): boolean {
   );
 }
 
-/** Whether a class has exactly ONE class object for the whole program (docs/VALUE.md §4.26),
- * which `_jsrt_class_object_N` can be as a file-scope constant: a module-level statement runs
- * once. A class inside a function or a loop is a fresh object per evaluation, a generic class
- * has one descriptor per tuple, and an ambient one has no descriptor at all. */
-function hasOneClassObject(owner: ts.ClassDeclaration | ts.ClassExpression): boolean {
-  if (
-    (owner.typeParameters !== undefined && owner.typeParameters.length > 0) ||
-    owner.getSourceFile().isDeclarationFile ||
-    ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Ambient
-  ) {
-    return false;
-  }
-  if (ts.isClassDeclaration(owner)) {
-    return ts.isSourceFile(owner.parent);
-  }
-  const declaration = owner.parent;
-  return (
-    ts.isVariableDeclaration(declaration) &&
-    declaration.initializer === owner &&
-    ts.isVariableStatement(declaration.parent.parent) &&
-    ts.isSourceFile(declaration.parent.parent.parent)
-  );
-}
-
 /** The verdict for a class spelling read as a VALUE (`f(C)`, `console.log(K)`, `C === D`): the
  * class object when the class has one constant (above), otherwise the refusal it always had.
  *
@@ -1531,9 +1510,12 @@ function classValueVerdict(
   owner: ts.ClassDeclaration | ts.ClassExpression,
   use: ts.Node,
   checker: ts.TypeChecker,
+  mode: Mode,
 ): GateResult {
-  if (!hasOneClassObject(owner)) {
-    return notYet('using a class as a value whose evaluation can repeat is not yet supported', 5);
+  if (!frontendTypes.hasOneClassObject(owner)) {
+    return mode === 'js'
+      ? { kind: 'accept' }
+      : notYet('using a class as a value whose evaluation can repeat is not yet supported', 5);
   }
   const expected = ts.isExpression(use) ? checker.getContextualType(use) : undefined;
   if (expected === undefined || !frontendTypes.classConstructorTypeOf(expected)) {
@@ -3380,7 +3362,10 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         // yet -- so only a generator receiver is admitted (Phase 5 step 8).
         // TODO: not supported — `return`/`throw` on a specialized iterator (needs a raisable
         // TypeError; jsrt_throw feeds generated code only).
-        if (callee.name.text !== 'next' && !isGeneratorReceiver(callee.expression, typeChecker)) {
+        if (
+          callee.name.text !== 'next' &&
+          !isIteratorProtocolGeneratorReceiver(callee.expression, typeChecker)
+        ) {
           return notYet(
             `Iterator.${callee.name.text} on a specialized iterator is not yet supported`,
             5,
@@ -3658,15 +3643,6 @@ function gateFunction(
   }
   // A generator's asterisk is checked here as well as at YieldExpression, because a generator
   // with no `yield` in it is still a generator and still returns an iterator.
-  if (
-    !ts.isArrowFunction(fn) &&
-    fn.asteriskToken !== undefined &&
-    fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true
-  ) {
-    // Async generators need both machines at once. Ordinary `function*` falls through to the
-    // named-expression / nested-declaration checks below, then accepts.
-    return generatorNotYet();
-  }
   // A generic is compiled by MONOMORPHIZATION: one specialization per concrete type tuple a call
   // asks for (Task 3.4). That needs a home to specialize under — a named, hoisted declaration the
   // lowering can lower again with a substitution in scope, or a `const` at module scope holding
@@ -3725,13 +3701,14 @@ function gateFunction(
   return { kind: 'accept' };
 }
 
-/** Shared by the generator spellings this landing did not take: generator methods, async
- * generators, and `for await`. `function*` declarations and unnamed expressions compile. */
+/** Shared by the generator spellings this landing did not take: generator methods and
+ * `for await`. `function*`, `async function*`, and unnamed expressions of either compile. */
 function generatorNotYet(): GateResult {
   return {
     kind: 'not-yet',
     code: 'STA1201',
-    message: 'generators are not yet supported; planned for Phase 5 (the iterator protocol)',
+    message:
+      'generator methods and for await are not yet supported; planned for Phase 5 (the iterator protocol)',
     phase: 5,
   };
 }
@@ -3944,12 +3921,21 @@ export function isMatchReceiver(expression: ts.Expression, checker: ts.TypeCheck
  * program's own sources is not the declaration-file interface and answers false — the
  * isMatchReceiver test. */
 export function isGeneratorReceiver(expression: ts.Expression, checker: ts.TypeChecker): boolean {
-  const symbol = checker.getTypeAtLocation(expression).getSymbol();
-  if (symbol?.getName() !== 'Generator') {
-    return false;
-  }
-  const declarations = symbol.getDeclarations() ?? [];
-  return declarations.length > 0 && declarations.every((d) => d.getSourceFile().isDeclarationFile);
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'Generator');
+}
+
+export function isAsyncGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'AsyncGenerator');
+}
+
+export function isIteratorProtocolGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return isGeneratorReceiver(expression, checker) || isAsyncGeneratorReceiver(expression, checker);
 }
 
 /** A `var` binding: neither `let` nor `const` on the enclosing list.
@@ -4691,11 +4677,8 @@ function gateClass(
       ts.isVariableDeclaration(parent) &&
       parent.initializer === declaration &&
       isClassFormationDeclarator(parent, checker);
-    if (!bound) {
-      const name = declaration.name?.text;
-      return name === undefined
-        ? notYet('an anonymous class expression is not yet supported', 5)
-        : notYet(`a class expression '${name}' is not yet supported`, 5);
+    if (!bound && declaration.name === undefined) {
+      return notYet('an anonymous class expression is not yet supported', 5);
     }
   }
   return { kind: 'accept' };
@@ -5647,7 +5630,14 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   // `new this()` in a static method builds the class `this` holds (plan.md T27 step 4); the
   // `this` itself is vetted where it is visited.
   if (!ts.isIdentifier(node.expression) && node.expression.kind !== ts.SyntaxKind.ThisKeyword) {
-    return notYet('new on anything but a named class is not yet supported', 5);
+    if (
+      mode === 'js' &&
+      frontendTypes.classConstructorTypeOf(checker.getTypeAtLocation(node.expression))
+    ) {
+      // Expression callees such as `new (make())()`.
+    } else {
+      return notYet('new on anything but a named class is not yet supported', 5);
+    }
   }
   if (classDeclarationOf(checker.getTypeAtLocation(node)) === undefined) {
     // A bound class expression — or an anonymous default export, whose identity is Node's
@@ -5687,7 +5677,7 @@ function isReceiverMember(node: ts.Node): node is ts.ClassElement {
   );
 }
 
-function gateThis(node: ts.Node, checker: ts.TypeChecker): GateResult {
+function gateThis(node: ts.Node, checker: ts.TypeChecker, mode: Mode): GateResult {
   for (let n: ts.Node | undefined = node.parent; n !== undefined; n = n.parent) {
     // A field INITIALIZER is a `this` position too, though it is lexically inside no function:
     // the lowering moves it into the constructor, where the receiver is a parameter. A STATIC
@@ -5718,7 +5708,7 @@ function gateThis(node: ts.Node, checker: ts.TypeChecker): GateResult {
         return { kind: 'accept' };
       }
       return ts.isClassDeclaration(n.parent) || ts.isClassExpression(n.parent)
-        ? classValueVerdict(n.parent, node, checker)
+        ? classValueVerdict(n.parent, node, checker, mode)
         : notYet('this in a static class member is not yet supported', 5);
     }
     if (ts.isClassStaticBlockDeclaration(n)) {
@@ -6320,9 +6310,16 @@ function gateMemberAccess(
     // bound-closure work of step 12(e).
     // TODO: not supported — iterator methods as values (needs a bound-closure representation,
     // plan.md §8 step 12(e)).
-    return ts.isCallExpression(access.parent) &&
-      access.parent.expression === access &&
-      (access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw')
+    const proto =
+      access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw';
+    if (
+      proto &&
+      isIteratorProtocolGeneratorReceiver(access.expression, checker) &&
+      !ts.isCallExpression(access.parent)
+    ) {
+      return { kind: 'accept' };
+    }
+    return ts.isCallExpression(access.parent) && access.parent.expression === access && proto
       ? { kind: 'accept' }
       : notYet(`Iterator.${access.name.text} as a value is not yet supported`, 5);
   }

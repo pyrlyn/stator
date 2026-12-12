@@ -65,6 +65,7 @@ import {
   iteratorBoxCall,
   collectionCall,
   receiverCall,
+  freshClassObjectExpr,
 } from './helpers.ts';
 
 /** Rooted slot pair for an index-shaped node, claimed at counting time. */
@@ -1421,8 +1422,26 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
     // object `classAt` registered, whose `fn` is the constructor `jsrt_construct` calls.
     case 'class-value': {
       emitter.classAt(expr.className);
+      if (expr.fresh === true) {
+        return freshClassObjectExpr(emitter, expr.className);
+      }
       const id = String(emitter.classIds.get(expr.className));
       return `jsrt_closure(&_jsrt_class_object_${id})`;
+    }
+
+    case 'class-spawn': {
+      const base = emitter.callSlots.get(expr);
+      if (base === undefined) {
+        throw new Error('class-spawn was not registered during counting');
+      }
+      emitter.classAt(expr.declaration.name);
+      for (const decl of expr.declaration.statics) {
+        emitter.emitStatement(decl);
+      }
+      for (const stmt of expr.tail) {
+        emitter.emitStatement(stmt);
+      }
+      return `${emitter.slotAt(base)} = ${freshClassObjectExpr(emitter, expr.declaration.name)}`;
     }
 
     default: {

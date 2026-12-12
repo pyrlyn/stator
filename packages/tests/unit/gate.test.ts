@@ -524,14 +524,13 @@ test('a class alias erases in place and reads the class object as a value', () =
     );
     assert.match(diags[0]?.message ?? '', /ModuleDeclaration/);
   }
-  // An alias of a class with no single class object (one per call here) keeps the class's own
-  // message, in both modes.
-  for (const mode of ['ts', 'js'] as const) {
+  // An alias of a class with no single class object: refused in ts mode, accepted in js mode (#378).
+  {
     const { program } = createProgram(
       'function f() {\n  class C { }\n  const K = C;\n  console.log(K);\n}\nf();',
-      mode === 'js' ? '/test.js' : '/test.ts',
+      '/test.ts',
     );
-    const diags = gateProgram(program, mode);
+    const diags = gateProgram(program, 'ts');
     assert.deepEqual(
       diags.map((d) => d.code),
       ['STA1214'],
@@ -539,6 +538,16 @@ test('a class alias erases in place and reads the class object as a value', () =
     assert.match(
       diags[0]?.message ?? '',
       /using a class as a value whose evaluation can repeat is not yet supported; planned for Phase 5/,
+    );
+  }
+  {
+    const { program } = createProgram(
+      'function f() {\n  class C { }\n  const K = C;\n  console.log(K);\n}\nf();',
+      '/test.js',
+    );
+    assert.deepEqual(
+      gateProgram(program, 'js').map((d) => d.code),
+      [],
     );
   }
 });
@@ -594,9 +603,7 @@ test('a bound class expression is vetted like a declaration and compiles', () =>
   );
   const repointed =
     'let C = class D { m() { return 7; } }\nC = class D {};\nconsole.log(new C());\n';
-  assert.deepEqual(codesFor(repointed), ['STA1214', 'STA1214']);
-  const letBound = gateProgram(createProgram(repointed).program, 'ts');
-  assert.match(letBound[0]?.message ?? '', /a class expression 'D' is not yet supported/);
+  assert.deepEqual(codesFor(repointed), []);
   assert.deepEqual(codesFor('const C = class<T> { m(): T | undefined { return undefined; } }\n'), [
     'STA1214',
   ]);
@@ -1482,9 +1489,7 @@ test('function* declarations and yield are accepted; methods and yield* are not'
   assert.deepEqual(codesFor('class C { *m(): Generator<number> { yield 1; } }\n'), ['STA1201']);
   assert.deepEqual(codesFor('class C { *m() { yield 1; } }\n', 'js'), ['STA1201']);
   assert.deepEqual(codesFor('function* g(): Generator<number> { yield* [1]; }\n'), ['STA1214']);
-  assert.deepEqual(codesFor('async function* g(): AsyncGenerator<number> { yield 1; }\n'), [
-    'STA1201',
-  ]);
+  assert.deepEqual(codesFor('async function* g(): AsyncGenerator<number> { yield 1; }\n'), []);
 });
 
 test('a declaration without an initializer is accepted', () => {

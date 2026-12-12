@@ -91,6 +91,7 @@ import type {
   CallExpr,
   ClassDeclaration,
   ClassMethod,
+  ClassSpawn,
   ClassValue,
   CollectionNew,
   CollectionOp,
@@ -215,7 +216,7 @@ import { UNMAPPED_FILE, type PositionMapper } from '../support/sourcemap.ts';
 import { diagnosticFromNode, syntaxKindName } from '../support/diagnostics.ts';
 import type { CaptureMap, FunctionLike } from './captures.ts';
 import { analyzeCaptures, enclosingFunction, isFunctionLike, RECEIVER_NAME } from './captures.ts';
-import { Scope, resetShadowCounter } from './scope.ts';
+import { Scope, freshClassDescriptorName, resetShadowCounter } from './scope.ts';
 
 /* What HIR name each source declaration ended up with (plan.md §8 step 14).
  *
@@ -5984,6 +5985,10 @@ function lowerExpression(
     return lengthRead(operand, nodeSpan(node, sourceFile));
   }
 
+  if (ts.isClassExpression(node)) {
+    return lowerClassSpawn(node, sourceFile, checker, bindings, diagnostics);
+  }
+
   if (ts.isArrayLiteralExpression(node)) {
     return lowerArrayLiteralExpression(node, sourceFile, checker, bindings, diagnostics);
   }
@@ -6907,7 +6912,7 @@ function lowerExpression(
     // spellings (`new C`, `C.static`, `C.name`, `typeof C`) never reach here: their parents
     // lower them first, and the gate admitted this use only for a class with one constant.
     const classOwner = classObjectOwner(node, checker);
-    if (classOwner !== undefined) {
+    if (classOwner !== undefined && frontendTypes.hasOneClassObject(classOwner)) {
       return classValueNode(classOwner, node, sourceFile, checker);
     }
     if (!binding) {
@@ -8939,11 +8944,13 @@ function classValueNode(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
 ): ClassValue {
+  const fresh = frontendTypes.hasOneClassObject(owner) ? undefined : (true as const);
   return {
     kind: 'class-value',
     type: frontendTypes.tsTypeToHType(checker.getTypeAtLocation(at), checker),
     span: nodeSpan(at, sourceFile),
     className: hirClassName(owner),
+    ...(fresh !== undefined && { fresh }),
   };
 }
 
@@ -10083,6 +10090,32 @@ function abstractMemberStub(
   };
 }
 
+function lowerClassSpawn(
+  node: ts.ClassExpression,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  bindings: Scope,
+  diagnostics: Diagnostic[],
+): ClassSpawn | null {
+  const lowered = lowerClass(node, sourceFile, checker, bindings, diagnostics);
+  if (lowered === null) {
+    return null;
+  }
+  const constructorType = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
+  const span = nodeSpan(node, sourceFile);
+  if (lowered.kind === 'class-declaration') {
+    return { kind: 'class-spawn', type: constructorType, span, declaration: lowered, tail: [] };
+  }
+  const [decl, ...tail] = lowered.statements;
+  if (decl === undefined || decl.kind !== 'class-declaration') {
+    diagnostics.push(
+      lowerDiagnostic(node, sourceFile, 'STA4031', 'internal', 'class spawn without declaration'),
+    );
+    return null;
+  }
+  return { kind: 'class-spawn', type: constructorType, span, declaration: decl, tail };
+}
+
 function lowerClass(
   node: ts.ClassDeclaration | ts.ClassExpression,
   sourceFile: ts.SourceFile,
@@ -10151,11 +10184,24 @@ function lowerClass(
   // display name otherwise. Specializations skip this -- a generic class lives at module scope
   // by gate rule, so its source name is already unique, and the tuple lowerings share one
   // declaration node whose HIR name belongs to the carrier.
+  let valueBinding: string | undefined;
+  let constructorType: HType | undefined;
   if (spec === undefined) {
-    const bindingName = ts.isClassDeclaration(node)
-      ? (declaredBindingName(node) ?? displayName)
-      : displayName;
-    hirNameOfDeclaration.set(node, bindings.declare(bindingName, type));
+    const repeatEval = !frontendTypes.hasOneClassObject(node);
+    if (ts.isClassDeclaration(node)) {
+      const bindingName = declaredBindingName(node) ?? displayName;
+      constructorType = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
+      if (repeatEval) {
+        hirNameOfDeclaration.set(node, freshClassDescriptorName(displayName));
+        valueBinding = bindings.declare(bindingName, constructorType);
+      } else {
+        hirNameOfDeclaration.set(node, bindings.declare(bindingName, type));
+      }
+    } else if (repeatEval) {
+      hirNameOfDeclaration.set(node, freshClassDescriptorName(displayName));
+    } else {
+      hirNameOfDeclaration.set(node, bindings.declare(displayName, type));
+    }
   }
   // The HIR identity of this declaration: the mangled tuple for a specialization, the renamed
   // binding for a shadowing class, the source name otherwise. Every use site resolves to the
@@ -10625,6 +10671,9 @@ function lowerClass(
     statics,
     staticProps: spec === undefined ? staticProps : [],
     vtable,
+    ...(valueBinding !== undefined && constructorType !== undefined
+      ? { valueBinding, constructorType }
+      : {}),
   };
 
   if (staticBlocks.length === 0) {

@@ -1510,6 +1510,27 @@ export function aliasedClassDeclaration(
  * Answers `undefined` for the binding's own name (a declaration, not a use) and anything
  * circular. An opaque use (`foo(C)`) is the real class object, refused at the gate under
  * the same STA1214 as the class itself. */
+/** Whether a class has exactly one class object for the whole program (docs/VALUE.md §4.26). */
+export function hasOneClassObject(owner: ts.ClassDeclaration | ts.ClassExpression): boolean {
+  if (
+    (owner.typeParameters !== undefined && owner.typeParameters.length > 0) ||
+    owner.getSourceFile().isDeclarationFile ||
+    ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Ambient
+  ) {
+    return false;
+  }
+  if (ts.isClassDeclaration(owner)) {
+    return ts.isSourceFile(owner.parent);
+  }
+  const declaration = owner.parent;
+  return (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer === owner &&
+    ts.isVariableStatement(declaration.parent.parent) &&
+    ts.isSourceFile(declaration.parent.parent.parent)
+  );
+}
+
 export function classExpressionTarget(
   node: ts.Identifier,
   checker: ts.TypeChecker,
@@ -2155,7 +2176,7 @@ function isBufferType(type: ts.Type): boolean {
   return isLibInterface(type, 'ArrayBuffer');
 }
 
-function isLibInterface(type: ts.Type, name: string): boolean {
+export function isLibInterface(type: ts.Type, name: string): boolean {
   const symbol = type.getSymbol();
   if (symbol?.getName() !== name) {
     return false;
@@ -2178,7 +2199,8 @@ function iteratorTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: numb
     name !== 'MapIterator' &&
     name !== 'SetIterator' &&
     name !== 'RegExpStringIterator' &&
-    name !== 'Generator'
+    name !== 'Generator' &&
+    name !== 'AsyncGenerator'
   ) {
     return null;
   }
