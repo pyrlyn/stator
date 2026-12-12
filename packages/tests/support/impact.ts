@@ -375,7 +375,6 @@ export function classifyPath(path: string): PathClass {
   if (
     path.endsWith('.md') ||
     path.startsWith('docs/') ||
-    path.startsWith('site/') ||
     path.startsWith('.moon/') ||
     path.endsWith('.svg') ||
     path.endsWith('.d2') ||

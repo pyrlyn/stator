@@ -35,7 +35,6 @@ function isNodeShim(path: string): boolean {
  */
 function isExempt(path: string): boolean {
   if (isNodeShim(path) || OWN_VENDOR_SCRIPTS.has(path)) return false;
-  if (path.startsWith('site/public/')) return true;
   if (TRANSPILER_JS.has(path)) return true;
   if (path.startsWith('packages/runtime/vendor/')) return true;
   if (path.startsWith('packages/tests/golden/')) return true;
@@ -63,7 +62,7 @@ if (offenders.length > 0) {
   process.stderr.write(
     'stator: JavaScript in our own source (Task 6.15). Port it to TypeScript. ' +
       'Exempt paths are js-mode test inputs and examples, vendored upstream code, ' +
-      'generated output, and site/public assets:\n',
+      'generated output:\n',
   );
   for (const path of offenders) process.stderr.write(`  ${path}\n`);
   process.exit(1);
