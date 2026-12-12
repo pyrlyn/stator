@@ -1,0 +1,8 @@
+// node:url — pathToFileURL / fileURLToPath (plan.md §11c T11.6, issue #393).
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+console.log(typeof pathToFileURL, typeof fileURLToPath);
+const fileUrl = pathToFileURL('/tmp/example.txt');
+console.log(fileUrl.href);
+console.log(fileURLToPath(fileUrl.href));
+console.log(fileURLToPath('file:///tmp/a%20b'));
