@@ -9,11 +9,13 @@
 
 import assert from './assert.ts';
 import crypto from './crypto.ts';
+import { existsSync } from './internal/fs.ts';
 import { NodeError } from './internal/errors.ts';
 import fs from './fs.ts';
 import { fileHrefToPath } from './internal/url.ts';
 import os from './os.ts';
 import path from './path.ts';
+import { dirname, join, resolve } from './path.ts';
 import perfHooks from './perf_hooks.ts';
 import process from './process.ts';
 import timers from './timers.ts';
@@ -136,11 +138,27 @@ function landed(id: string): unknown {
   }
 }
 
+/** A non-built-in specifier relative to the requirer's path, when the file exists on disk. */
+function resolveUserModulePath(filename: string, id: string): string | undefined {
+  if (id.length === 0 || id.startsWith('node:')) {
+    return undefined;
+  }
+  const base = dirname(filename);
+  const candidate = id.startsWith('/') ? id : resolve(join(base, id));
+  return existsSync(candidate) ? candidate : undefined;
+}
+
 function requireFrom(filename: string, id: string): unknown {
   const bare = id.startsWith('node:') ? id.slice('node:'.length) : id;
   if (!isBuiltin(id)) {
     if (id.startsWith('node:')) {
       throw new NodeError('Error', 'ERR_UNKNOWN_BUILTIN_MODULE', `No such built-in module: ${id}`);
+    }
+    const resolved = resolveUserModulePath(filename, id);
+    if (resolved !== undefined && resolved.endsWith('.node')) {
+      // The file is present; native loading is not N-API-complete yet, but Node answers
+      // `ERR_DLOPEN_FAILED` here rather than `MODULE_NOT_FOUND` (issue #398).
+      throw new NodeError('Error', 'ERR_DLOPEN_FAILED', `${resolved}: file too short`);
     }
     throw new NodeError(
       'Error',
