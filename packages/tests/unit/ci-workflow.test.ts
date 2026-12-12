@@ -1,0 +1,65 @@
+// Regression locks for `.github/workflows/ci.yml` (pyrlyn/stator#339, #358).
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'vitest';
+import {
+  evaluateCorrectnessGate,
+  MACOS_CORRECTNESS_JOB_IDS,
+  REQUIRED_CORRECTNESS_JOB_IDS,
+} from '../support/ci-correctness-gate.ts';
+
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const CI_WORKFLOW = join(ROOT, '.github/workflows/ci.yml');
+
+function workflowText(): string {
+  return readFileSync(CI_WORKFLOW, 'utf8');
+}
+
+test('ci.yml does not skip tests via SKIP_CI_TESTS', () => {
+  const nonComment = workflowText()
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+  assert.doesNotMatch(nonComment, /SKIP_CI_TESTS/);
+});
+
+test('ci.yml runs the Zig suites on pull requests', () => {
+  const workflow = workflowText();
+  assert.match(workflow, /name: zig suites/);
+  assert.match(workflow, /pnpm run zig-core:test/);
+  assert.match(workflow, /pnpm run interp:test/);
+  assert.match(workflow, /pnpm run test:zigdiff/);
+});
+
+test('ci.yml defines the full correctness gate job', () => {
+  const workflow = workflowText();
+  assert.match(workflow, /name: correctness gate/);
+  assert.match(workflow, /scripts\/ci-correctness-gate\.ts/);
+});
+
+test('evaluateCorrectnessGate rejects skipped test jobs', () => {
+  const needs: Record<string, { result: 'success' | 'skipped' }> = {};
+  for (const id of REQUIRED_CORRECTNESS_JOB_IDS) {
+    needs[id] = { result: 'success' };
+  }
+  needs['zig'] = { result: 'skipped' };
+  const outcome = evaluateCorrectnessGate(needs, true);
+  assert.equal(outcome.ok, false);
+  if (!outcome.ok) {
+    assert.ok(outcome.problems.some((line) => line.startsWith('zig:')));
+  }
+});
+
+test('evaluateCorrectnessGate ignores macOS twins when MACOS_CI_DISABLED', () => {
+  const needs: Record<string, { result: 'success' | 'skipped' }> = {};
+  for (const id of REQUIRED_CORRECTNESS_JOB_IDS) {
+    if ((MACOS_CORRECTNESS_JOB_IDS as readonly string[]).includes(id)) {
+      needs[id] = { result: 'skipped' };
+    } else {
+      needs[id] = { result: 'success' };
+    }
+  }
+  assert.deepEqual(evaluateCorrectnessGate(needs, true), { ok: true });
+});

@@ -147,11 +147,23 @@ whose tests ran. `MACOS_CI_DISABLED` still omits the macOS jobs rather than repo
 
 **Required to merge into `main`** (the `protect-main` ruleset; cloud-review T21, plan-notes 370):
 `static analysis`, `frontend (linux/x64)`, `frontend (windows/x64)` and
-`frontend (windows/arm64)`. The macOS frontend legs are not required: under
-`MACOS_CI_DISABLED=true` the matrix drops them entirely rather than reporting `skipped`, so a
-required macOS context would block every PR with a check that never appears. Admin can still
-bypass on a PR; an ordinary merge cannot. The ruleset is GitHub state only — nothing in-tree
-re-applies it (the `repo-settings` caller never had `REPO_ADMIN_TOKEN`, plan-notes 370).
+`frontend (windows/arm64)`. That set is the **fast merge gate** (stage 1 plus Windows compilers).
+It does not wait for runtime goldens, Zig suites, Test262, ASan, intl, or ffi — those jobs still
+run in parallel on every pull request and on `main`.
+
+**Full correctness** is the `correctness gate` job: it succeeds only when every job in the list
+`scripts/ci-correctness-gate.ts` shares with `revert-on-failure` actually ran and passed
+(Test262 shards and report, static, both frontend stages, Linux and macOS runtime/asan/intl/ffi,
+and `zig suites`). Skipped or cancelled jobs fail the gate (macOS twins are omitted when
+`MACOS_CI_DISABLED=true`, same as today). The job writes commit SHA and status to the run
+summary. It is not yet a required ruleset context; add `correctness gate` to `protect-main` when
+release merges must prove the full matrix executed (issue #358).
+
+The macOS frontend legs are not on the merge gate: under `MACOS_CI_DISABLED=true` the matrix
+drops them entirely rather than reporting `skipped`, so a required macOS context would block every
+PR with a check that never appears. Admin can still bypass on a PR; an ordinary merge cannot.
+The ruleset is GitHub state only — nothing in-tree re-applies it (the `repo-settings` caller never
+had `REPO_ADMIN_TOKEN`, plan-notes 370).
 
 ## Compile-time opt level (`STATOR_OPT` / `--opt`)
 
