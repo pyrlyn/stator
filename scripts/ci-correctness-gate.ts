@@ -1,6 +1,9 @@
 // CI workflow entry: fail when any full-correctness job was skipped, cancelled, or red.
 import { appendFileSync } from 'node:fs';
-import { evaluateCorrectnessGate, type NeedEntry } from '../packages/tests/support/ci-correctness-gate.ts';
+import {
+  evaluateCorrectnessGate,
+  type NeedEntry,
+} from '../packages/tests/support/ci-correctness-gate.ts';
 
 function parseNeeds(raw: string): Record<string, NeedEntry> {
   let parsed: unknown;
