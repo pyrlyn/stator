@@ -4,7 +4,6 @@
 // SUBSET.md: arguments binding
 
 function f() {
-  const a = arguments[0];
-  return a;
+  return arguments.length;
 }
 export { f };

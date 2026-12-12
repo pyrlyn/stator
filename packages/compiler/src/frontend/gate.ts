@@ -1351,23 +1351,27 @@ function gateIdentifier(
   // `NaN` and `Infinity` join `undefined` in the by-name exemption: the lowering answers each
   // with a number literal, and cDoubleLiteral already spells both in C.
   if (node.text === 'arguments') {
-    if (mode === 'ts') {
+    const shadows = spellingShadowsArguments(symbol, typeChecker);
+    if (!shadows) {
+      if (mode === 'ts') {
+        return {
+          kind: 'never',
+          code: 'STA1105',
+          message:
+            'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
+        };
+      }
+      if (argumentsBindingFunction(node) !== undefined) {
+        return { kind: 'accept' };
+      }
       return {
-        kind: 'never',
-        code: 'STA1105',
-        message: 'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
+        kind: 'not-yet',
+        code: 'STA1202',
+        message:
+          'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
+        phase: 5,
       };
     }
-    if (argumentsBindingFunction(node) !== undefined) {
-      return { kind: 'accept' };
-    }
-    return {
-      kind: 'not-yet',
-      code: 'STA1202',
-      message:
-        'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
-      phase: 5,
-    };
   }
   if (
     symbol !== undefined &&
@@ -1721,6 +1725,31 @@ function enclosingFunction(node: ts.Node): ts.Node | undefined {
     }
   }
   return undefined;
+}
+
+/** An import, parameter, or local that reuses the name `arguments`, not the function pseudo. */
+function spellingShadowsArguments(
+  symbol: ts.Symbol | undefined,
+  checker: ts.TypeChecker,
+): boolean {
+  if (symbol === undefined) {
+    return false;
+  }
+  if (
+    symbol.declarations?.some(
+      (decl) =>
+        ts.isImportSpecifier(decl) ||
+        ts.isVariableDeclaration(decl) ||
+        ts.isParameter(decl),
+    )
+  ) {
+    return true;
+  }
+  if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+    const aliased = checker.getAliasedSymbol(symbol);
+    return aliased.declarations?.some((decl) => ts.isImportSpecifier(decl)) ?? false;
+  }
+  return false;
 }
 
 /** The nearest non-arrow function enclosing `node`, if any. */
