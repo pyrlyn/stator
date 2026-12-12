@@ -1209,7 +1209,7 @@ export interface FunctionExpr extends Node {
   readonly isAsync: boolean;
   /** A `function*`. It returns a generator (an iterator) rather than its body's value, and every
    * one of its bindings lives in the heap environment for the same reason an async function's do:
-   * a `yield` pops the C frame. Mutually exclusive with `isAsync` in this landing. */
+   * a `yield` pops the C frame. Both may be true for `async function*`. */
   readonly isGenerator: boolean;
   /** A `function` declaration or expression that is neither async nor a generator: the one kind
    * of function JavaScript constructs (`new f()`), and therefore the one with a `prototype`

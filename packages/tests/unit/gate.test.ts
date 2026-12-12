@@ -1482,9 +1482,7 @@ test('function* declarations and yield are accepted; methods and yield* are not'
   assert.deepEqual(codesFor('class C { *m(): Generator<number> { yield 1; } }\n'), ['STA1201']);
   assert.deepEqual(codesFor('class C { *m() { yield 1; } }\n', 'js'), ['STA1201']);
   assert.deepEqual(codesFor('function* g(): Generator<number> { yield* [1]; }\n'), ['STA1214']);
-  assert.deepEqual(codesFor('async function* g(): AsyncGenerator<number> { yield 1; }\n'), [
-    'STA1201',
-  ]);
+  assert.deepEqual(codesFor('async function* g(): AsyncGenerator<number> { yield 1; }\n'), []);
 });
 
 test('a declaration without an initializer is accepted', () => {

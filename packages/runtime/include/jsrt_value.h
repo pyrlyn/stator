@@ -1067,6 +1067,7 @@ jsrt_value jsrt_iterator_match_all_new(jsrt_value str, jsrt_value matcher);
  * that error too: driving one needs a callback into compiled code per step, which is the
  * Phase-8 dynamic tier, not this dispatch (a statically-known one stays STA1214). */
 jsrt_value jsrt_get_iterator(jsrt_value value);
+jsrt_value jsrt_iterator_result(jsrt_value value, bool done);
 jsrt_value jsrt_iterator_next(jsrt_value it, jsrt_value sent);
 bool jsrt_iterator_step(jsrt_value it, jsrt_value *out);
 /* IteratorClose for `for...of` (plan.md §8 step 34): a `break`, `return` or `throw` out of the
@@ -1619,6 +1620,7 @@ static inline jsrt_value jsrt_method(jsrt_value obj, uint32_t slot) {
 jsrt_value jsrt_closure_new(jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv, JSRTEnv *env),
                             uint32_t arity, const char *name, JSRTEnv *env, bool has_receiver);
 
+
 /* Marks a fresh heap closure as a `function` that captures -- one `new` can build through
  * (`constructible`) -- and answers it. Nothing allocates between the two calls. */
 jsrt_value jsrt_closure_constructible(jsrt_value closure);
@@ -1900,6 +1902,38 @@ jsrt_value jsrt_generator_close(jsrt_value gen, jsrt_value value);
 jsrt_value jsrt_generator_throw(jsrt_value gen, jsrt_value value);
 static inline bool jsrt_is_generator(jsrt_value v) {
   return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_generator;
+}
+
+/* ---------------------------------------------------- async generators */
+
+typedef struct JSRTAsyncGenerator JSRTAsyncGenerator;
+typedef void (*JSRTAgResume)(JSRTAsyncGenerator *self, jsrt_value sent, bool err);
+
+struct JSRTAsyncGenerator {
+  const JSRTClass *cls;
+  JSRTEnv *env;
+  JSRTAgResume resume;
+  uint32_t state;
+  uint8_t inject;
+  bool awaiting;
+  jsrt_value queue;
+  uint8_t status;
+};
+
+extern const JSRTClass jsrt_class_async_generator;
+
+jsrt_value jsrt_async_generator_new(JSRTEnv *env, JSRTAgResume resume);
+void jsrt_ag_yield(JSRTAsyncGenerator *self, jsrt_value value);
+void jsrt_ag_await(JSRTAsyncGenerator *self, jsrt_value awaited);
+void jsrt_ag_body_return(JSRTAsyncGenerator *self, jsrt_value value);
+void jsrt_ag_body_throw(JSRTAsyncGenerator *self, jsrt_value reason);
+jsrt_value jsrt_ag_enqueue(jsrt_value gen, uint8_t mode, jsrt_value value);
+bool jsrt_generator_member(jsrt_value gen, const char *key, jsrt_value *out);
+jsrt_value jsrt_protocol_next(jsrt_value it, jsrt_value sent);
+jsrt_value jsrt_protocol_close(jsrt_value it, jsrt_value value);
+jsrt_value jsrt_protocol_throw(jsrt_value it, jsrt_value value);
+static inline bool jsrt_is_async_generator(jsrt_value v) {
+  return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_async_generator;
 }
 
 /* ------------------------------------------------------------- typeof */

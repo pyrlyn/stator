@@ -2155,7 +2155,7 @@ function isBufferType(type: ts.Type): boolean {
   return isLibInterface(type, 'ArrayBuffer');
 }
 
-function isLibInterface(type: ts.Type, name: string): boolean {
+export function isLibInterface(type: ts.Type, name: string): boolean {
   const symbol = type.getSymbol();
   if (symbol?.getName() !== name) {
     return false;
@@ -2178,7 +2178,8 @@ function iteratorTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: numb
     name !== 'MapIterator' &&
     name !== 'SetIterator' &&
     name !== 'RegExpStringIterator' &&
-    name !== 'Generator'
+    name !== 'Generator' &&
+    name !== 'AsyncGenerator'
   ) {
     return null;
   }
