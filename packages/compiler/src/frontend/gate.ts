@@ -5616,9 +5616,10 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
     if (args.some((argument) => ts.isSpreadElement(argument))) {
       return notYet('a spread argument to an Error constructor is not yet supported', 5);
     }
-    return args.length <= 1
-      ? { kind: 'accept' }
-      : notYet('the Error constructor options argument is not yet supported', 5);
+    if (args.length > 2) {
+      return notYet('the Error constructor options argument is not yet supported', 5);
+    }
+    return { kind: 'accept' };
   }
   // `new RegExp(p, f)` and `new Array(n)` answer what the call without `new` answers (§22.2.4.1,
   // §23.1.1.1), so they are the same node. `new String(x)` and its siblings are wrapper OBJECTS,

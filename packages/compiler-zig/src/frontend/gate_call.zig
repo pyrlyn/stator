@@ -548,7 +548,8 @@ pub fn gateNew(g: *Gate, n: *Node) Result {
     }
     if (globals.errorCtorName(g, x.callee) != null) {
         if (hasSpread(args)) return g.notYet("a spread argument to an Error constructor is not yet supported", 5);
-        return if (args.len <= 1) accept else g.notYet("the Error constructor options argument is not yet supported", 5);
+        if (args.len > 2) return g.notYet("the Error constructor options argument is not yet supported", 5);
+        return accept;
     }
     if (globals.globalFunctionOf(g, x.callee)) |global| {
         if (eql(global, "RegExp") or eql(global, "Array")) return globals.gateGlobalArguments(g, global, n);
