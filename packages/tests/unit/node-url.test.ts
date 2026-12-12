@@ -9,10 +9,20 @@ import { execa } from 'execa';
 import { test } from 'vitest';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROBE = join(HERE, 'file-href-to-path-probe.ts');
+const TO_PATH_PROBE = join(HERE, 'file-href-to-path-probe.ts');
+const TO_HREF_PROBE = join(HERE, 'path-to-file-href-probe.ts');
+
+test('pathToFileHref matches Node pathToFileURL, including backslash encoding (#334)', async () => {
+  const result = await execa(process.execPath, [TO_HREF_PROBE], {
+    reject: false,
+    stripFinalNewline: false,
+  });
+  assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /pathToFileHref matches pathToFileURL for \d+ paths/);
+});
 
 test('fileHrefToPath matches Node fileURLToPath, including the #335 cases', async () => {
-  const result = await execa(process.execPath, [PROBE], {
+  const result = await execa(process.execPath, [TO_PATH_PROBE], {
     reject: false,
     stripFinalNewline: false,
   });
