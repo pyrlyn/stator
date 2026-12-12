@@ -129,26 +129,19 @@ pub fn errorCtorName(g: *Gate, node: *Node) ?N.ErrorClass {
     return null;
 }
 
-pub const ObjectWant = enum { dynamic, pairs, proto, shaped };
-pub const ObjectSecond = enum { key, none, proto, shaped };
+pub const ObjectWant = enum { dynamic, pairs, shaped };
+pub const ObjectSecond = enum { key, none, shaped };
 pub const ObjectStatic = struct { name: []const u8, arity: u8, receiver: ObjectWant, second: ObjectSecond };
 
 const object_statics = [_]ObjectStatic{
     .{ .name = "assign", .arity = 2, .receiver = .dynamic, .second = .shaped },
-    .{ .name = "create", .arity = 2, .receiver = .proto, .second = .shaped },
-    .{ .name = "defineProperties", .arity = 2, .receiver = .shaped, .second = .shaped },
-    .{ .name = "defineProperty", .arity = 3, .receiver = .shaped, .second = .key },
     .{ .name = "entries", .arity = 1, .receiver = .shaped, .second = .none },
     .{ .name = "freeze", .arity = 1, .receiver = .shaped, .second = .none },
     .{ .name = "fromEntries", .arity = 1, .receiver = .pairs, .second = .none },
-    .{ .name = "getOwnPropertyDescriptor", .arity = 2, .receiver = .shaped, .second = .key },
-    .{ .name = "getOwnPropertyDescriptors", .arity = 1, .receiver = .shaped, .second = .none },
     .{ .name = "getOwnPropertyNames", .arity = 1, .receiver = .shaped, .second = .none },
-    .{ .name = "getPrototypeOf", .arity = 1, .receiver = .shaped, .second = .none },
     .{ .name = "hasOwn", .arity = 2, .receiver = .shaped, .second = .key },
     .{ .name = "isFrozen", .arity = 1, .receiver = .shaped, .second = .none },
     .{ .name = "keys", .arity = 1, .receiver = .shaped, .second = .none },
-    .{ .name = "setPrototypeOf", .arity = 2, .receiver = .shaped, .second = .proto },
     .{ .name = "values", .arity = 1, .receiver = .shaped, .second = .none },
 };
 
@@ -159,18 +152,15 @@ pub fn objectStatic(name: []const u8) ?ObjectStatic {
 
 pub fn objectStaticOwner(name: []const u8) ?u32 {
     const phase_5 = [_][]const u8{ "seal", "isSealed" };
+    const phase_8 = [_][]const u8{ "create", "defineProperties", "defineProperty", "getOwnPropertyDescriptor", "getOwnPropertyDescriptors", "getPrototypeOf", "setPrototypeOf" };
     if (has(&phase_5, name)) return 5;
-    return null;
+    return if (has(&phase_8, name)) 8 else null;
 }
 
 pub fn acceptsObjectArgument(g: *Gate, want: ObjectWant, argument: *Node) bool {
     const t = g.typeAt(argument);
     return switch (want) {
         .pairs => types.tsTypeToHType(g, t).* == .array,
-        .proto => b: {
-            const h = types.tsTypeToHType(g, t).*;
-            break :b h == .null or h == .object or types.isDynamicShape(g, t);
-        },
         .dynamic => types.isDynamicShape(g, t),
         .shaped => types.tsTypeToHType(g, t).* == .object or types.isDynamicShape(g, t),
     };

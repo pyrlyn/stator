@@ -376,15 +376,13 @@ static jsrt_value fixed_extras_get(jsrt_value fixed, const JSRTDynObject *extras
 static void fixed_extras_set(jsrt_value fixed, JSRTDynObject *extras, const char *key,
                              jsrt_value value, bool honor_accessor) {
   const JSRTShape *hit = jsrt_shape_find(extras->shape, key);
-  if (hit == NULL) {
-    store_prop(extras_value(extras), key, value, NULL, honor_accessor);
+  if (hit != NULL && honor_accessor &&
+      accessor_write(extras->slots[hit->offset], key, fixed, value)) {
     return;
   }
-  if (honor_accessor && accessor_write(extras->slots[hit->offset], key, fixed, value)) {
-    return;
-  }
-  jsrt_gc_write(&extras->slots[hit->offset]);
-  extras->slots[hit->offset] = value;
+  /* Data writes and new keys go through the overflow table's own `store_prop`, which honors its
+   * `frozen` bit (Object.freeze copies it from the owner in jsrt_object_freeze). */
+  store_prop(extras_value(extras), key, value, NULL, honor_accessor);
 }
 
 /* `fn.length` on a statically-typed function value: the declared arity, which never counts

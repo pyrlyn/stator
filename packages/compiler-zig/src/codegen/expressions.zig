@@ -418,7 +418,7 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             return e.finishOp(&op.parts, op.base, call, x.span, op.flushed, true);
         },
         .object_static => |x| {
-            const name = if (x.method == .create) "jsrt_object_create_props" else try e.fmt("jsrt_object_{s}", .{try literals.snakeCase(e.arena, @tagName(x.method))});
+            const name = try e.fmt("jsrt_object_{s}", .{try literals.snakeCase(e.arena, @tagName(x.method))});
             return emitNamedCall(e, x, "object-static", name, true);
         },
         .math_call => |x| {
