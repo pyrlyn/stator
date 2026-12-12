@@ -34,22 +34,6 @@ updates:
       - dependency-name: "@types/node" # follows the Node pin in .node-version
         update-types: ["version-update:semver-major"]
 
-  # The Astro landing page: not a workspace member, it keeps its own site/pnpm-lock.yaml.
-  - package-ecosystem: npm
-    directory: /site
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: deps
-    groups:
-      site-patch:
-        update-types: [patch]
-      site-minor:
-        update-types: [minor]
-
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"] # "/" alone skips the composite setup action
     schedule:
