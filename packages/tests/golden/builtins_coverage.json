@@ -1,331 +1,112 @@
 {
   "_comment": "Task 4.2 coverage: builtin member -> golden fixtures exercising it (paths relative to tests/golden/). An EMPTY list is a surface member not yet landed - the dashboard counts it against coverage rather than hiding it. tests/golden/builtins.ts verifies every claim: the fixture must exist and its source must mention the member. A namespace ending in .prototype is matched by ACCESS syntax (`.trim`, `.size`) rather than call syntax, so a property member is checkable too. Surface lists are the members a program reaches for, on the pinned Node: Symbol-keyed members and stage-3 additions (Map.prototype.getOrInsert*) are out, the ES2025 Set operations are in. A fixture named `intl_*` belongs to the ICU FEATURE BUILD (Task 4.4): the default golden run skips it and `pnpm run test:intl` is what proves it against Node, so the three members claimed by one is coverage the default `pnpm run ci` does not re-check.",
   "globals": {
-    "NaN": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "Infinity": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "undefined": [
-      "ts/arrays.ts"
-    ],
-    "Uint8Array": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
-    "ArrayBuffer": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
-    "String": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ],
-    "Number": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ],
-    "Boolean": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ],
-    "parseInt": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ],
-    "parseFloat": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ],
-    "isNaN": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ],
-    "isFinite": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ]
+    "NaN": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "Infinity": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "undefined": ["ts/arrays.ts"],
+    "Uint8Array": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
+    "ArrayBuffer": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
+    "String": ["ts/global_functions.ts", "js/global_functions.js"],
+    "Number": ["ts/global_functions.ts", "js/global_functions.js"],
+    "Boolean": ["ts/global_functions.ts", "js/global_functions.js"],
+    "parseInt": ["ts/global_functions.ts", "js/global_functions.js"],
+    "parseFloat": ["ts/global_functions.ts", "js/global_functions.js"],
+    "isNaN": ["ts/global_functions.ts", "js/global_functions.js"],
+    "isFinite": ["ts/global_functions.ts", "js/global_functions.js"]
   },
   "Array": {
-    "isArray": [
-      "ts/global_functions.ts",
-      "js/global_functions.js"
-    ],
-    "from": [
-      "ts/iterable_spreads.ts",
-      "js/iterable_spreads.js"
-    ],
+    "isArray": ["ts/global_functions.ts", "js/global_functions.js"],
+    "from": ["ts/iterable_spreads.ts", "js/iterable_spreads.js"],
     "of": []
   },
   "Math": {
-    "abs": [
-      "ts/math_builtins.ts"
-    ],
-    "acos": [
-      "ts/math_transcendental.ts"
-    ],
-    "acosh": [
-      "ts/math_transcendental.ts"
-    ],
-    "asin": [
-      "ts/math_transcendental.ts"
-    ],
-    "asinh": [
-      "ts/math_transcendental.ts"
-    ],
-    "atan": [
-      "ts/math_transcendental.ts"
-    ],
-    "atan2": [
-      "ts/math_transcendental.ts"
-    ],
-    "atanh": [
-      "ts/math_transcendental.ts"
-    ],
-    "cbrt": [
-      "ts/math_transcendental.ts"
-    ],
-    "ceil": [
-      "ts/math_builtins.ts"
-    ],
-    "clz32": [
-      "ts/math_bit_exact.ts",
-      "js/math_bit_exact.js"
-    ],
-    "cos": [
-      "ts/math_transcendental.ts"
-    ],
-    "cosh": [
-      "ts/math_transcendental.ts"
-    ],
-    "exp": [
-      "ts/math_transcendental.ts"
-    ],
-    "expm1": [
-      "ts/math_transcendental.ts"
-    ],
-    "floor": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "fround": [
-      "ts/math_bit_exact.ts",
-      "js/math_bit_exact.js"
-    ],
-    "hypot": [
-      "ts/math_transcendental.ts"
-    ],
-    "imul": [
-      "ts/math_bit_exact.ts",
-      "js/math_bit_exact.js"
-    ],
-    "log": [
-      "ts/math_transcendental.ts"
-    ],
-    "log10": [
-      "ts/math_transcendental.ts"
-    ],
-    "log1p": [
-      "ts/math_transcendental.ts"
-    ],
-    "log2": [
-      "ts/math_transcendental.ts"
-    ],
-    "max": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "min": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "pow": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
+    "abs": ["ts/math_builtins.ts"],
+    "acos": ["ts/math_transcendental.ts"],
+    "acosh": ["ts/math_transcendental.ts"],
+    "asin": ["ts/math_transcendental.ts"],
+    "asinh": ["ts/math_transcendental.ts"],
+    "atan": ["ts/math_transcendental.ts"],
+    "atan2": ["ts/math_transcendental.ts"],
+    "atanh": ["ts/math_transcendental.ts"],
+    "cbrt": ["ts/math_transcendental.ts"],
+    "ceil": ["ts/math_builtins.ts"],
+    "clz32": ["ts/math_bit_exact.ts", "js/math_bit_exact.js"],
+    "cos": ["ts/math_transcendental.ts"],
+    "cosh": ["ts/math_transcendental.ts"],
+    "exp": ["ts/math_transcendental.ts"],
+    "expm1": ["ts/math_transcendental.ts"],
+    "floor": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "fround": ["ts/math_bit_exact.ts", "js/math_bit_exact.js"],
+    "hypot": ["ts/math_transcendental.ts"],
+    "imul": ["ts/math_bit_exact.ts", "js/math_bit_exact.js"],
+    "log": ["ts/math_transcendental.ts"],
+    "log10": ["ts/math_transcendental.ts"],
+    "log1p": ["ts/math_transcendental.ts"],
+    "log2": ["ts/math_transcendental.ts"],
+    "max": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "min": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "pow": ["ts/math_builtins.ts", "js/math_builtins.js"],
     "random": {
       "nondeterministic": "unit/math-random.test.ts"
     },
-    "round": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "sign": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "sin": [
-      "ts/math_transcendental.ts"
-    ],
-    "sinh": [
-      "ts/math_transcendental.ts"
-    ],
-    "sqrt": [
-      "ts/math_builtins.ts"
-    ],
-    "tan": [
-      "ts/math_transcendental.ts"
-    ],
-    "tanh": [
-      "ts/math_transcendental.ts"
-    ],
-    "trunc": [
-      "ts/math_builtins.ts"
-    ],
-    "E": [
-      "ts/math_builtins.ts"
-    ],
-    "LN10": [
-      "ts/math_builtins.ts"
-    ],
-    "LN2": [
-      "ts/math_builtins.ts"
-    ],
-    "LOG10E": [
-      "ts/math_builtins.ts"
-    ],
-    "LOG2E": [
-      "ts/math_builtins.ts"
-    ],
-    "PI": [
-      "ts/math_builtins.ts",
-      "js/math_builtins.js"
-    ],
-    "SQRT1_2": [
-      "ts/math_builtins.ts"
-    ],
-    "SQRT2": [
-      "ts/math_builtins.ts"
-    ]
+    "round": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "sign": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "sin": ["ts/math_transcendental.ts"],
+    "sinh": ["ts/math_transcendental.ts"],
+    "sqrt": ["ts/math_builtins.ts"],
+    "tan": ["ts/math_transcendental.ts"],
+    "tanh": ["ts/math_transcendental.ts"],
+    "trunc": ["ts/math_builtins.ts"],
+    "E": ["ts/math_builtins.ts"],
+    "LN10": ["ts/math_builtins.ts"],
+    "LN2": ["ts/math_builtins.ts"],
+    "LOG10E": ["ts/math_builtins.ts"],
+    "LOG2E": ["ts/math_builtins.ts"],
+    "PI": ["ts/math_builtins.ts", "js/math_builtins.js"],
+    "SQRT1_2": ["ts/math_builtins.ts"],
+    "SQRT2": ["ts/math_builtins.ts"]
   },
   "Number": {
-    "EPSILON": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ],
-    "MAX_SAFE_INTEGER": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ],
-    "MAX_VALUE": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ],
-    "MIN_SAFE_INTEGER": [
-      "js/number_methods.js"
-    ],
-    "MIN_VALUE": [
-      "js/number_methods.js"
-    ],
-    "NaN": [
-      "js/number_methods.js"
-    ],
-    "NEGATIVE_INFINITY": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ],
-    "POSITIVE_INFINITY": [
-      "js/number_methods.js"
-    ],
-    "isFinite": [
-      "js/builtin_values.js"
-    ],
+    "EPSILON": ["ts/number_methods.ts", "js/number_methods.js"],
+    "MAX_SAFE_INTEGER": ["ts/number_methods.ts", "js/number_methods.js"],
+    "MAX_VALUE": ["ts/number_methods.ts", "js/number_methods.js"],
+    "MIN_SAFE_INTEGER": ["js/number_methods.js"],
+    "MIN_VALUE": ["js/number_methods.js"],
+    "NaN": ["js/number_methods.js"],
+    "NEGATIVE_INFINITY": ["ts/number_methods.ts", "js/number_methods.js"],
+    "POSITIVE_INFINITY": ["js/number_methods.js"],
+    "isFinite": ["js/builtin_values.js"],
     "isInteger": [],
-    "isNaN": [
-      "js/builtin_values.js"
-    ],
+    "isNaN": ["js/builtin_values.js"],
     "isSafeInteger": [],
-    "parseFloat": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ],
-    "parseInt": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ]
+    "parseFloat": ["ts/number_methods.ts", "js/number_methods.js"],
+    "parseInt": ["ts/number_methods.ts", "js/number_methods.js"]
   },
   "Number.prototype": {
     "toExponential": [],
-    "toFixed": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ],
+    "toFixed": ["ts/number_methods.ts", "js/number_methods.js"],
     "toLocaleString": [],
     "toPrecision": [],
-    "toString": [
-      "ts/number_methods.ts",
-      "js/number_methods.js"
-    ],
+    "toString": ["ts/number_methods.ts", "js/number_methods.js"],
     "valueOf": []
   },
   "String.prototype": {
-    "at": [
-      "ts/string_at_concat.ts",
-      "js/string_at_concat.js"
-    ],
-    "charAt": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "charCodeAt": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "codePointAt": [
-      "ts/string_at_concat.ts",
-      "js/string_at_concat.js"
-    ],
-    "concat": [
-      "ts/string_at_concat.ts",
-      "js/string_at_concat.js"
-    ],
-    "endsWith": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "includes": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "indexOf": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "lastIndexOf": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "localeCompare": [
-      "ts/intl_locale.ts",
-      "js/intl_locale.js"
-    ],
-    "match": [
-      "ts/regexp_match.ts",
-      "js/regexp_match.js"
-    ],
-    "matchAll": [
-      "ts/matchall.ts",
-      "js/matchall.js"
-    ],
-    "normalize": [
-      "ts/unicode_strings.ts",
-      "js/unicode_strings.js"
-    ],
-    "padEnd": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "padStart": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "repeat": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
+    "at": ["ts/string_at_concat.ts", "js/string_at_concat.js"],
+    "charAt": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "charCodeAt": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "codePointAt": ["ts/string_at_concat.ts", "js/string_at_concat.js"],
+    "concat": ["ts/string_at_concat.ts", "js/string_at_concat.js"],
+    "endsWith": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "includes": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "indexOf": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "lastIndexOf": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "localeCompare": ["ts/intl_locale.ts", "js/intl_locale.js"],
+    "match": ["ts/regexp_match.ts", "js/regexp_match.js"],
+    "matchAll": ["ts/matchall.ts", "js/matchall.js"],
+    "normalize": ["ts/unicode_strings.ts", "js/unicode_strings.js"],
+    "padEnd": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "padStart": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "repeat": ["ts/string_builtins.ts", "js/string_builtins.js"],
     "replace": [
       "ts/string_builtins.ts",
       "js/string_builtins.js",
@@ -338,264 +119,87 @@
       "ts/regexp_strings.ts",
       "js/regexp_strings.js"
     ],
-    "search": [
-      "ts/regexp_strings.ts",
-      "js/regexp_strings.js"
-    ],
-    "slice": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
+    "search": ["ts/regexp_strings.ts", "js/regexp_strings.js"],
+    "slice": ["ts/string_builtins.ts", "js/string_builtins.js"],
     "split": [
       "ts/string_builtins.ts",
       "js/string_builtins.js",
       "ts/regexp_strings.ts",
       "js/regexp_strings.js"
     ],
-    "startsWith": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "substring": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "toLocaleLowerCase": [
-      "ts/intl_locale.ts",
-      "js/intl_locale.js"
-    ],
-    "toLocaleUpperCase": [
-      "ts/intl_locale.ts",
-      "js/intl_locale.js"
-    ],
+    "startsWith": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "substring": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "toLocaleLowerCase": ["ts/intl_locale.ts", "js/intl_locale.js"],
+    "toLocaleUpperCase": ["ts/intl_locale.ts", "js/intl_locale.js"],
     "toLowerCase": [
       "ts/string_builtins.ts",
       "js/string_builtins.js",
       "ts/unicode_strings.ts",
       "js/unicode_strings.js"
     ],
-    "toString": [
-      "ts/string_at_concat.ts",
-      "js/string_at_concat.js"
-    ],
+    "toString": ["ts/string_at_concat.ts", "js/string_at_concat.js"],
     "toUpperCase": [
       "ts/string_builtins.ts",
       "js/string_builtins.js",
       "ts/unicode_strings.ts",
       "js/unicode_strings.js"
     ],
-    "trim": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "trimEnd": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "trimStart": [
-      "ts/string_builtins.ts",
-      "js/string_builtins.js"
-    ],
-    "valueOf": [
-      "ts/string_at_concat.ts",
-      "js/string_at_concat.js"
-    ]
+    "trim": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "trimEnd": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "trimStart": ["ts/string_builtins.ts", "js/string_builtins.js"],
+    "valueOf": ["ts/string_at_concat.ts", "js/string_at_concat.js"]
   },
   "Array.prototype": {
-    "at": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "concat": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "copyWithin": [
-      "ts/array_structural.ts",
-      "js/array_structural.js"
-    ],
-    "entries": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ],
-    "every": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "fill": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "filter": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "find": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "findIndex": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "findLast": [
-      "ts/array_immutable.ts",
-      "js/array_immutable.js"
-    ],
-    "findLastIndex": [
-      "ts/array_immutable.ts",
-      "js/array_immutable.js"
-    ],
-    "flat": [
-      "ts/array_structural.ts",
-      "js/array_structural.js"
-    ],
-    "flatMap": [
-      "ts/array_structural.ts",
-      "js/array_structural.js"
-    ],
-    "forEach": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "includes": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "indexOf": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "join": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "keys": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ],
-    "lastIndexOf": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "map": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "pop": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "push": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "reduce": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "reduceRight": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "reverse": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "shift": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "slice": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "some": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "sort": [
-      "ts/array_callbacks.ts",
-      "js/array_callbacks.js"
-    ],
-    "splice": [
-      "ts/array_structural.ts",
-      "js/array_structural.js"
-    ],
-    "toReversed": [
-      "ts/array_immutable.ts",
-      "js/array_immutable.js"
-    ],
-    "toSorted": [
-      "ts/array_immutable.ts",
-      "js/array_immutable.js"
-    ],
-    "toSpliced": [
-      "ts/array_immutable.ts",
-      "js/array_immutable.js"
-    ],
-    "toString": [
-      "ts/array_immutable.ts",
-      "js/array_immutable.js"
-    ],
-    "unshift": [
-      "ts/array_builtins.ts",
-      "js/array_builtins.js"
-    ],
-    "values": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ],
-    "with": [
-      "ts/array_immutable.ts",
-      "js/array_immutable.js"
-    ]
+    "at": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "concat": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "copyWithin": ["ts/array_structural.ts", "js/array_structural.js"],
+    "entries": ["ts/iterators.ts", "js/iterators.js"],
+    "every": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "fill": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "filter": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "find": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "findIndex": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "findLast": ["ts/array_immutable.ts", "js/array_immutable.js"],
+    "findLastIndex": ["ts/array_immutable.ts", "js/array_immutable.js"],
+    "flat": ["ts/array_structural.ts", "js/array_structural.js"],
+    "flatMap": ["ts/array_structural.ts", "js/array_structural.js"],
+    "forEach": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "includes": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "indexOf": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "join": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "keys": ["ts/iterators.ts", "js/iterators.js"],
+    "lastIndexOf": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "map": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "pop": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "push": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "reduce": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "reduceRight": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "reverse": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "shift": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "slice": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "some": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "sort": ["ts/array_callbacks.ts", "js/array_callbacks.js"],
+    "splice": ["ts/array_structural.ts", "js/array_structural.js"],
+    "toReversed": ["ts/array_immutable.ts", "js/array_immutable.js"],
+    "toSorted": ["ts/array_immutable.ts", "js/array_immutable.js"],
+    "toSpliced": ["ts/array_immutable.ts", "js/array_immutable.js"],
+    "toString": ["ts/array_immutable.ts", "js/array_immutable.js"],
+    "unshift": ["ts/array_builtins.ts", "js/array_builtins.js"],
+    "values": ["ts/iterators.ts", "js/iterators.js"],
+    "with": ["ts/array_immutable.ts", "js/array_immutable.js"]
   },
   "console": {
-    "assert": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "count": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "countReset": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "debug": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "dir": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "error": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "group": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "groupEnd": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "info": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "log": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ],
-    "table": [
-      "ts/console_builtins.ts",
-      "js/console_builtins.js"
-    ],
+    "assert": ["ts/console_streams.ts", "js/console_streams.js"],
+    "count": ["ts/console_streams.ts", "js/console_streams.js"],
+    "countReset": ["ts/console_streams.ts", "js/console_streams.js"],
+    "debug": ["ts/console_streams.ts", "js/console_streams.js"],
+    "dir": ["ts/console_streams.ts", "js/console_streams.js"],
+    "error": ["ts/console_streams.ts", "js/console_streams.js"],
+    "group": ["ts/console_streams.ts", "js/console_streams.js"],
+    "groupEnd": ["ts/console_streams.ts", "js/console_streams.js"],
+    "info": ["ts/console_streams.ts", "js/console_streams.js"],
+    "log": ["ts/console_streams.ts", "js/console_streams.js"],
+    "table": ["ts/console_builtins.ts", "js/console_builtins.js"],
     "time": {
       "nondeterministic": "unit/console-carveout.test.ts"
     },
@@ -605,409 +209,132 @@
     "trace": {
       "nondeterministic": "unit/console-carveout.test.ts"
     },
-    "warn": [
-      "ts/console_streams.ts",
-      "js/console_streams.js"
-    ]
+    "warn": ["ts/console_streams.ts", "js/console_streams.js"]
   },
   "Object": {
-    "assign": [
-      "ts/object_builtins.ts"
-    ],
-    "create": [
-      "js/object_create.js",
-      "js/object_reflection.js"
-    ],
-    "defineProperty": [
-      "js/define_property.js",
-      "js/object_reflection.js"
-    ],
-    "entries": [
-      "ts/object_builtins.ts",
-      "js/object_builtins.js"
-    ],
-    "freeze": [
-      "ts/object_freeze.ts",
-      "js/object_freeze.js"
-    ],
-    "fromEntries": [
-      "ts/object_builtins.ts",
-      "js/object_builtins.js"
-    ],
-    "getOwnPropertyNames": [
-      "ts/object_builtins.ts",
-      "js/object_builtins.js"
-    ],
-    "getPrototypeOf": [
-      "js/object_create.js",
-      "js/object_reflection.js"
-    ],
-    "hasOwn": [
-      "ts/object_builtins.ts",
-      "js/object_builtins.js"
-    ],
-    "isFrozen": [
-      "ts/object_freeze.ts",
-      "js/object_freeze.js"
-    ],
-    "keys": [
-      "ts/object_builtins.ts",
-      "js/object_builtins.js"
-    ],
-    "setPrototypeOf": [
-      "js/object_reflection.js"
-    ],
-    "values": [
-      "ts/object_builtins.ts",
-      "js/object_builtins.js"
-    ],
-    "getOwnPropertyDescriptor": [
-      "js/object_reflection.js"
-    ],
-    "getOwnPropertyDescriptors": [
-      "js/object_reflection.js"
-    ]
+    "assign": ["ts/object_builtins.ts"],
+    "create": ["js/object_create.js", "js/object_reflection.js"],
+    "defineProperty": ["js/define_property.js", "js/object_reflection.js"],
+    "entries": ["ts/object_builtins.ts", "js/object_builtins.js"],
+    "freeze": ["ts/object_freeze.ts", "js/object_freeze.js"],
+    "fromEntries": ["ts/object_builtins.ts", "js/object_builtins.js"],
+    "getOwnPropertyNames": ["ts/object_builtins.ts", "js/object_builtins.js"],
+    "getPrototypeOf": ["js/object_create.js", "js/object_reflection.js"],
+    "hasOwn": ["ts/object_builtins.ts", "js/object_builtins.js"],
+    "isFrozen": ["ts/object_freeze.ts", "js/object_freeze.js"],
+    "keys": ["ts/object_builtins.ts", "js/object_builtins.js"],
+    "setPrototypeOf": ["js/object_reflection.js"],
+    "values": ["ts/object_builtins.ts", "js/object_builtins.js"],
+    "getOwnPropertyDescriptor": ["js/object_reflection.js"],
+    "getOwnPropertyDescriptors": ["js/object_reflection.js"]
   },
   "Map.prototype": {
-    "clear": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "delete": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "entries": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ],
-    "forEach": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "get": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "has": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "keys": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ],
-    "set": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "size": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "values": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ]
+    "clear": ["ts/maps.ts", "js/maps.js"],
+    "delete": ["ts/maps.ts", "js/maps.js"],
+    "entries": ["ts/iterators.ts", "js/iterators.js"],
+    "forEach": ["ts/maps.ts", "js/maps.js"],
+    "get": ["ts/maps.ts", "js/maps.js"],
+    "has": ["ts/maps.ts", "js/maps.js"],
+    "keys": ["ts/iterators.ts", "js/iterators.js"],
+    "set": ["ts/maps.ts", "js/maps.js"],
+    "size": ["ts/maps.ts", "js/maps.js"],
+    "values": ["ts/iterators.ts", "js/iterators.js"]
   },
   "Set.prototype": {
-    "add": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "clear": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "delete": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "difference": [
-      "ts/set_ops.ts",
-      "js/set_ops.js"
-    ],
-    "entries": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ],
-    "forEach": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "has": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "intersection": [
-      "ts/set_ops.ts",
-      "js/set_ops.js"
-    ],
-    "isDisjointFrom": [
-      "ts/set_ops.ts",
-      "js/set_ops.js"
-    ],
-    "isSubsetOf": [
-      "ts/set_ops.ts",
-      "js/set_ops.js"
-    ],
-    "isSupersetOf": [
-      "ts/set_ops.ts",
-      "js/set_ops.js"
-    ],
-    "keys": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ],
-    "size": [
-      "ts/maps.ts",
-      "js/maps.js"
-    ],
-    "symmetricDifference": [
-      "ts/set_ops.ts",
-      "js/set_ops.js"
-    ],
-    "union": [
-      "ts/set_ops.ts",
-      "js/set_ops.js"
-    ],
-    "values": [
-      "ts/iterators.ts",
-      "js/iterators.js"
-    ]
+    "add": ["ts/maps.ts", "js/maps.js"],
+    "clear": ["ts/maps.ts", "js/maps.js"],
+    "delete": ["ts/maps.ts", "js/maps.js"],
+    "difference": ["ts/set_ops.ts", "js/set_ops.js"],
+    "entries": ["ts/iterators.ts", "js/iterators.js"],
+    "forEach": ["ts/maps.ts", "js/maps.js"],
+    "has": ["ts/maps.ts", "js/maps.js"],
+    "intersection": ["ts/set_ops.ts", "js/set_ops.js"],
+    "isDisjointFrom": ["ts/set_ops.ts", "js/set_ops.js"],
+    "isSubsetOf": ["ts/set_ops.ts", "js/set_ops.js"],
+    "isSupersetOf": ["ts/set_ops.ts", "js/set_ops.js"],
+    "keys": ["ts/iterators.ts", "js/iterators.js"],
+    "size": ["ts/maps.ts", "js/maps.js"],
+    "symmetricDifference": ["ts/set_ops.ts", "js/set_ops.js"],
+    "union": ["ts/set_ops.ts", "js/set_ops.js"],
+    "values": ["ts/iterators.ts", "js/iterators.js"]
   },
   "RegExp.prototype": {
     "compile": [],
-    "dotAll": [
-      "ts/regexp_fields.ts"
-    ],
-    "exec": [
-      "ts/regexp_match.ts",
-      "js/regexp_match.js"
-    ],
-    "flags": [
-      "ts/regexp_fields.ts",
-      "js/regexp_fields.js"
-    ],
-    "global": [
-      "ts/regexp_fields.ts",
-      "js/regexp_fields.js"
-    ],
-    "hasIndices": [
-      "ts/regexp_fields.ts"
-    ],
-    "ignoreCase": [
-      "ts/regexp_fields.ts",
-      "js/regexp_fields.js"
-    ],
-    "lastIndex": [
-      "ts/regexp_fields.ts",
-      "js/regexp_fields.js"
-    ],
-    "multiline": [
-      "ts/regexp_fields.ts",
-      "js/regexp_fields.js"
-    ],
-    "source": [
-      "ts/regexp_fields.ts",
-      "js/regexp_fields.js"
-    ],
-    "sticky": [
-      "ts/regexp_fields.ts"
-    ],
-    "test": [
-      "ts/regexp.ts",
-      "js/regexp.js"
-    ],
-    "toString": [
-      "ts/regexp_fields.ts",
-      "js/regexp_fields.js"
-    ],
-    "unicode": [
-      "ts/regexp_fields.ts"
-    ],
+    "dotAll": ["ts/regexp_fields.ts"],
+    "exec": ["ts/regexp_match.ts", "js/regexp_match.js"],
+    "flags": ["ts/regexp_fields.ts", "js/regexp_fields.js"],
+    "global": ["ts/regexp_fields.ts", "js/regexp_fields.js"],
+    "hasIndices": ["ts/regexp_fields.ts"],
+    "ignoreCase": ["ts/regexp_fields.ts", "js/regexp_fields.js"],
+    "lastIndex": ["ts/regexp_fields.ts", "js/regexp_fields.js"],
+    "multiline": ["ts/regexp_fields.ts", "js/regexp_fields.js"],
+    "source": ["ts/regexp_fields.ts", "js/regexp_fields.js"],
+    "sticky": ["ts/regexp_fields.ts"],
+    "test": ["ts/regexp.ts", "js/regexp.js"],
+    "toString": ["ts/regexp_fields.ts", "js/regexp_fields.js"],
+    "unicode": ["ts/regexp_fields.ts"],
     "unicodeSets": []
   },
   "Date": {
-    "UTC": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "parse": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
+    "UTC": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "parse": ["ts/date_builtins.ts", "js/date_builtins.js"],
     "now": {
       "nondeterministic": "unit/date-clock.test.ts"
     }
   },
   "Date.prototype": {
-    "getTime": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "valueOf": [
-      "ts/date_builtins.ts"
-    ],
-    "getUTCFullYear": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "getUTCMonth": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "getUTCDate": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "getUTCDay": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "getUTCHours": [
-      "ts/date_builtins.ts"
-    ],
-    "getUTCMinutes": [
-      "ts/date_builtins.ts"
-    ],
-    "getUTCSeconds": [
-      "ts/date_builtins.ts"
-    ],
-    "getUTCMilliseconds": [
-      "ts/date_builtins.ts"
-    ],
-    "setTime": [
-      "ts/date_builtins.ts"
-    ],
-    "setUTCFullYear": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "setUTCMonth": [
-      "ts/date_builtins.ts"
-    ],
-    "setUTCDate": [
-      "ts/date_builtins.ts"
-    ],
-    "setUTCHours": [
-      "ts/date_builtins.ts"
-    ],
-    "setUTCMinutes": [
-      "ts/date_builtins.ts"
-    ],
-    "setUTCSeconds": [
-      "ts/date_builtins.ts"
-    ],
-    "setUTCMilliseconds": [
-      "ts/date_builtins.ts"
-    ],
-    "toISOString": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "toJSON": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "toUTCString": [
-      "ts/date_builtins.ts",
-      "js/date_builtins.js"
-    ],
-    "getFullYear": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getMonth": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getDate": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getDay": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getHours": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getMinutes": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getSeconds": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getMilliseconds": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "getTimezoneOffset": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "setFullYear": [
-      "ts/date_local.ts"
-    ],
-    "setMonth": [
-      "ts/date_local.ts"
-    ],
-    "setDate": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
-    "setHours": [
-      "ts/date_local.ts"
-    ],
-    "setMinutes": [
-      "ts/date_local.ts"
-    ],
-    "setSeconds": [
-      "ts/date_local.ts"
-    ],
-    "setMilliseconds": [
-      "ts/date_local.ts"
-    ],
-    "toString": [
-      "ts/tostring_date.ts",
-      "js/tostring_date.js"
-    ],
-    "toDateString": [
-      "ts/date_local.ts",
-      "js/date_local.js"
-    ],
+    "getTime": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "valueOf": ["ts/date_builtins.ts"],
+    "getUTCFullYear": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "getUTCMonth": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "getUTCDate": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "getUTCDay": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "getUTCHours": ["ts/date_builtins.ts"],
+    "getUTCMinutes": ["ts/date_builtins.ts"],
+    "getUTCSeconds": ["ts/date_builtins.ts"],
+    "getUTCMilliseconds": ["ts/date_builtins.ts"],
+    "setTime": ["ts/date_builtins.ts"],
+    "setUTCFullYear": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "setUTCMonth": ["ts/date_builtins.ts"],
+    "setUTCDate": ["ts/date_builtins.ts"],
+    "setUTCHours": ["ts/date_builtins.ts"],
+    "setUTCMinutes": ["ts/date_builtins.ts"],
+    "setUTCSeconds": ["ts/date_builtins.ts"],
+    "setUTCMilliseconds": ["ts/date_builtins.ts"],
+    "toISOString": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "toJSON": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "toUTCString": ["ts/date_builtins.ts", "js/date_builtins.js"],
+    "getFullYear": ["ts/date_local.ts", "js/date_local.js"],
+    "getMonth": ["ts/date_local.ts", "js/date_local.js"],
+    "getDate": ["ts/date_local.ts", "js/date_local.js"],
+    "getDay": ["ts/date_local.ts", "js/date_local.js"],
+    "getHours": ["ts/date_local.ts", "js/date_local.js"],
+    "getMinutes": ["ts/date_local.ts", "js/date_local.js"],
+    "getSeconds": ["ts/date_local.ts", "js/date_local.js"],
+    "getMilliseconds": ["ts/date_local.ts", "js/date_local.js"],
+    "getTimezoneOffset": ["ts/date_local.ts", "js/date_local.js"],
+    "setFullYear": ["ts/date_local.ts"],
+    "setMonth": ["ts/date_local.ts"],
+    "setDate": ["ts/date_local.ts", "js/date_local.js"],
+    "setHours": ["ts/date_local.ts"],
+    "setMinutes": ["ts/date_local.ts"],
+    "setSeconds": ["ts/date_local.ts"],
+    "setMilliseconds": ["ts/date_local.ts"],
+    "toString": ["ts/tostring_date.ts", "js/tostring_date.js"],
+    "toDateString": ["ts/date_local.ts", "js/date_local.js"],
     "toTimeString": [],
     "toLocaleString": [],
     "toLocaleDateString": [],
     "toLocaleTimeString": []
   },
   "JSON": {
-    "parse": [
-      "ts/json_parse.ts",
-      "js/json_parse.js"
-    ],
-    "stringify": [
-      "ts/json_builtins.ts",
-      "js/json_builtins.js"
-    ]
+    "parse": ["ts/json_parse.ts", "js/json_parse.js"],
+    "stringify": ["ts/json_builtins.ts", "js/json_builtins.js"]
   },
   "Promise": {
-    "all": [
-      "ts/async_await.ts",
-      "js/async_await.js"
-    ],
-    "resolve": [
-      "ts/async_await.ts",
-      "js/async_await.js"
-    ],
-    "reject": [
-      "ts/async_await.ts",
-      "js/async_await.js"
-    ],
+    "all": ["ts/async_await.ts", "js/async_await.js"],
+    "resolve": ["ts/async_await.ts", "js/async_await.js"],
+    "reject": ["ts/async_await.ts", "js/async_await.js"],
     "allSettled": [],
     "any": [],
     "race": [],
@@ -1015,18 +342,9 @@
     "try": []
   },
   "Promise.prototype": {
-    "then": [
-      "ts/promise_then.ts",
-      "js/promise_then.js"
-    ],
-    "catch": [
-      "ts/promise_then.ts",
-      "js/promise_then.js"
-    ],
-    "finally": [
-      "ts/promise_then.ts",
-      "js/promise_then.js"
-    ]
+    "then": ["ts/promise_then.ts", "js/promise_then.js"],
+    "catch": ["ts/promise_then.ts", "js/promise_then.js"],
+    "finally": ["ts/promise_then.ts", "js/promise_then.js"]
   },
   "Uint8Array": {
     "from": [],
@@ -1036,22 +354,10 @@
     "fromHex": []
   },
   "Uint8Array.prototype": {
-    "buffer": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
-    "byteLength": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
-    "byteOffset": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
-    "length": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
+    "buffer": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
+    "byteLength": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
+    "byteOffset": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
+    "length": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
     "entries": [],
     "keys": [],
     "values": [],
@@ -1073,20 +379,11 @@
     "reverse": [],
     "reduce": [],
     "reduceRight": [],
-    "set": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
-    "slice": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
+    "set": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
+    "slice": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
     "some": [],
     "sort": [],
-    "subarray": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
+    "subarray": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
     "toReversed": [],
     "toSorted": [],
     "with": [],
@@ -1099,19 +396,11 @@
     "setFromHex": []
   },
   "ArrayBuffer": {
-    "isView": [
-      "js/builtin_values.js"
-    ]
+    "isView": ["js/builtin_values.js"]
   },
   "ArrayBuffer.prototype": {
-    "byteLength": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
-    "slice": [
-      "ts/typed_arrays.ts",
-      "js/typed_arrays.js"
-    ],
+    "byteLength": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
+    "slice": ["ts/typed_arrays.ts", "js/typed_arrays.js"],
     "maxByteLength": [],
     "resizable": [],
     "resize": [],

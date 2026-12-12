@@ -2993,7 +2993,11 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         return { kind: 'accept' };
       }
       if (method === 'defineProperty') {
-        if (call.arguments.length !== shape.arity || argument === undefined || third === undefined) {
+        if (
+          call.arguments.length !== shape.arity ||
+          argument === undefined ||
+          third === undefined
+        ) {
           return notYet(`Object.defineProperty with ${String(call.arguments.length)} arguments`, 5);
         }
         const unknownReflectTarget =

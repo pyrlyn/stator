@@ -150,8 +150,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
  * objects, arrays and strings take the walk. A Uint8Array keeps the loud STA4084 -- its index
  * keys are not walked yet. A closure answers [] (its own properties are not walked yet). */
 jsrt_value jsrt_object_keys(jsrt_value v) {
-  if (jsrt_is_nullish(v)) {
-    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
+  if (reject_nullish_object(v)) {
     return JSRT_UNDEFINED;
   }
   if (jsrt_is_uint8array(v)) {
@@ -595,6 +594,29 @@ static void descriptor_put(jsrt_value desc, const char *key, jsrt_value value) {
   jsrt_set_prop(desc, key, value, NULL);
 }
 
+static bool reject_nullish_object(jsrt_value v) {
+  if (jsrt_is_nullish(v)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
+    return true;
+  }
+  return false;
+}
+
+static jsrt_value slot_at_shape(jsrt_value *slots, JSRTShape *shape, const char *key, bool *found) {
+  const JSRTShape *hit = jsrt_shape_find(shape, key);
+  if (hit == NULL) {
+    return JSRT_UNDEFINED;
+  }
+  *found = true;
+  return slots[hit->offset];
+}
+
+static bool shape_slot_hit(jsrt_value *out, jsrt_value *slots, JSRTShape *shape, const char *key) {
+  bool found = false;
+  *out = slot_at_shape(slots, shape, key, &found);
+  return found;
+}
+
 static bool object_reflect_target(jsrt_value v) {
   return jsrt_is(v, JSRT_TAG_OBJECT) || jsrt_is(v, JSRT_TAG_ARRAY);
 }
@@ -639,23 +661,19 @@ static jsrt_value own_property_slot(jsrt_value obj, const char *key, bool *found
         return fixed->fields[i];
       }
     }
-    JSRTDynObject *extras = jsrt_fixed_extras(obj);
-    if (extras != NULL) {
-      const JSRTShape *hit = jsrt_shape_find(extras->shape, key);
-      if (hit != NULL) {
-        *found = true;
-        return extras->slots[hit->offset];
-      }
+    jsrt_value slot = JSRT_UNDEFINED;
+    const JSRTDynObject *extras = jsrt_fixed_extras(obj);
+    if (extras != NULL && shape_slot_hit(&slot, extras->slots, extras->shape, key)) {
+      *found = true;
+      return slot;
     }
   }
   if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
     JSRTArray *arr = jsrt_as_array(obj);
-    if (arr->shape != NULL) {
-      const JSRTShape *hit = jsrt_shape_find(arr->shape, key);
-      if (hit != NULL) {
-        *found = true;
-        return arr->slots[hit->offset];
-      }
+    jsrt_value slot = JSRT_UNDEFINED;
+    if (shape_slot_hit(&slot, arr->slots, arr->shape, key)) {
+      *found = true;
+      return slot;
     }
   }
   return JSRT_UNDEFINED;
@@ -769,8 +787,7 @@ jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj) {
 }
 
 jsrt_value jsrt_object_get_prototype_of(jsrt_value v) {
-  if (jsrt_is_nullish(v)) {
-    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
+  if (reject_nullish_object(v)) {
     return JSRT_UNDEFINED;
   }
   if (jsrt_is_dynobj(v)) {
