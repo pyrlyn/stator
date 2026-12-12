@@ -31,6 +31,29 @@ static jsrt_value key_string(const char *key) {
  * the subset: computed/string-literal class names are rejected by the frontend gate. */
 static bool is_private_field(const char *key) { return key[0] == '#'; }
 
+static bool reject_nullish_object(jsrt_value v) {
+  if (jsrt_is_nullish(v)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
+    return true;
+  }
+  return false;
+}
+
+static jsrt_value slot_at_shape(jsrt_value *slots, JSRTShape *shape, const char *key, bool *found) {
+  const JSRTShape *hit = jsrt_shape_find(shape, key);
+  if (hit == NULL) {
+    return JSRT_UNDEFINED;
+  }
+  *found = true;
+  return slots[hit->offset];
+}
+
+static bool shape_slot_hit(jsrt_value *out, jsrt_value *slots, JSRTShape *shape, const char *key) {
+  bool found = false;
+  *out = slot_at_shape(slots, shape, key, &found);
+  return found;
+}
+
 /* One walk serves all three entry points: what varies is only what each index becomes. */
 typedef enum { OBJ_KEYS, OBJ_VALUES, OBJ_ENTRIES } ObjSelect;
 
@@ -592,29 +615,6 @@ jsrt_value jsrt_dynobj_spread(jsrt_value dst, jsrt_value src) {
 
 static void descriptor_put(jsrt_value desc, const char *key, jsrt_value value) {
   jsrt_set_prop(desc, key, value, NULL);
-}
-
-static bool reject_nullish_object(jsrt_value v) {
-  if (jsrt_is_nullish(v)) {
-    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
-    return true;
-  }
-  return false;
-}
-
-static jsrt_value slot_at_shape(jsrt_value *slots, JSRTShape *shape, const char *key, bool *found) {
-  const JSRTShape *hit = jsrt_shape_find(shape, key);
-  if (hit == NULL) {
-    return JSRT_UNDEFINED;
-  }
-  *found = true;
-  return slots[hit->offset];
-}
-
-static bool shape_slot_hit(jsrt_value *out, jsrt_value *slots, JSRTShape *shape, const char *key) {
-  bool found = false;
-  *out = slot_at_shape(slots, shape, key, &found);
-  return found;
 }
 
 static bool object_reflect_target(jsrt_value v) {
