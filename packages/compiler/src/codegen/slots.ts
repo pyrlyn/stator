@@ -697,8 +697,8 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       emitter.slotCount += 1;
       break;
     case 'collection-new':
-      if ('iterable' in expr && expr.iterable !== undefined) {
-        emitter.tempSlots.set(expr, emitter.slotCount);
+      if (expr.iterable !== undefined) {
+        emitter.callSlots.set(expr, emitter.slotCount);
         emitter.slotCount += 1;
         emitter.countExpression(expr.iterable);
       }

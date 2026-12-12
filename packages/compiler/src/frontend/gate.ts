@@ -5552,7 +5552,8 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
     if (args.length === 0) {
       return { kind: 'accept' };
     }
-    if (args.length === 1 && !ts.isSpreadElement(args[0])) {
+    const [first] = args;
+    if (args.length === 1 && first !== undefined && !ts.isSpreadElement(first)) {
       return { kind: 'accept' };
     }
     return notYet(
