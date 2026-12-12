@@ -445,14 +445,21 @@ pub const ArrayOp = struct {
 
 pub const ObjectStaticMethod = enum {
     assign,
+    create,
+    defineProperties,
+    defineProperty,
     entries,
     forInKeys,
     freeze,
     fromEntries,
+    getOwnPropertyDescriptor,
+    getOwnPropertyDescriptors,
     getOwnPropertyNames,
+    getPrototypeOf,
     hasOwn,
     isFrozen,
     keys,
+    setPrototypeOf,
     values,
 };
 
