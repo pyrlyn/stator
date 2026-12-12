@@ -2854,6 +2854,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
   if (globalFunction !== undefined) {
     return gateGlobalArguments(globalFunction, call, typeChecker);
   }
+  if (ts.isPropertyAccessExpression(callee) && isWebAssemblyExpr(callee.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
+  }
 
   // Two property-access callees, each its own HIR node: `console.log`, and a method of a class
   // this subset lays out. Anything else -- a method on a built-in, on an object literal, on an
@@ -5963,11 +5966,23 @@ function superValueHasReceiver(access: ts.PropertyAccessExpression): boolean {
 /** `o.x` and `o.m` on a class instance. A name the class does not declare cannot reach here — the
  * checker rejects it first — so the only question is whether the class itself is one this subset
  * lays out. */
+/** `WebAssembly` or `WebAssembly.*` — not installed by `jsrt_init`; refuse before link. */
+function isWebAssemblyExpr(expr: ts.Expression): boolean {
+  let current: ts.Expression = expr;
+  while (ts.isPropertyAccessExpression(current)) {
+    current = current.expression;
+  }
+  return ts.isIdentifier(current) && current.text === 'WebAssembly';
+}
+
 function gateMemberAccess(
   access: ts.PropertyAccessExpression,
   checker: ts.TypeChecker,
   mode: Mode,
 ): GateResult {
+  if (isWebAssemblyExpr(access.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
+  }
   // `Symbol.iterator` as a computed class-method name is the well-known iterator, not a stored
   // symbol value. Any other property of `Symbol` (and `Symbol.iterator` as a value) is STA1212 —
   // except `u[Symbol.iterator]` as an element key, which the element gate owns: a known
@@ -6089,6 +6104,19 @@ function gateMemberAccess(
     if (Object.hasOwn(PROMISE_STATICS, member)) {
       return calleeOnlyMember(access, 'a Promise method');
     }
+    // `Promise.prototype.constructor` is the only landed `prototype` member read (§26.2.7).
+    if (
+      member === 'prototype' &&
+      ts.isPropertyAccessExpression(access.parent) &&
+      access.parent.expression === access &&
+      access.parent.name.text === 'constructor' &&
+      !(
+        ts.isCallExpression(access.parent.parent) &&
+        access.parent.parent.expression === access.parent
+      )
+    ) {
+      return { kind: 'accept' };
+    }
     return notYet(`Promise.${member} is not yet supported`, 5);
   }
 
@@ -6099,6 +6127,10 @@ function gateMemberAccess(
     const member = access.name.text;
     if (member === 'then' || member === 'catch' || member === 'finally') {
       return calleeOnlyMember(access, `Promise.prototype.${member}`);
+    }
+    // `Promise.prototype.constructor` is `Promise` (§26.2.7); a read is an ordinary property get.
+    if (member === 'constructor') {
+      return { kind: 'accept' };
     }
     return {
       kind: 'not-yet',
@@ -7135,6 +7167,19 @@ export function builtinValueOf(
     isPlainValuePosition(node)
   ) {
     return { row: '%proto', name: base.text };
+  }
+  // `Promise.prototype.constructor` is `Promise` (§26.2.7); the runtime's interned constructor
+  // value is the same one `%ctor` names for a direct `Promise` read.
+  if (
+    node.name.text === 'constructor' &&
+    ts.isPropertyAccessExpression(base) &&
+    base.name.text === 'prototype' &&
+    ts.isIdentifier(base.expression) &&
+    base.expression.text === 'Promise' &&
+    isGlobalNamed(base.expression, checker, 'Promise') &&
+    isPlainValuePosition(node)
+  ) {
+    return { row: '%ctor', name: 'Promise' };
   }
   return undefined;
 }
