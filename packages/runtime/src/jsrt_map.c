@@ -527,3 +527,46 @@ bool jsrt_set_is_disjoint_from(jsrt_value a, jsrt_value b) {
   }
   return true;
 }
+
+/* `new Set(iterable)` (§24.2.1): drain the iterable through GetIterator and `add` each value. */
+jsrt_value jsrt_set_from_iterable(jsrt_value iterable) {
+  jsrt_value set = jsrt_set_new();
+  jsrt_value it = jsrt_get_iterator(iterable);
+  if (jsrt_pending()) {
+    return JSRT_UNDEFINED;
+  }
+  for (;;) {
+    jsrt_value item;
+    if (!jsrt_iterator_step(it, &item)) {
+      return set;
+    }
+    jsrt_set_add(set, item);
+    if (jsrt_pending()) {
+      return JSRT_UNDEFINED;
+    }
+  }
+}
+
+/* `new Map(iterable)` (§24.1.2): each yielded entry is a two-element array-like pair. */
+jsrt_value jsrt_map_from_iterable(jsrt_value iterable) {
+  jsrt_value map = jsrt_map_new();
+  jsrt_value it = jsrt_get_iterator(iterable);
+  if (jsrt_pending()) {
+    return JSRT_UNDEFINED;
+  }
+  for (;;) {
+    jsrt_value entry;
+    if (!jsrt_iterator_step(it, &entry)) {
+      return map;
+    }
+    jsrt_value key = jsrt_array_at(entry, jsrt_number(0.0));
+    jsrt_value value = jsrt_array_at(entry, jsrt_number(1.0));
+    if (jsrt_pending()) {
+      return JSRT_UNDEFINED;
+    }
+    jsrt_map_set(map, key, value);
+    if (jsrt_pending()) {
+      return JSRT_UNDEFINED;
+    }
+  }
+}

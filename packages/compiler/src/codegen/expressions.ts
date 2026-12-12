@@ -1027,6 +1027,9 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
     }
 
     case 'collection-new':
+      if (expr.iterable !== undefined) {
+        return `jsrt_${expr.collection}_from_iterable(${emitter.emitExpression(expr.iterable)})`;
+      }
       return expr.weak
         ? `jsrt_weak_collection_new(${expr.collection === 'map' ? 'true' : 'false'})`
         : `jsrt_${expr.collection}_new()`;
