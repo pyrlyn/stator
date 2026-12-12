@@ -353,9 +353,21 @@ fn loadInto(c: Ctx, cfg: *Config, path: []const u8, depth: u32) anyerror!void {
     const obj = value.object;
     if (obj.get("extends")) |e| {
         if (e == .string) {
-            if (resolveExtends(c, base, e.string)) |p| try loadInto(c, cfg, p, depth + 1);
+            if (resolveExtends(c, base, e.string)) |p| {
+                try loadInto(c, cfg, p, depth + 1);
+            } else {
+                const msg = std.fmt.allocPrint(c.a, "File '{s}' not found.", .{e.string}) catch oom();
+                cfg.config_diags.append(c.a, .{ .code = 5082, .option = "extends", .msg = msg }) catch oom();
+            }
         } else if (stringList(c.a, e)) |list| {
-            for (list) |x| if (resolveExtends(c, base, x)) |p| try loadInto(c, cfg, p, depth + 1);
+            for (list) |x| {
+                if (resolveExtends(c, base, x)) |p| {
+                    try loadInto(c, cfg, p, depth + 1);
+                } else {
+                    const msg = std.fmt.allocPrint(c.a, "File '{s}' not found.", .{x}) catch oom();
+                    cfg.config_diags.append(c.a, .{ .code = 5082, .option = "extends", .msg = msg }) catch oom();
+                }
+            }
         }
     }
     if (obj.get("compilerOptions")) |co| if (co == .object) applyOptions(c.a, cfg, base, co.object);
