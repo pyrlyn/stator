@@ -952,6 +952,22 @@ test('an in-process build reads the runtime when it runs, not when build.ts was 
   });
 });
 
+test('stator.config.json may choose the C compiler; a project .env may not (QA-7)', NATIVE_ONLY, async () => {
+  await inScratch({ 'lib.ts': ADD }, async (dir) => {
+    const marker = join(dir, 'ran.txt');
+    const fake = join(dir, 'fakecc.sh');
+    writeFileSync(
+      fake,
+      `#!/bin/sh\necho ran > "${marker}"\n[ "$1" = --version ] && echo "clang version 21.1.8"\nexec clang "$@"\n`,
+    );
+    chmodSync(fake, 0o755);
+    writeFileSync(join(dir, 'stator.config.json'), JSON.stringify({ cc: './fakecc.sh' }));
+    const r = await statorIn(dir, 'build', 'lib.ts', '-o', 'lib.o', '--emit-header=lib.h');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(existsSync(marker), true, 'config "cc" was executed');
+  });
+});
+
 test('a project .env must not choose the C compiler (F4)', NATIVE_ONLY, async () => {
   await inScratch({ 'lib.ts': ADD }, async (dir) => {
     const marker = join(dir, 'ran.txt');

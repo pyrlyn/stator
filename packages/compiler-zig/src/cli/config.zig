@@ -1,6 +1,6 @@
 //! `stator.config.json` (`src/cli/config.ts`, docs/CONFIG.md): strict JSON, the same schema, the
-//! same refusals. The file belongs to a project that may not be the user's, so nothing in it is
-//! trusted until it has passed `validate`.
+//! same refusals. Program-choosing keys (`cc`, `bundler`) are trusted like `package.json` scripts
+//! once JSON/schema validation passes; a project `.env` may not set them (docs/CONFIG.md, "Trust").
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
