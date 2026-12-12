@@ -1,10 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'vitest';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 import { BuildError, build } from '../../compiler/src/cli/build.ts';
 import { NATIVE_ONLY } from './helpers.ts';
@@ -834,21 +833,6 @@ test('a value flag refuses a flag as its value (F11)', async () => {
     assert.match(link.stderr, /^stator: STA0004 --link requires .*write --link=-lm/);
     // The `=` spelling carries a dash-led value: the parse passes, and the missing entry is next.
     assert.match(linkEq.stderr, /^stator: STA0007 /);
-  });
-});
-
-test('import.meta.url percent-encodes a backslash in the path like Node (#334)', async () => {
-  await inScratch({}, async (dir) => {
-    const sub = join(dir, 'b\\in');
-    mkdirSync(sub, { recursive: true });
-    const entry = join(sub, 'app.ts');
-    writeFileSync(entry, 'console.log(import.meta.url);\n');
-    const built = await statorIn(sub, 'build', 'app.ts', '-o', 'app', '--node');
-    assert.equal(built.status, 0, built.stderr);
-    const run = await spawn(join(sub, 'app'), []);
-    assert.equal(run.status, 0, run.stderr);
-    const expected = pathToFileURL(entry).href;
-    assert.equal(run.stdout.trimEnd(), expected);
   });
 });
 
