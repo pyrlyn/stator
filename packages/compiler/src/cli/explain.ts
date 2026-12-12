@@ -572,6 +572,10 @@ function expressionHasUnknown(expr: Expression): boolean {
     case 'array-length':
     case 'function-length':
       return expressionHasUnknown(expr.operand);
+    case 'arguments-length':
+      return false;
+    case 'arguments-element':
+      return expressionHasUnknown(expr.index);
     case 'conditional':
       return (
         expressionHasUnknown(expr.condition) ||

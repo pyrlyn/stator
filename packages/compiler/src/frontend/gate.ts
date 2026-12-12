@@ -1350,6 +1350,25 @@ function gateIdentifier(
   // agree or the invariant above is broken again in the other direction.
   // `NaN` and `Infinity` join `undefined` in the by-name exemption: the lowering answers each
   // with a number literal, and cDoubleLiteral already spells both in C.
+  if (node.text === 'arguments') {
+    if (mode === 'ts') {
+      return {
+        kind: 'never',
+        code: 'STA1105',
+        message: 'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
+      };
+    }
+    if (argumentsBindingFunction(node) !== undefined) {
+      return { kind: 'accept' };
+    }
+    return {
+      kind: 'not-yet',
+      code: 'STA1202',
+      message:
+        'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
+      phase: 5,
+    };
+  }
   if (
     symbol !== undefined &&
     node.text !== 'undefined' &&
@@ -1702,6 +1721,15 @@ function enclosingFunction(node: ts.Node): ts.Node | undefined {
     }
   }
   return undefined;
+}
+
+/** The nearest non-arrow function enclosing `node`, if any. */
+function argumentsBindingFunction(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
+  const fn = enclosingFunction(node);
+  if (fn === undefined || ts.isArrowFunction(fn)) {
+    return undefined;
+  }
+  return fn;
 }
 
 /** Whether a read of a `let`/`const` binding sits in that binding's own initializer, inside a

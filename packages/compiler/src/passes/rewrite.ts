@@ -350,6 +350,12 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
       const operand = sub(expr.operand);
       return operand === expr.operand ? expr : { ...expr, operand };
     }
+    case 'arguments-length':
+      return expr;
+    case 'arguments-element': {
+      const index = sub(expr.index);
+      return index === expr.index ? expr : { ...expr, index };
+    }
     case 'delete-prop': {
       const target = sub(expr.target);
       const key = sub(expr.key);
