@@ -452,6 +452,9 @@ export const JS_MODE_RUNTIME_CODES: ReadonlySet<number> = new Set([
   18047, // 'x' is possibly 'null'.
   18048, // 'x' is possibly 'undefined'.
   18049, // 'x' is possibly 'null' or 'undefined'.
+  // Property access and member calls through `unknown` (`Error.prototype.cause`, catch bindings in
+  // older libs, and other values the checker leaves open): the dynamic path reads at run time.
+  18046, // 'x' is of type 'unknown'.
   // Definite assignment (slice 2454): an uninitialized annotated binding's runtime value
   // IS `undefined` -- this is not TDZ (true syntactic TDZ is 2448, unmodelled). The binding is
   // widened to Unknown below so no use trusts the annotation; every use then takes the dynamic

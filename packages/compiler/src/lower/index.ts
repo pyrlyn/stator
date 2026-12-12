@@ -6737,7 +6737,15 @@ function lowerExpression(
         span,
         value: '',
       };
-      return { kind: 'error-new', type: errorHType(errorCtor), span, ctor: errorCtor, arg };
+      const options = args[1];
+      return {
+        kind: 'error-new',
+        type: errorHType(errorCtor),
+        span,
+        ctor: errorCtor,
+        arg,
+        ...(options === undefined ? {} : { options }),
+      };
     }
     // `new Uint8Array(...)` / `new ArrayBuffer(n)`: one TYPED_OPS row each, padded to the row's
     // arity -- every constructor form reads an absent argument as `undefined` (plan.md T11.1).
