@@ -2268,6 +2268,13 @@ function isAssignableTarget(node: ts.Expression, checker: ts.TypeChecker, mode: 
   // `a.length = n` resizes an array (ECMA-262 §10.4.2.4): shrinking drops the tail, a non-uint32
   // is a RangeError, and growing would create holes, which the runtime refuses (STA2002) as it
   // refuses a write past the end (plan-notes 310).
+  if (
+    mode === 'js' &&
+    ts.isPropertyAccessExpression(node) &&
+    frontendTypes.isOrdinaryObjectOverflowMemberName(node.expression, node.name.text, checker)
+  ) {
+    return true;
+  }
   return (
     shape.kind === 'unknown' ||
     (shape.kind === 'array' && node.name.text === 'length') ||
@@ -2853,6 +2860,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
   const globalFunction = globalFunctionOf(callee, typeChecker);
   if (globalFunction !== undefined) {
     return gateGlobalArguments(globalFunction, call, typeChecker);
+  }
+  if (ts.isPropertyAccessExpression(callee) && isWebAssemblyExpr(callee.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
   }
 
   // Two property-access callees, each its own HIR node: `console.log`, and a method of a class
@@ -3466,6 +3476,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
               5,
             )
           : { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(callee, typeChecker)) {
+        return { kind: 'accept' };
       }
       return notYet('method calls are not yet supported', 5);
     }
@@ -5616,9 +5629,10 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
     if (args.some((argument) => ts.isSpreadElement(argument))) {
       return notYet('a spread argument to an Error constructor is not yet supported', 5);
     }
-    return args.length <= 1
-      ? { kind: 'accept' }
-      : notYet('the Error constructor options argument is not yet supported', 5);
+    if (args.length > 2) {
+      return notYet('the Error constructor options argument is not yet supported', 5);
+    }
+    return { kind: 'accept' };
   }
   // `new RegExp(p, f)` and `new Array(n)` answer what the call without `new` answers (§22.2.4.1,
   // §23.1.1.1), so they are the same node. `new String(x)` and its siblings are wrapper OBJECTS,
@@ -5626,6 +5640,16 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   const global = globalFunctionOf(node.expression, checker);
   if (global === 'RegExp' || global === 'Array') {
     return gateGlobalArguments(global, node, checker);
+  }
+  // `new Proxy(target, handler)` is Phase 8's dynamic tier (STA1203), not the generic constructor
+  // refusal — Proxy is a lib global the lowering does not model yet.
+  if (ts.isIdentifier(node.expression) && isGlobalNamed(node.expression, checker, 'Proxy')) {
+    return {
+      kind: 'not-yet',
+      code: 'STA1203',
+      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
+      phase: 8,
+    };
   }
   // `new F(...)` on an ordinary function, or on a value of unknown type -- tsc's
   // `new (NodeConstructor || (NodeConstructor = getNodeConstructor()))(kind)` -- constructs
@@ -5963,11 +5987,23 @@ function superValueHasReceiver(access: ts.PropertyAccessExpression): boolean {
 /** `o.x` and `o.m` on a class instance. A name the class does not declare cannot reach here — the
  * checker rejects it first — so the only question is whether the class itself is one this subset
  * lays out. */
+/** `WebAssembly` or `WebAssembly.*` — not installed by `jsrt_init`; refuse before link. */
+function isWebAssemblyExpr(expr: ts.Expression): boolean {
+  let current: ts.Expression = expr;
+  while (ts.isPropertyAccessExpression(current)) {
+    current = current.expression;
+  }
+  return ts.isIdentifier(current) && current.text === 'WebAssembly';
+}
+
 function gateMemberAccess(
   access: ts.PropertyAccessExpression,
   checker: ts.TypeChecker,
   mode: Mode,
 ): GateResult {
+  if (isWebAssemblyExpr(access.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
+  }
   // `Symbol.iterator` as a computed class-method name is the well-known iterator, not a stored
   // symbol value. Any other property of `Symbol` (and `Symbol.iterator` as a value) is STA1212 —
   // except `u[Symbol.iterator]` as an element key, which the element gate owns: a known
@@ -6089,6 +6125,19 @@ function gateMemberAccess(
     if (Object.hasOwn(PROMISE_STATICS, member)) {
       return calleeOnlyMember(access, 'a Promise method');
     }
+    // `Promise.prototype.constructor` is the only landed `prototype` member read (§26.2.7).
+    if (
+      member === 'prototype' &&
+      ts.isPropertyAccessExpression(access.parent) &&
+      access.parent.expression === access &&
+      access.parent.name.text === 'constructor' &&
+      !(
+        ts.isCallExpression(access.parent.parent) &&
+        access.parent.parent.expression === access.parent
+      )
+    ) {
+      return { kind: 'accept' };
+    }
     return notYet(`Promise.${member} is not yet supported`, 5);
   }
 
@@ -6099,6 +6148,10 @@ function gateMemberAccess(
     const member = access.name.text;
     if (member === 'then' || member === 'catch' || member === 'finally') {
       return calleeOnlyMember(access, `Promise.prototype.${member}`);
+    }
+    // `Promise.prototype.constructor` is `Promise` (§26.2.7); a read is an ordinary property get.
+    if (member === 'constructor') {
+      return { kind: 'accept' };
     }
     return {
       kind: 'not-yet',
@@ -6418,6 +6471,9 @@ function gateMemberAccess(
       // answers `undefined` until a write grows it (docs/VALUE.md §4.24). Calling it is a
       // get-then-call on the Unknown that read answers.
       if (mode === 'js' && frontendTypes.isUndeclaredMemberRead(access, checker)) {
+        return { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(access, checker)) {
         return { kind: 'accept' };
       }
       return notYet('a property that is not a field of the shape is not yet supported', 5);
@@ -7144,6 +7200,19 @@ export function builtinValueOf(
     isPlainValuePosition(node)
   ) {
     return { row: '%proto', name: base.text };
+  }
+  // `Promise.prototype.constructor` is `Promise` (§26.2.7); the runtime's interned constructor
+  // value is the same one `%ctor` names for a direct `Promise` read.
+  if (
+    node.name.text === 'constructor' &&
+    ts.isPropertyAccessExpression(base) &&
+    base.name.text === 'prototype' &&
+    ts.isIdentifier(base.expression) &&
+    base.expression.text === 'Promise' &&
+    isGlobalNamed(base.expression, checker, 'Promise') &&
+    isPlainValuePosition(node)
+  ) {
+    return { row: '%ctor', name: 'Promise' };
   }
   return undefined;
 }

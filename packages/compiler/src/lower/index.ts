@@ -3542,7 +3542,8 @@ function receiverTypeAt(obj: ts.Expression, checker: ts.TypeChecker, bindings: S
     !folds &&
     (targetIsDynamic(obj.expression, checker, bindings) ||
       frontendTypes.isFunctionValueMember(obj.expression, obj.name.text, checker) ||
-      frontendTypes.isUndeclaredMemberRead(obj, checker))
+      frontendTypes.isUndeclaredMemberRead(obj, checker) ||
+      frontendTypes.isOrdinaryObjectOverflowMember(obj, checker))
     ? hUnknown(false)
     : typeAt(obj, checker, bindings);
 }
@@ -3554,6 +3555,7 @@ function targetIsDynamic(target: ts.Expression, checker: ts.TypeChecker, binding
   return (
     frontendTypes.isFunctionMemberRead(target, checker) ||
     frontendTypes.isUndeclaredMemberRead(target, checker) ||
+    frontendTypes.isOrdinaryObjectOverflowMember(target, checker) ||
     frontendTypes.isDynamicShape(checker.getTypeAtLocation(target), checker) ||
     typeAt(target, checker, bindings).kind === 'unknown'
   );
@@ -4205,6 +4207,7 @@ function memberAssignment(
     targetIsDynamic(targetNode.expression, checker, bindings) ||
     frontendTypes.isFunctionValueMember(targetNode.expression, targetNode.name.text, checker) ||
     frontendTypes.isUndeclaredMemberRead(targetNode, checker) ||
+    frontendTypes.isOrdinaryObjectOverflowMember(targetNode, checker) ||
     (target.type.kind === 'array' && targetNode.name.text === 'length')
   ) {
     // A dynamic-shape write goes through the shape table (docs/VALUE.md §4.10). The compound and
@@ -5881,7 +5884,8 @@ function lowerExpression(
     !isMatchReceiver(node.expression, checker) &&
     (targetIsDynamic(node.expression, checker, bindings) ||
       frontendTypes.isFunctionValueMember(node.expression, node.name.text, checker) ||
-      frontendTypes.isUndeclaredMemberRead(node, checker))
+      frontendTypes.isUndeclaredMemberRead(node, checker) ||
+      frontendTypes.isOrdinaryObjectOverflowMember(node, checker))
   ) {
     return lowerDynamicRead(node, sourceFile, checker, bindings, diagnostics);
   }
@@ -6777,7 +6781,15 @@ function lowerExpression(
         span,
         value: '',
       };
-      return { kind: 'error-new', type: errorHType(errorCtor), span, ctor: errorCtor, arg };
+      const options = args[1];
+      return {
+        kind: 'error-new',
+        type: errorHType(errorCtor),
+        span,
+        ctor: errorCtor,
+        arg,
+        ...(options === undefined ? {} : { options }),
+      };
     }
     // `new Uint8Array(...)` / `new ArrayBuffer(n)`: one TYPED_OPS row each, padded to the row's
     // arity -- every constructor form reads an absent argument as `undefined` (plan.md T11.1).
@@ -8199,7 +8211,9 @@ function lowerDynMethodCall(
   const functionMember = frontendTypes.isFunctionValueMember(obj, expr.name.text, checker);
   // `info.cb()` where `cb` was grown onto a fixed object: the overflow table holds it, and its
   // result is Unknown for the same reason (docs/VALUE.md §4.24).
-  const grown = frontendTypes.isUndeclaredMemberRead(expr, checker);
+  const grown =
+    frontendTypes.isUndeclaredMemberRead(expr, checker) ||
+    frontendTypes.isOrdinaryObjectOverflowMember(expr, checker);
   // `f.call(t, ...)` / `f.apply(t, list)` / `f.bind(t, ...)` on a plain function: the runtime
   // answers the three names on every closure, and the result -- what `f` returns, or the bound
   // function -- is read as Unknown.
