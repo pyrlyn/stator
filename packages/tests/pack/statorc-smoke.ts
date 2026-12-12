@@ -2,7 +2,7 @@
  * install the tarball outside the workspace, and exercise the CLI and `statorc/api`. Does not
  * publish to a registry. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, platform, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,14 +59,38 @@ function cleanBundles(): void {
   }
 }
 
+/** The workspace keeps `statorc/api` on source; a packed install must resolve compiled JS only. */
+function withPackedManifest<T>(run: () => T): T {
+  const pkgPath = join(COMPILER_PKG, 'package.json');
+  const original = readFileSync(pkgPath, 'utf8');
+  const parsed: { exports?: Record<string, string> } = JSON.parse(original) as {
+    exports?: Record<string, string>;
+  };
+  const packed = {
+    ...parsed,
+    exports: {
+      './api': './dist/api.js',
+      './package.json': './package.json',
+    },
+  };
+  writeFileSync(pkgPath, `${JSON.stringify(packed, null, 2)}\n`);
+  try {
+    return run();
+  } finally {
+    writeFileSync(pkgPath, original);
+  }
+}
+
 function packTarball(): string {
-  const out = execFileSync('npm', ['pack', '--pack-destination', tmpdir()], {
-    cwd: COMPILER_PKG,
-    encoding: 'utf8',
-  }).trim();
-  const file = out.split('\n').at(-1)?.trim() ?? out;
-  if (!file.endsWith('.tgz')) throw new Error(`npm pack returned unexpected output: ${out}`);
-  return join(tmpdir(), file);
+  return withPackedManifest(() => {
+    const out = execFileSync('npm', ['pack', '--pack-destination', tmpdir()], {
+      cwd: COMPILER_PKG,
+      encoding: 'utf8',
+    }).trim();
+    const file = out.split('\n').at(-1)?.trim() ?? out;
+    if (!file.endsWith('.tgz')) throw new Error(`npm pack returned unexpected output: ${out}`);
+    return join(tmpdir(), file);
+  });
 }
 
 function smokeInstalled(tarball: string): void {

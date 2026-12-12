@@ -16,7 +16,7 @@
   ],
   "type": "module",
   "exports": {
-    "./api": "./dist/api.js",
+    "./api": "./src/api.ts",
     "./package.json": "./package.json"
   },
   "engines": {

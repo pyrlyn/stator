@@ -89,8 +89,10 @@ which host must build it.
 
 Smoke test: `pnpm run test:pack` (after `pnpm run runtime`) packs `statorc`, installs the tarball in a
 temporary project outside the workspace, runs `stator --help`, `import('statorc/api')`, and a small
-`stator build`. It writes `packages/tests/pack/last-smoke.json` (gitignored) with the tarball path,
-host id, and any built Zig CLI help lines present locally.
+`stator build`. The workspace keeps `statorc/api` on `./src/api.ts` for typecheck and vitest; the
+pack step temporarily rewrites `exports` to `./dist/api.js` so the tarball matches a built install
+without shipping `src/`. It writes `packages/tests/pack/last-smoke.json` (gitignored) with the
+tarball path, host id, and any built Zig CLI help lines present locally.
 
 Environment overrides for a packed `statorc` install match development: `STATOR_RUNTIME_ROOT`,
 `STATOR_STD_ROOT`, and `STATOR_NODE_ROOT` replace the bundled copies when set.
@@ -406,4 +408,4 @@ These arrive with the phase that needs them; do not add them to CI before that:
 - **Test262 corpus** — fetched on demand (`pnpm run test262:fetch`) into `tests/test262/corpus/` or `$STATOR_TEST262`. The runner, pin, and ratchet are in-tree; `pnpm run test262` is a CI heartbeat, not part of `pnpm run ci`.
 - **Node test suite corpus** — the `test/parallel` files `tests/node-suite/expectations.json` selects, fetched from the tag in `tests/node-suite/pin.json` (the `.node-version` Node) into `tests/node-suite/corpus/` or `$STATOR_NODE_SUITE` by `pnpm run test:node-suite`, which then runs them through vitest (plan.md §11c T11.7). Not part of `pnpm run ci` (it needs the network); `ci` checks the expectations file's shape in `unit/node-suite.test.ts` and its counts in `docs/NODE.md`.
   - **Pool width (`STATOR_TEST_JOBS`)** — `packages/tests/support/parallel.ts` runs compile/execute work on a fixed-size pool. Default width is `os.availableParallelism()` (one slot per logical core). Set `STATOR_TEST_JOBS=N` to override: raise it on a quiet machine with headroom, lower it (`1` forces serial) when debugging a flaky failure or when sharing a CI box that must not be saturated.
-  - **Results JSON** — compact by default; `--pretty-results` or `STATOR_TEST262_PRETTY=1` for indented output. `STATOR_TEST262_WRITE_RESULTS=0` skips writing the big file for local scratch (CI shards must still write — leave unset there).
+  - **Results JSON** — compact by de
