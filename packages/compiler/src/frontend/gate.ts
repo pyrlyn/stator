@@ -2268,6 +2268,13 @@ function isAssignableTarget(node: ts.Expression, checker: ts.TypeChecker, mode: 
   // `a.length = n` resizes an array (ECMA-262 §10.4.2.4): shrinking drops the tail, a non-uint32
   // is a RangeError, and growing would create holes, which the runtime refuses (STA2002) as it
   // refuses a write past the end (plan-notes 310).
+  if (
+    mode === 'js' &&
+    ts.isPropertyAccessExpression(node) &&
+    frontendTypes.isOrdinaryObjectOverflowMemberName(node.expression, node.name.text, checker)
+  ) {
+    return true;
+  }
   return (
     shape.kind === 'unknown' ||
     (shape.kind === 'array' && node.name.text === 'length') ||
@@ -3469,6 +3476,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
               5,
             )
           : { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(callee, typeChecker)) {
+        return { kind: 'accept' };
       }
       return notYet('method calls are not yet supported', 5);
     }
@@ -5619,9 +5629,10 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
     if (args.some((argument) => ts.isSpreadElement(argument))) {
       return notYet('a spread argument to an Error constructor is not yet supported', 5);
     }
-    return args.length <= 1
-      ? { kind: 'accept' }
-      : notYet('the Error constructor options argument is not yet supported', 5);
+    if (args.length > 2) {
+      return notYet('the Error constructor options argument is not yet supported', 5);
+    }
+    return { kind: 'accept' };
   }
   // `new RegExp(p, f)` and `new Array(n)` answer what the call without `new` answers (§22.2.4.1,
   // §23.1.1.1), so they are the same node. `new String(x)` and its siblings are wrapper OBJECTS,
@@ -5629,6 +5640,16 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   const global = globalFunctionOf(node.expression, checker);
   if (global === 'RegExp' || global === 'Array') {
     return gateGlobalArguments(global, node, checker);
+  }
+  // `new Proxy(target, handler)` is Phase 8's dynamic tier (STA1203), not the generic constructor
+  // refusal — Proxy is a lib global the lowering does not model yet.
+  if (ts.isIdentifier(node.expression) && isGlobalNamed(node.expression, checker, 'Proxy')) {
+    return {
+      kind: 'not-yet',
+      code: 'STA1203',
+      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
+      phase: 8,
+    };
   }
   // `new F(...)` on an ordinary function, or on a value of unknown type -- tsc's
   // `new (NodeConstructor || (NodeConstructor = getNodeConstructor()))(kind)` -- constructs
@@ -6450,6 +6471,9 @@ function gateMemberAccess(
       // answers `undefined` until a write grows it (docs/VALUE.md §4.24). Calling it is a
       // get-then-call on the Unknown that read answers.
       if (mode === 'js' && frontendTypes.isUndeclaredMemberRead(access, checker)) {
+        return { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(access, checker)) {
         return { kind: 'accept' };
       }
       return notYet('a property that is not a field of the shape is not yet supported', 5);
