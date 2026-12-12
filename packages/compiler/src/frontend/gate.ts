@@ -2854,6 +2854,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
   if (globalFunction !== undefined) {
     return gateGlobalArguments(globalFunction, call, typeChecker);
   }
+  if (ts.isPropertyAccessExpression(callee) && isWebAssemblyExpr(callee.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
+  }
 
   // Two property-access callees, each its own HIR node: `console.log`, and a method of a class
   // this subset lays out. Anything else -- a method on a built-in, on an object literal, on an
@@ -5963,11 +5966,23 @@ function superValueHasReceiver(access: ts.PropertyAccessExpression): boolean {
 /** `o.x` and `o.m` on a class instance. A name the class does not declare cannot reach here — the
  * checker rejects it first — so the only question is whether the class itself is one this subset
  * lays out. */
+/** `WebAssembly` or `WebAssembly.*` — not installed by `jsrt_init`; refuse before link. */
+function isWebAssemblyExpr(expr: ts.Expression): boolean {
+  let current: ts.Expression = expr;
+  while (ts.isPropertyAccessExpression(current)) {
+    current = current.expression;
+  }
+  return ts.isIdentifier(current) && current.text === 'WebAssembly';
+}
+
 function gateMemberAccess(
   access: ts.PropertyAccessExpression,
   checker: ts.TypeChecker,
   mode: Mode,
 ): GateResult {
+  if (isWebAssemblyExpr(access.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
+  }
   // `Symbol.iterator` as a computed class-method name is the well-known iterator, not a stored
   // symbol value. Any other property of `Symbol` (and `Symbol.iterator` as a value) is STA1212 —
   // except `u[Symbol.iterator]` as an element key, which the element gate owns: a known
