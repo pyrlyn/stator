@@ -7,10 +7,10 @@
 //   one-shot, and the answer is the same;
 // - arguments are not type-checked (`ERR_INVALID_ARG_TYPE`), a `DataView` is not data, and
 //   `copy` and `createHash` ignore their `options` (`outputLength` is for XOF digests only);
-// - the rest of `node:crypto` (`randomBytes`, `createHmac`, ciphers, keys, `webcrypto`, …) has
-//   not landed.
+// - the rest of `node:crypto` (`createHmac`, ciphers, keys, `webcrypto`, …) has not landed;
+// - `randomBytes` is `std/hash.randomBytes`; `randomUUID` formats RFC 4122 v4 from it.
 
-import { md5, sha1, sha256 } from 'std/hash';
+import { md5, randomBytes, sha1, sha256 } from 'std/hash';
 import { Buffer } from './buffer.ts';
 import { decodeBytes, encodeText, normalizeEncoding } from './encoding.ts';
 import { NodeError } from './errors.ts';
@@ -119,6 +119,25 @@ export class Hash {
     const canonical = encoding === undefined ? undefined : normalizeEncoding(encoding);
     return canonical === undefined ? Buffer.copyBytesFrom(bytes) : decodeBytes(bytes, canonical);
   }
+}
+
+const UUID_HEX = '0123456789abcdef';
+
+/** RFC 4122 version-4 UUID using `randomBytes(16)`, as Node's `randomUUID` does. */
+export function randomUUID(): string {
+  const bytes = randomBytes(16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i]!;
+    if (i === 4 || i === 6 || i === 8 || i === 10) {
+      out += '-';
+    }
+    out += UUID_HEX.charAt(byte >> 4);
+    out += UUID_HEX.charAt(byte & 0x0f);
+  }
+  return out;
 }
 
 export function createHash(algorithm: string): Hash {

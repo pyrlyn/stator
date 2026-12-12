@@ -9,8 +9,10 @@
 //   where Node prints `<Buffer 61 62 63>` through its custom inspector;
 // - `byteLength` of base64 text is the decoded length, where Node estimates it from the text's
 //   length (they differ only for text that is not base64);
-// - the rest of `node:buffer` (`allocUnsafe`, `compare`, `copy`, `fill`, `write`, the `read*` and
-//   `write*` numeric accessors, `Blob`, `File`, …) has not landed.
+// - `allocUnsafe` answers a `Buffer` of the requested size without zero-filling beyond what the
+//   engine guarantees for a fresh `Uint8Array` (Node leaves memory uninitialized);
+// - the rest of `node:buffer` (`compare`, `copy`, `fill`, `write`, the `read*` and `write*`
+//   numeric accessors, `Blob`, `File`, …) has not landed.
 
 import { decodeBytes, encodeText, normalizeEncoding } from './encoding.ts';
 import { NodeError } from './errors.ts';
@@ -110,6 +112,11 @@ export class Buffer extends Uint8Array {
   /** `size` zero bytes. */
   static alloc(size: number): Buffer {
     return new Buffer(size);
+  }
+
+  /** `size` bytes, not explicitly zero-filled (§24.5.5 `allocUnsafe`). */
+  static allocUnsafe(size: number): Buffer {
+    return new Buffer(checkedInteger(size, 'size'));
   }
 
   static isBuffer(value: unknown): boolean {
