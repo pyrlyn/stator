@@ -1753,12 +1753,29 @@ function spellingShadowsArguments(
 }
 
 /** The nearest non-arrow function enclosing `node`, if any. */
-function argumentsBindingFunction(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
-  const fn = enclosingFunction(node);
-  if (fn === undefined || ts.isArrowFunction(fn)) {
-    return undefined;
+function argumentsBindingFunction(
+  node: ts.Node,
+):
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration
+  | ts.ConstructorDeclaration
+  | ts.GetAccessorDeclaration
+  | ts.SetAccessorDeclaration
+  | ts.FunctionExpression
+  | undefined {
+  for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
+    if (
+      ts.isFunctionDeclaration(n) ||
+      ts.isMethodDeclaration(n) ||
+      ts.isConstructorDeclaration(n) ||
+      ts.isGetAccessorDeclaration(n) ||
+      ts.isSetAccessorDeclaration(n) ||
+      ts.isFunctionExpression(n)
+    ) {
+      return n;
+    }
   }
-  return fn;
+  return undefined;
 }
 
 /** Whether a read of a `let`/`const` binding sits in that binding's own initializer, inside a
