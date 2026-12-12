@@ -21,8 +21,7 @@
     "**/.zig-cache/**",
     "**/*.test.ts",
     "docs/architecture/**",
-    "docs/brand/**",
-    "site/**"
+    "docs/brand/**"
   ],
   "format": ["typescript", "tsx", "javascript", "c", "zig"],
   "ignoreIdentifiers": true,
