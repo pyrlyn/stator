@@ -6651,10 +6651,19 @@ function gateForOf(statement: ts.ForOfStatement, mode: Mode, checker: ts.TypeChe
     return notYet('for-of over a member or pattern target is not yet supported', 5);
   }
   const [declaration] = initializer.declarations;
-  if (declaration === undefined || !ts.isIdentifier(declaration.name)) {
+  if (declaration === undefined) {
     return notYet('destructuring in a for-of binding is not yet supported', 6);
   }
-  return { kind: 'accept' };
+  if (ts.isIdentifier(declaration.name)) {
+    return { kind: 'accept' };
+  }
+  if (
+    mode === 'js' &&
+    (ts.isArrayBindingPattern(declaration.name) || ts.isObjectBindingPattern(declaration.name))
+  ) {
+    return { kind: 'accept' };
+  }
+  return notYet('destructuring in a for-of binding is not yet supported', 6);
 }
 
 /** The whole Math surface (§21.3.2), complete as of plan-notes 119. The approximated

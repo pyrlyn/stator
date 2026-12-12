@@ -2686,7 +2686,7 @@ function lowerForOf(
     };
   }
   const declaration = ts.isVariableDeclarationList(list) ? list.declarations[0] : undefined;
-  if (declaration === undefined || !ts.isIdentifier(declaration.name)) {
+  if (declaration === undefined) {
     diagnostics.push(
       lowerDiagnostic(
         node,
@@ -2697,6 +2697,50 @@ function lowerForOf(
       ),
     );
     return null;
+  }
+  const listDeclKind: 'let' | 'const' =
+    (list.flags & ts.NodeFlags.Const) !== 0 ? 'const' : 'let';
+  if (!ts.isIdentifier(declaration.name)) {
+    const span = nodeSpan(node, sourceFile);
+    const temp = nextBindTemp();
+    const elementType = forOfElementType(
+      dispatched.type,
+      peeled === undefined ? 'identity' : peeled.view,
+    );
+    const outerScope = bindings.child();
+    outerScope.set(temp, elementType);
+    const inner = outerScope.child();
+    const tempId: Identifier = { kind: 'identifier', type: elementType, span, name: temp };
+    const unpack = lowerBindingPattern(
+      declaration.name,
+      tempId,
+      listDeclKind,
+      declaration,
+      sourceFile,
+      checker,
+      inner,
+      diagnostics,
+    );
+    if (unpack === null) {
+      return null;
+    }
+    bindPatternNames(declaration.name, checker, inner);
+    const body = lowerBody(node.statement, sourceFile, checker, inner, diagnostics);
+    if (!body) {
+      return null;
+    }
+    return {
+      kind: 'for-of-statement',
+      type: H_UNDEFINED,
+      span,
+      binding: temp,
+      declKind: 'const',
+      iterable: dispatched,
+      view: peeled === undefined ? 'identity' : peeled.view,
+      body: { ...body, statements: [...unpack, ...body.statements] },
+      ...(label !== undefined && { label }),
+      ...(loopNeedsPerIterationEnv(node, checker) && { perIterationEnv: true as const }),
+    };
   }
 
   const binding = declaration.name.text;
