@@ -75,6 +75,26 @@ os      Darwin 25.5.0 arm64
 
 CI runs Linux (x64 `ubuntu-26.04`, arm64 `ubuntu-24.04-arm`), macOS (arm64, `macos-26`) and, for the TypeScript half, Windows (x64 `windows-2025`, arm64 `windows-11-arm`).
 
+## Install surfaces (not registry-published)
+
+Stator ships several installable artifacts; nothing in this repository publishes them to npm or
+GitHub Releases yet. The table below is the supported contract for what each surface contains and
+which host must build it.
+
+| Surface | Artifact | Host prerequisites | Verified platforms |
+| --- | --- | --- | --- |
+| AOT CLI and library (`statorc`) | `npm pack` tarball of `packages/compiler` after `pnpm run build` and a `pnpm run runtime` build; bundles `runtime/`, `std/`, and `node/` beside `dist/` | Node `>=24` (exact pin in `.node-version` for CI), LLVM clang `21.1.8`, `just`, and the built `libjsrt.a` / `libjsrt_std.a` archives staged into the tarball | Linux x64/arm64 and macOS arm64 CI (`compile jobs smoke` runs `pnpm run test:pack` after the runtime build). Windows can use the TypeScript compiler half only; a prebuilt native runtime for Windows is **not** claimed until independently verified. |
+| TS→JS checker (`stator-transpiler`) | `zig build` in `packages/transpiler` → `zig-out/bin/stator-transpiler` | Zig `0.17.1` (Unix); `typescript` `lib.*.d.ts` from the devDependency pin or `STATOR_TRANSPILER_LIB` | Built on every CI frontend leg via `pnpm run typecheck` |
+| Phase-14 engine (`stator-engine`) | `just -f packages/engine/justfile interp` → `packages/engine/build/bin/stator-engine` and `libjsrt_interp.a` | Same clang/Zig pins as the runtime; requires `pnpm run runtime` first | `zig suites` and `pnpm run interp:test` on Linux CI |
+
+Smoke test: `pnpm run test:pack` (after `pnpm run runtime`) packs `statorc`, installs the tarball in a
+temporary project outside the workspace, runs `stator --help`, `import('statorc/api')`, and a small
+`stator build`. It writes `packages/tests/pack/last-smoke.json` (gitignored) with the tarball path,
+host id, and any built Zig CLI help lines present locally.
+
+Environment overrides for a packed `statorc` install match development: `STATOR_RUNTIME_ROOT`,
+`STATOR_STD_ROOT`, and `STATOR_NODE_ROOT` replace the bundled copies when set.
+
 ## Commands
 
 ```
@@ -96,6 +116,7 @@ pnpm run test262                 # Test262 slice against the pin in tests/test26
 pnpm run test:node-suite         # Node's own test/parallel slice (tests/node-suite/pin.json) through vitest
 pnpm run differential            # fuzzer vs Node (failures land in packages/tests/differential/failures/)
 pnpm run bench:record            # time every bench program in both modes; fails a geomean or per-program regression; refresh packages/tests/bench/baseline.json (this machine only)
+pnpm run test:pack               # pack and smoke-install the statorc tarball outside the workspace (requires runtime build; see Install surfaces)
 just -f packages/runtime/justfile -d packages/runtime runtime          # packages/runtime/build/libjsrt.a          (clang -O2, -Werror; thin LTO where the linker allows)
 just -f packages/runtime/justfile -d packages/runtime runtime-asan     # packages/runtime/build-asan/libjsrt.a     (-fsanitize=address,undefined -O1 -g)
 just -f packages/runtime/justfile -d packages/runtime runtime-intl     # packages/runtime/build-intl/libjsrt.a     (ICU feature build)
