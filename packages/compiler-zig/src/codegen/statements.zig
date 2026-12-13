@@ -297,6 +297,7 @@ fn emitReturn(e: *Emitter, s: *const nodes.ReturnStatement) Error!void {
     const slot = try e.slotAt(e.return_slot);
     const value_expr = s.value orelse {
         if (e.try_finally_stack.items.len == 0) {
+            if (e.inAsyncGenerator()) return e.emitAsyncGeneratorSettle("JSRT_UNDEFINED", s.span);
             if (e.in_async) return e.emitAsyncSettle("jsrt_async_return", "JSRT_UNDEFINED", s.span);
             if (e.in_generator) return e.emitGeneratorSettle("JSRT_UNDEFINED", s.span);
             try e.appendLine("JSRT_FRAME_POP();", s.span);
@@ -314,6 +315,10 @@ fn emitReturn(e: *Emitter, s: *const nodes.ReturnStatement) Error!void {
     }
     // Evaluate into a rooted slot first, pop second, read third: popping earlier would run the
     // expression's allocations with this frame's locals invisible to the collector.
+    if (e.inAsyncGenerator()) {
+        try e.line(s.span, "{s} = {s};", .{ slot, value });
+        return e.emitAsyncGeneratorSettle(slot, s.span);
+    }
     if (e.in_async) {
         try e.line(s.span, "{s} = {s};", .{ slot, value });
         return e.emitAsyncSettle("jsrt_async_return", slot, s.span);
@@ -601,6 +606,7 @@ pub fn emitReturnJump(e: *Emitter, span: Span) Error!void {
     const scope = e.try_finally_stack.getLastOrNull() orelse {
         try e.commitIterEnvs(0, span);
         const slot = try e.slotAt(e.return_slot);
+        if (e.inAsyncGenerator()) return e.emitAsyncGeneratorSettle(slot, span);
         if (e.in_async) return e.emitAsyncSettle("jsrt_async_return", slot, span);
         if (e.in_generator) return e.emitGeneratorSettle(slot, span);
         const handoff = if (e.threaded()) try e.fmt("jsrt_gc_handoff({s}), ", .{slot}) else "";

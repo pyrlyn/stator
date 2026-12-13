@@ -279,7 +279,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
                 }
             }
         },
-        inline .date_new, .error_new, .json_parse, .json_stringify, .promise_static => |x| try countOne(e, x, x.arg),
+        .error_new => |x| {
+            try claimSlots(e, &e.call_slots, x, if (x.options != null) 2 else 1);
+            try e.countExpression(x.arg);
+            if (x.options) |opts| try e.countExpression(opts);
+        },
+        inline .date_new, .json_parse, .json_stringify, .promise_static => |x| try countOne(e, x, x.arg),
         inline .await, .yield => |x| try countSuspend(e, x, x.value),
         .promise_construct => |x| try countOne(e, x, x.executor),
         inline .date_components, .date_static, .global_call, .object_static, .typed_op => |x| try e.countRooted(x, null, x.args),

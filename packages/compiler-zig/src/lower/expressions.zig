@@ -470,6 +470,14 @@ fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
     if (gate_member.isRegExpReceiver(l.g, x.expr)) if (std.meta.stringToEnum(N.RegExpField, name)) |field| {
         return try fieldRead(l, .regexp_read, field, N.REGEXP_FIELDS.get(field).result, H_BOOLEAN, node, b);
     };
+    const proto = c.eql(name, "next") or c.eql(name, "return") or c.eql(name, "throw");
+    if (proto) {
+        const receiver_type = typeAt(l, x.expr, b);
+        if (receiver_type.* == .iterator or gate_member.isIteratorProtocolGeneratorReceiver(l.g, x.expr)) {
+            const target = try lowerExpression(l, x.expr, b);
+            return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
+        }
+    }
     if (c.eql(name, "length")) {
         const operand = try lowerExpression(l, x.expr, b);
         return @import("patterns.zig").lengthRead(l, operand, l.span(node));

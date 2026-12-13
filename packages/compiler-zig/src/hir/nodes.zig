@@ -841,6 +841,7 @@ pub fn errorDescriptor(ctor: ErrorClass) []const u8 {
 const error_fields = [_]types.HField{
     .{ .name = "name", .type = H_STRING },
     .{ .name = "message", .type = H_STRING },
+    .{ .name = "cause", .type = hUnknown(false) },
 };
 
 const error_types = blk: {
@@ -863,7 +864,13 @@ pub fn errorHType(ctor: ErrorClass) *const HType {
     return error_types.getPtrConst(ctor);
 }
 
-pub const ErrorNew = struct { type: *const HType, span: Span, ctor: ErrorClass, arg: Expression };
+pub const ErrorNew = struct {
+    type: *const HType,
+    span: Span,
+    ctor: ErrorClass,
+    arg: Expression,
+    options: ?Expression = null,
+};
 
 /// The name is a string because there is no binding to point at, which is the condition modelled.
 pub const ReferenceErrorRead = struct { type: *const HType, span: Span, name: []const u8 };

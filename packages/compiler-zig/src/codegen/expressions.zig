@@ -242,9 +242,9 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             _ = try e.sequenceAssign(&parts, x.sent, x.span, base + 1);
             try e.flushParts(&parts, x.span);
             const step = switch (x.op) {
-                .next => "jsrt_iterator_next",
-                .@"return" => "jsrt_generator_close",
-                .throw => "jsrt_generator_throw",
+                .next => "jsrt_protocol_next",
+                .@"return" => "jsrt_protocol_close",
+                .throw => "jsrt_protocol_throw",
             };
             const result = try e.slotAt(base);
             return assignChecked(e, x.span, result, try e.fmt("{s}({s}, {s})", .{ step, result, try e.slotAt(base + 1) }));
@@ -340,8 +340,15 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .date_new => |x| return emitUnaryCall(e, x, "date-new", "jsrt_date_from_value", "", false),
         .error_new => |x| {
+            const base = e.call_slots.get(x) orelse return e.fail("error-new was not registered during counting", .{});
             const leading = try e.fmt("&{s}, ", .{nodes.errorDescriptor(x.ctor)});
-            return emitUnaryCall(e, x, "error-new", "jsrt_error_new", leading, false);
+            var parts: Parts = .empty;
+            var flushed = try e.sequenceAssign(&parts, x.arg, x.span, base);
+            const options_slot = if (x.options != null) try e.slotAt(base + 1) else "JSRT_UNDEFINED";
+            if (x.options) |opts| flushed = (try e.sequenceAssign(&parts, opts, x.span, base + 1)) or flushed;
+            const msg_slot = try e.slotAt(base);
+            const op = try e.fmt("jsrt_error_new_ex({s}{s}, {s})", .{ leading, msg_slot, options_slot });
+            return e.finishOp(&parts, base, op, x.span, flushed, false);
         },
         .json_parse => |x| return emitUnaryCall(e, x, "json-parse", "jsrt_json_parse", "", false),
         .json_stringify => |x| return emitUnaryCall(e, x, "json-stringify", "jsrt_json_stringify", "", true),
@@ -445,7 +452,8 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .await => |x| {
             if (!e.in_async) return e.fail("await outside an async function; the gate should have caught it", .{});
-            const park = try e.fmt("jsrt_await(_jsrt_self, {s});", .{try e.suspendSlot(expr)});
+            const park_fn = if (e.inAsyncGenerator()) "jsrt_ag_await" else "jsrt_await";
+            const park = try e.fmt("{s}(_jsrt_self, {s});", .{ park_fn, try e.suspendSlot(expr) });
             const at = try e.emitPark(expr, x.value, park);
             try e.line(x.span, "if (_jsrt_err) {{ jsrt_throw(_jsrt_v); goto {s}; }}", .{try e.currentPad()});
             try e.line(x.span, "{s} = _jsrt_v;", .{at});
@@ -453,7 +461,8 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .yield => |x| {
             if (!e.in_generator) return e.fail("yield outside a generator; the gate should have caught it", .{});
-            const park = try e.fmt("jsrt_generator_yield(_jsrt_self, {s});", .{try e.suspendSlot(expr)});
+            const park_fn = if (e.inAsyncGenerator()) "jsrt_ag_yield" else "jsrt_generator_yield";
+            const park = try e.fmt("{s}(_jsrt_self, {s});", .{ park_fn, try e.suspendSlot(expr) });
             const at = try e.emitPark(expr, x.value, park);
             try e.openBlock("if (_jsrt_self->inject == JSRT_GEN_INJECT_THROW) {", x.span);
             try e.appendLine("_jsrt_self->inject = JSRT_GEN_INJECT_NONE;", x.span);

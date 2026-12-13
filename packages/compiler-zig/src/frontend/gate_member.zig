@@ -294,7 +294,9 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         return g.notYet("a member read through a class object is not yet supported", 5);
     }
     if (hir(g, receiver).* == .iterator) {
-        return if (is_callee and (eql(name, "next") or eql(name, "return") or eql(name, "throw")))
+        const proto = eql(name, "next") or eql(name, "return") or eql(name, "throw");
+        if (proto and isIteratorProtocolGeneratorReceiver(g, receiver) and !is_callee) return accept;
+        return if (is_callee and proto)
             accept
         else
             g.notYet(g.fmt("Iterator.{s} as a value is not yet supported", .{name}), 5);
@@ -469,6 +471,14 @@ pub fn isMatchReceiver(g: *Gate, expression: *Node) bool {
 
 pub fn isGeneratorReceiver(g: *Gate, expression: *Node) bool {
     return isDeclaredBuiltin(g, expression, &.{"Generator"});
+}
+
+pub fn isAsyncGeneratorReceiver(g: *Gate, expression: *Node) bool {
+    return isDeclaredBuiltin(g, expression, &.{"AsyncGenerator"});
+}
+
+pub fn isIteratorProtocolGeneratorReceiver(g: *Gate, expression: *Node) bool {
+    return isGeneratorReceiver(g, expression) or isAsyncGeneratorReceiver(g, expression);
 }
 
 pub fn isVarDeclarationList(list: *const Node) bool {

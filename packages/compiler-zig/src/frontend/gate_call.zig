@@ -380,7 +380,7 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
     }
     if (eql(name, "next") or eql(name, "return") or eql(name, "throw")) {
         if (hirKind(g, receiver) == .iterator) {
-            if (!eql(name, "next") and !member.isGeneratorReceiver(g, receiver)) {
+            if (!eql(name, "next") and !member.isIteratorProtocolGeneratorReceiver(g, receiver)) {
                 return g.notYet(g.fmt("Iterator.{s} on a specialized iterator is not yet supported", .{name}), 5);
             }
             return if (args.len <= 1) accept else g.notYet(g.fmt("Iterator.{s} with more than one argument is not yet supported", .{name}), 5);
