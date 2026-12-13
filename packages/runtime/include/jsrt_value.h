@@ -939,14 +939,30 @@ jsrt_value jsrt_reference_error(const char *name);
  * `jsrt_instanceof` does. A user subclass of Error keeps its own descriptor (with `parent`
  * linking to a standard class), so the compare stays on the builtin descriptors only and
  * `jsrt_error_to_string` keeps using slots 0/1 on exactly those five layouts. */
-static inline bool jsrt_is_error(jsrt_value v) {
-  if (!jsrt_is(v, JSRT_TAG_OBJECT)) {
-    return false;
-  }
-  const JSRTClass *cls = jsrt_as_object(v)->cls;
+static inline bool jsrt_is_error_class(const JSRTClass *cls) {
   return cls == &jsrt_class_error || cls == &jsrt_class_type_error ||
          cls == &jsrt_class_range_error || cls == &jsrt_class_reference_error ||
          cls == &jsrt_class_syntax_error;
+}
+
+static inline bool jsrt_is_error(jsrt_value v) {
+  return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_is_error_class(jsrt_as_object(v)->cls);
+}
+
+/* §20.5.1.1 installs `message` and `cause` with DefinePropertyOrThrow as non-enumerable, and
+ * `name` lives on the prototype, so no own-key walk (Object.keys, for-in, JSON.stringify, spread)
+ * may see the three error slots of a standard error. Only the five builtin layouts: a user
+ * subclass's `this.name = …` is an ordinary enumerable write Node shows too. */
+static inline bool jsrt_error_slot_hidden(const JSRTClass *cls, uint32_t slot) {
+  return slot <= JSRT_ERROR_SLOT_CAUSE && jsrt_is_error_class(cls);
+}
+
+/* §20.5.8.1 InstallErrorCause defines `cause` only when the options bag HAS one. The slot cannot
+ * hold JSRT_HOLE -- typed code reads it as a plain field -- so an undefined slot reads as absent;
+ * `new Error(m, { cause: undefined })` is the one case that answers `'cause' in e` wrongly. */
+static inline bool jsrt_error_slot_absent(const JSRTObject *object, uint32_t slot) {
+  return slot == JSRT_ERROR_SLOT_CAUSE && jsrt_is_error_class(object->cls) &&
+         object->fields[slot] == JSRT_UNDEFINED;
 }
 
 /* `Error.prototype.toString` without the method (§20.5.3.4): `name` + `": "` + `message`,

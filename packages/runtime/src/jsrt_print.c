@@ -861,7 +861,21 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
   /* The null-prototype object §22.2.7.2 builds for `groups` prints Node's marker where a class name
    * would go -- `[Object: null prototype] { w: 'a' }` -- and it counts toward the line budget the
    * same way. Every other nameless object (a literal, a plain dynamic object) still prints bare. */
-  const char *const name = cls == &jsrt_class_null_proto  ? "[Object: null prototype]"
+  /* A standard error has no stack here, and Node's inspect of a stackless error is
+   * `[Error: msg]` in the class name's place, its own keys and a `[cause]` entry braced after it
+   * -- the slots themselves are hidden from the walk below (jsrt_error_slot_hidden). */
+  const bool error = jsrt_is_error_class(cls);
+  JSRTBuf error_label;
+  jsrt_buf_init(&error_label);
+  if (error) {
+    jsrt_buf_putc(&error_label, '[');
+    append_string(&error_label, (const JSString *)jsrt_ptr(jsrt_error_to_string(v)));
+    jsrt_buf_putc(&error_label, ']');
+    jsrt_buf_putc(&error_label, '\0');
+  }
+  const size_t cause_entry = error && !jsrt_error_slot_absent(o, JSRT_ERROR_SLOT_CAUSE) ? 1 : 0;
+  const char *const name = error                         ? error_label.data
+                           : cls == &jsrt_class_null_proto ? "[Object: null prototype]"
                            : cls->name[0] != '\0'         ? cls->name
                            : dyn != NULL                  ? dynobj_constructor_name(v)
                                                           : NULL;
@@ -884,7 +898,7 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
   } else {
     uint32_t fixed_count = 0;
     fixed_order = jsrt_fixed_key_order(cls, &fixed_count);
-    count = fixed_count + extras_count;
+    count = fixed_count + cause_entry + extras_count;
   }
 
   /* Emptiness first, like inspect_array: Node prints `{}` and `C {}` in full past the depth cap
@@ -893,9 +907,13 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
     free(fixed_order);
     if (named) {
       jsrt_buf_puts(out, name);
-      jsrt_buf_putc(out, ' ');
+      if (!error) {
+        jsrt_buf_puts(out, " {}");
+      }
+    } else {
+      jsrt_buf_puts(out, "{}");
     }
-    jsrt_buf_puts(out, "{}");
+    jsrt_buf_free(&error_label);
     return;
   }
 
@@ -903,9 +921,14 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
     /* `[Deep]`, not `[Object]`: past the cap Node still names the constructor it stopped at --
      * and for a literal, which has no constructor, that name IS `Object`. */
     free(fixed_order);
-    jsrt_buf_putc(out, '[');
-    jsrt_buf_puts(out, named ? name : "Object");
-    jsrt_buf_putc(out, ']');
+    if (error) {
+      jsrt_buf_puts(out, name);
+    } else {
+      jsrt_buf_putc(out, '[');
+      jsrt_buf_puts(out, named ? name : "Object");
+      jsrt_buf_putc(out, ']');
+    }
+    jsrt_buf_free(&error_label);
     return;
   }
 
@@ -918,7 +941,7 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
     /* fixed_order holds exactly the visible slots in enumeration order, so this loop runs once per
      * declared key with no skips, and the overflow table fills the rest -- `next` plus the
      * table's count and `count` agree at emit_braced. */
-    for (size_t i = 0; i < count - extras_count; i++) {
+    for (size_t i = 0; i < count - cause_entry - extras_count; i++) {
       /* Enumeration order, not slot order: integer indices first, then the insertion sequence
        * the layout's key_order records (jsrt_value.h, JSRTClass::key_order). */
       const uint32_t slot = fixed_order[i];
@@ -931,6 +954,12 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
       append_key(entry, cls->fields[slot]);
       jsrt_buf_puts(entry, ": ");
       inspect_value(entry, o->fields[slot], recurse + 1, indent + 2);
+    }
+    if (cause_entry != 0) {
+      JSRTBuf *entry = &entries[next++];
+      jsrt_buf_init(entry);
+      jsrt_buf_puts(entry, "[cause]: ");
+      inspect_value(entry, o->fields[JSRT_ERROR_SLOT_CAUSE], recurse + 1, indent + 2);
     }
     if (extras != NULL) {
       fill_dyn_entries(&entries[next], extras, extras_count, recurse, indent);
@@ -945,6 +974,7 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
     jsrt_buf_puts(out, name);
     jsrt_buf_putc(out, ' ');
   }
+  jsrt_buf_free(&error_label);
   emit_braced(out, entries, count, indent, prefix);
 }
 
