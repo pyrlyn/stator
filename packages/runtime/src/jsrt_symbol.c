@@ -13,13 +13,14 @@ bool jsrt_is_symbol(jsrt_value v) {
   if (!jsrt_is(v, JSRT_TAG_STRING)) {
     return false;
   }
-  char *key = jsrt_shape_key_ephemeral(v);
-  if (key == NULL) {
+  /* Read the UTF-16 prefix in place: `typeof` calls here on every string, and ordinary text may
+   * hold U+0000. `shape_key_ephemeral` rejects that code point because shape-table keys are
+   * NUL-terminated UTF-8; interned symbols are always ASCII `__@…` in UTF-16 units. */
+  if (jsrt_string_length(v) < 3) {
     return false;
   }
-  const bool answer = strncmp(key, "__@", 3) == 0;
-  free(key);
-  return answer;
+  return jsrt_string_char(v, 0) == '_' && jsrt_string_char(v, 1) == '_' &&
+         jsrt_string_char(v, 2) == '@';
 }
 
 static const char *symbol_description(const char *payload) {

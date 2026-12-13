@@ -11,6 +11,15 @@ import { strict as assert } from 'node:assert';
 import { test } from 'vitest';
 import { NATIVE_ONLY, compileAndRunRaw } from './helpers.ts';
 
+test('typeof on a string containing U+0000 answers string', NATIVE_ONLY, () => {
+  const run = compileAndRunRaw(
+    "const s = 'x\\u0000y';\nconsole.log(typeof s, s.length);\n",
+    'typeof-nul-string',
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, 'string 3\n');
+});
+
 test('unbounded recursion fails with a diagnostic, not SIGSEGV', NATIVE_ONLY, () => {
   const run = compileAndRunRaw(
     'function f(n: number): number { return n === 0 ? 0 : 1 + f(n - 1); }\nconsole.log(f(1000000));\n',
