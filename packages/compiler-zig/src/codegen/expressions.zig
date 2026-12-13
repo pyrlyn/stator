@@ -340,8 +340,15 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .date_new => |x| return emitUnaryCall(e, x, "date-new", "jsrt_date_from_value", "", false),
         .error_new => |x| {
+            const base = e.call_slots.get(x) orelse return e.fail("error-new was not registered during counting", .{});
             const leading = try e.fmt("&{s}, ", .{nodes.errorDescriptor(x.ctor)});
-            return emitUnaryCall(e, x, "error-new", "jsrt_error_new", leading, false);
+            var parts: Parts = .empty;
+            var flushed = try e.sequenceAssign(&parts, x.arg, x.span, base);
+            const options_slot = if (x.options != null) try e.slotAt(base + 1) else "JSRT_UNDEFINED";
+            if (x.options) |opts| flushed = (try e.sequenceAssign(&parts, opts, x.span, base + 1)) or flushed;
+            const msg_slot = try e.slotAt(base);
+            const op = try e.fmt("jsrt_error_new_ex({s}{s}, {s})", .{ leading, msg_slot, options_slot });
+            return e.finishOp(&parts, base, op, x.span, flushed, false);
         },
         .json_parse => |x| return emitUnaryCall(e, x, "json-parse", "jsrt_json_parse", "", false),
         .json_stringify => |x| return emitUnaryCall(e, x, "json-stringify", "jsrt_json_stringify", "", true),

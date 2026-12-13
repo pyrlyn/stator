@@ -827,7 +827,7 @@ const Verifier = struct {
             .regexp_op => |node| try self.regexpOp(node),
             .date_new => try self.reportIf(t.* != .date, "date-new", "STA4092", span, "new Date results in '{s}', not a Date", .{t}),
             .error_new => |node| {
-                // Pinned against the whole layout because `jsrt_error_new` writes slots by index.
+                // Pinned against the whole layout because `jsrt_error_new_ex` writes slots by index.
                 if (!hTypeEquals(t, nodes.errorHType(node.ctor))) {
                     const ctor = @tagName(node.ctor);
                     try self.report("error-new", "STA4095", span, "new {s} results in '{s}', not the {s} layout", .{ ctor, t, ctor });
