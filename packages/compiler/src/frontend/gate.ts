@@ -1350,6 +1350,29 @@ function gateIdentifier(
   // agree or the invariant above is broken again in the other direction.
   // `NaN` and `Infinity` join `undefined` in the by-name exemption: the lowering answers each
   // with a number literal, and cDoubleLiteral already spells both in C.
+  if (node.text === 'arguments' && isArgumentsPseudoReference(node)) {
+    const shadows = spellingShadowsArguments(symbol, typeChecker);
+    if (!shadows) {
+      if (mode === 'ts') {
+        return {
+          kind: 'never',
+          code: 'STA1105',
+          message:
+            'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
+        };
+      }
+      if (argumentsBindingFunction(node) !== undefined) {
+        return { kind: 'accept' };
+      }
+      return {
+        kind: 'not-yet',
+        code: 'STA1202',
+        message:
+          'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
+        phase: 5,
+      };
+    }
+  }
   if (
     symbol !== undefined &&
     node.text !== 'undefined' &&
@@ -1705,6 +1728,64 @@ function isGlobalReference(node: ts.Identifier): boolean {
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
   for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
     if (ts.isFunctionLike(n)) {
+      return n;
+    }
+  }
+  return undefined;
+}
+
+/** `call.arguments` names a TypeScript AST field, not the function-scoped pseudo-variable. */
+function isArgumentsPseudoReference(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (
+    (ts.isPropertyAccessExpression(parent) || ts.isPropertyAccessChain(parent)) &&
+    parent.name === node
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** An import, parameter, or local that reuses the name `arguments`, not the function pseudo. */
+function spellingShadowsArguments(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): boolean {
+  if (symbol === undefined) {
+    return false;
+  }
+  if (
+    symbol.declarations?.some(
+      (decl) =>
+        ts.isImportSpecifier(decl) || ts.isVariableDeclaration(decl) || ts.isParameter(decl),
+    )
+  ) {
+    return true;
+  }
+  if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+    const aliased = checker.getAliasedSymbol(symbol);
+    return aliased.declarations?.some((decl) => ts.isImportSpecifier(decl)) ?? false;
+  }
+  return false;
+}
+
+/** The nearest non-arrow function enclosing `node`, if any. */
+function argumentsBindingFunction(
+  node: ts.Node,
+):
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration
+  | ts.ConstructorDeclaration
+  | ts.GetAccessorDeclaration
+  | ts.SetAccessorDeclaration
+  | ts.FunctionExpression
+  | undefined {
+  for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
+    if (
+      ts.isFunctionDeclaration(n) ||
+      ts.isMethodDeclaration(n) ||
+      ts.isConstructorDeclaration(n) ||
+      ts.isGetAccessorDeclaration(n) ||
+      ts.isSetAccessorDeclaration(n) ||
+      ts.isFunctionExpression(n)
+    ) {
       return n;
     }
   }
