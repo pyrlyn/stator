@@ -15,7 +15,7 @@ import {
   INSTANCEOF_BUILTINS,
   isArrayReceiver,
   isDateReceiver,
-  isGeneratorReceiver,
+  isIteratorProtocolGeneratorReceiver,
   isGlobalDate,
   isGlobalJson,
   isGlobalMath,
@@ -5988,6 +5988,18 @@ function lowerExpression(
     return lengthRead(operand, nodeSpan(node, sourceFile));
   }
 
+  if (ts.isPropertyAccessExpression(node)) {
+    const proto =
+      node.name.text === 'next' || node.name.text === 'return' || node.name.text === 'throw';
+    if (
+      proto &&
+      (typeAt(node.expression, checker, bindings).kind === 'iterator' ||
+        isIteratorProtocolGeneratorReceiver(node.expression, checker))
+    ) {
+      return lowerDynamicRead(node, sourceFile, checker, bindings, diagnostics);
+    }
+  }
+
   if (ts.isArrayLiteralExpression(node)) {
     return lowerArrayLiteralExpression(node, sourceFile, checker, bindings, diagnostics);
   }
@@ -6737,7 +6749,15 @@ function lowerExpression(
         span,
         value: '',
       };
-      return { kind: 'error-new', type: errorHType(errorCtor), span, ctor: errorCtor, arg };
+      const options = args[1];
+      return {
+        kind: 'error-new',
+        type: errorHType(errorCtor),
+        span,
+        ctor: errorCtor,
+        arg,
+        ...(options === undefined ? {} : { options }),
+      };
     }
     // `new Uint8Array(...)` / `new ArrayBuffer(n)`: one TYPED_OPS row each, padded to the row's
     // arity -- every constructor form reads an absent argument as `undefined` (plan.md T11.1).
@@ -7753,7 +7773,7 @@ function lowerExpression(
         // A boxed specialized iterator (`arr.keys()`) also has the names in its TypeScript
         // interface, but the runtime has no closing semantic for it yet, so the gate refuses the
         // two there and the lowering only ever sees them on a Generator.
-        if (iteratorMethod !== 'next' && !isGeneratorReceiver(obj, checker)) {
+        if (iteratorMethod !== 'next' && !isIteratorProtocolGeneratorReceiver(obj, checker)) {
           diagnostics.push(
             lowerDiagnostic(
               expr,
