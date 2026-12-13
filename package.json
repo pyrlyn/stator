@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "node scripts/typecheck.ts",
-    "build": "tsc -p packages/compiler/tsconfig.json",
+    "build": "tsc -p packages/compiler/tsconfig.json && node packages/compiler/scripts/copy-frontend-lib.ts",
     "lint": "oxlint --deny-warnings . && oxfmt --check \"**/*.{ts,tsx,js,mjs,cjs,json,jsonc}\"",
     "format": "oxlint --fix . && oxfmt \"**/*.{ts,tsx,js,mjs,cjs,json,jsonc}\"",
     "test": "vitest run --config packages/tests/vitest.config.ts",
@@ -47,11 +47,12 @@
     "test:builtins": "node packages/tests/golden/builtins.ts",
     "docs:node": "node packages/tests/golden/node-coverage.ts",
     "schema:config": "node packages/tests/support/config-schema.ts",
-    "test:node-coverage": "node packages/tests/golden/node-coverage.ts --check"
+    "test:node-coverage": "node packages/tests/golden/node-coverage.ts --check",
+    "test:pack": "node packages/tests/pack/statorc-smoke.ts"
   },
   "devDependencies": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+    "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
     "@opentelemetry/resources": "3.1.1",
     "@opentelemetry/sdk-trace-node": "2.12.0",
     "@types/node": "26.6.11",

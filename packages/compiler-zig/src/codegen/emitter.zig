@@ -130,6 +130,10 @@ try_finally_stack: std.ArrayList(*TryFinallyScope) = .empty,
 try_count: usize = 0,
 try_slots: SlotIds = .empty,
 
+pub inline fn inAsyncGenerator(e: *const Emitter) bool {
+    return e.in_async and e.in_generator;
+}
+
 pub fn init(arena: Allocator) Allocator.Error!Emitter {
     const slot_map = try arena.create(SlotMap);
     slot_map.* = .empty;
@@ -223,6 +227,8 @@ pub const suspendSlot = closures.suspendSlot;
 pub const emitPark = closures.emitPark;
 pub const emitAsyncSettle = closures.emitAsyncSettle;
 pub const emitGeneratorSettle = closures.emitGeneratorSettle;
+pub const emitAsyncGeneratorSettle = closures.emitAsyncGeneratorSettle;
+pub const emitAsyncGeneratorThrowSettle = closures.emitAsyncGeneratorThrowSettle;
 pub const emitParameterPrologue = closures.emitParameterPrologue;
 pub const currentEnv = closures.currentEnv;
 pub const closureValue = closures.closureValue;

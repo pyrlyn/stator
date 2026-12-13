@@ -394,6 +394,7 @@ pub fn isClassValueReceiver(l: *Lower, node: *Node) bool {
 }
 
 fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
+    if (try @import("arguments.zig").lowerArgumentsExpression(l, node, b)) |expr| return expr;
     if (members.namespaceMemberRead(l, node, b)) |member| return member;
     const x = node.data.prop_access;
     const name = members.propertyText(node);
@@ -470,6 +471,14 @@ fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
     if (gate_member.isRegExpReceiver(l.g, x.expr)) if (std.meta.stringToEnum(N.RegExpField, name)) |field| {
         return try fieldRead(l, .regexp_read, field, N.REGEXP_FIELDS.get(field).result, H_BOOLEAN, node, b);
     };
+    const proto = c.eql(name, "next") or c.eql(name, "return") or c.eql(name, "throw");
+    if (proto) {
+        const receiver_type = typeAt(l, x.expr, b);
+        if (receiver_type.* == .iterator or gate_member.isIteratorProtocolGeneratorReceiver(l.g, x.expr)) {
+            const target = try lowerExpression(l, x.expr, b);
+            return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
+        }
+    }
     if (c.eql(name, "length")) {
         const operand = try lowerExpression(l, x.expr, b);
         return @import("patterns.zig").lengthRead(l, operand, l.span(node));
@@ -495,6 +504,7 @@ fn lowerOutGet(l: *Lower, receiver: *Node, at: *Node, b: *Scope) E!?Expression {
 }
 
 fn lowerElementAccess(l: *Lower, node: *Node, b: *Scope) E!Expression {
+    if (try @import("arguments.zig").lowerArgumentsExpression(l, node, b)) |expr| return expr;
     const x = node.data.elem_access;
     const key = gt.elementStaticKey(l.g, x.index);
     if (key) |k| if (c.eql(k, "value")) if (try lowerOutGet(l, x.expr, node, b)) |read| return read;

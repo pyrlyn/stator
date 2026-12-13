@@ -75,6 +75,28 @@ os      Darwin 25.5.0 arm64
 
 CI runs Linux (x64 `ubuntu-26.04`, arm64 `ubuntu-24.04-arm`), macOS (arm64, `macos-26`) and, for the TypeScript half, Windows (x64 `windows-2025`, arm64 `windows-11-arm`).
 
+## Install surfaces (not registry-published)
+
+Stator ships several installable artifacts; nothing in this repository publishes them to npm or
+GitHub Releases yet. The table below is the supported contract for what each surface contains and
+which host must build it.
+
+| Surface | Artifact | Host prerequisites | Verified platforms |
+| --- | --- | --- | --- |
+| AOT CLI and library (`statorc`) | `npm pack` tarball of `packages/compiler` after `pnpm run build` and a `pnpm run runtime` build; bundles `runtime/`, `std/`, and `node/` beside `dist/` | Node `>=24` (exact pin in `.node-version` for CI), LLVM clang `21.1.8`, `just`, and the built `libjsrt.a` / `libjsrt_std.a` archives staged into the tarball | Linux x64/arm64 and macOS arm64 CI (`compile jobs smoke` runs `pnpm run test:pack` after the runtime build). Windows can use the TypeScript compiler half only; a prebuilt native runtime for Windows is **not** claimed until independently verified. |
+| TS→JS checker (`stator-transpiler`) | `zig build` in `packages/transpiler` → `zig-out/bin/stator-transpiler` | Zig `0.17.1` (Unix); `typescript` `lib.*.d.ts` from the devDependency pin or `STATOR_TRANSPILER_LIB` | Built on every CI frontend leg via `pnpm run typecheck` |
+| Phase-14 engine (`stator-engine`) | `just -f packages/engine/justfile interp` → `packages/engine/build/bin/stator-engine` and `libjsrt_interp.a` | Same clang/Zig pins as the runtime; requires `pnpm run runtime` first | `zig suites` and `pnpm run interp:test` on Linux CI |
+
+Smoke test: `pnpm run test:pack` (after `pnpm run runtime`) packs `statorc`, installs the tarball in a
+temporary project outside the workspace, runs `stator --help`, `import('statorc/api')`, and a small
+`stator build`. The workspace keeps `statorc/api` on `./src/api.ts` for typecheck and vitest; the
+pack step temporarily rewrites `exports` to `./dist/api.js` so the tarball matches a built install
+without shipping `src/`. It writes `packages/tests/pack/last-smoke.json` (gitignored) with the
+tarball path, host id, and any built Zig CLI help lines present locally.
+
+Environment overrides for a packed `statorc` install match development: `STATOR_RUNTIME_ROOT`,
+`STATOR_STD_ROOT`, and `STATOR_NODE_ROOT` replace the bundled copies when set.
+
 ## Commands
 
 ```
@@ -96,6 +118,7 @@ pnpm run test262                 # Test262 slice against the pin in tests/test26
 pnpm run test:node-suite         # Node's own test/parallel slice (tests/node-suite/pin.json) through vitest
 pnpm run differential            # fuzzer vs Node (failures land in packages/tests/differential/failures/)
 pnpm run bench:record            # time every bench program in both modes; fails a geomean or per-program regression; refresh packages/tests/bench/baseline.json (this machine only)
+pnpm run test:pack               # pack and smoke-install the statorc tarball outside the workspace (requires runtime build; see Install surfaces)
 just -f packages/runtime/justfile -d packages/runtime runtime          # packages/runtime/build/libjsrt.a          (clang -O2, -Werror; thin LTO where the linker allows)
 just -f packages/runtime/justfile -d packages/runtime runtime-asan     # packages/runtime/build-asan/libjsrt.a     (-fsanitize=address,undefined -O1 -g)
 just -f packages/runtime/justfile -d packages/runtime runtime-intl     # packages/runtime/build-intl/libjsrt.a     (ICU feature build)
@@ -385,4 +408,4 @@ These arrive with the phase that needs them; do not add them to CI before that:
 - **Test262 corpus** — fetched on demand (`pnpm run test262:fetch`) into `tests/test262/corpus/` or `$STATOR_TEST262`. The runner, pin, and ratchet are in-tree; `pnpm run test262` is a CI heartbeat, not part of `pnpm run ci`.
 - **Node test suite corpus** — the `test/parallel` files `tests/node-suite/expectations.json` selects, fetched from the tag in `tests/node-suite/pin.json` (the `.node-version` Node) into `tests/node-suite/corpus/` or `$STATOR_NODE_SUITE` by `pnpm run test:node-suite`, which then runs them through vitest (plan.md §11c T11.7). Not part of `pnpm run ci` (it needs the network); `ci` checks the expectations file's shape in `unit/node-suite.test.ts` and its counts in `docs/NODE.md`.
   - **Pool width (`STATOR_TEST_JOBS`)** — `packages/tests/support/parallel.ts` runs compile/execute work on a fixed-size pool. Default width is `os.availableParallelism()` (one slot per logical core). Set `STATOR_TEST_JOBS=N` to override: raise it on a quiet machine with headroom, lower it (`1` forces serial) when debugging a flaky failure or when sharing a CI box that must not be saturated.
-  - **Results JSON** — compact by default; `--pretty-results` or `STATOR_TEST262_PRETTY=1` for indented output. `STATOR_TEST262_WRITE_RESULTS=0` skips writing the big file for local scratch (CI shards must still write — leave unset there).
+  - **Results JSON** — compact by de

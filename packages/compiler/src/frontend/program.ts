@@ -370,9 +370,20 @@ export const JS_MODE_RUNTIME_CODES: ReadonlySet<number> = new Set([
   // model exists the runtime can answer it: `ReferenceError: x is not defined`, catchable, with
   // Node's wording (plan.md §8 step 2a(c)). This is the largest bucket the sweep left, and it is
   // the one that needed no runtime it did not have -- only somewhere for the answer to come from.
-  // 2552 is the same refusal with a spelling suggestion attached.
+  // 2552 is the same refusal with a spelling suggestion attached. The `@types/node` / Bun hint
+  // spellings (2580, 2867, 2868) are the same runtime question: `typeof` answers `"undefined"`,
+  // a value read is a `ReferenceError` (plan.md §8 step 2a(c)).
   2304, // Cannot find name 'X'.
   2552, // Cannot find name 'X'. Did you mean 'Y'?
+  2580, // Cannot find name 'X'. Do you need to install type definitions for node? …
+  2867, // Cannot find name 'X'. Do you need to install type definitions for Bun? …
+  2868, // Cannot find name 'X'. … add 'bun' to the types field in your tsconfig.
+  // A property the pinned lib has not declared yet (`Symbol.dispose`, well-known symbols): at
+  // run time the name exists on the intrinsic when Node provides it; the checker's lib lag is
+  // not a reason to refuse the program in js mode.
+  2550, // Property 'X' does not exist on type 'Y'. Do you need to change your target library? …
+  // An empty statement is legal JavaScript (`if (false);`); the body executes zero times.
+  1313, // The body of an 'if' statement cannot be the empty statement.
   2540, // Cannot assign to 'X' because it is a read-only property.
   2704, // The operand of a 'delete' operator cannot be a read-only property.
   // TypeScript refuses `delete` on a REQUIRED property because deleting one would falsify the
@@ -441,6 +452,9 @@ export const JS_MODE_RUNTIME_CODES: ReadonlySet<number> = new Set([
   18047, // 'x' is possibly 'null'.
   18048, // 'x' is possibly 'undefined'.
   18049, // 'x' is possibly 'null' or 'undefined'.
+  // Property access and member calls through `unknown` (`Error.prototype.cause`, catch bindings in
+  // older libs, and other values the checker leaves open): the dynamic path reads at run time.
+  18046, // 'x' is of type 'unknown'.
   // Definite assignment (slice 2454): an uninitialized annotated binding's runtime value
   // IS `undefined` -- this is not TDZ (true syntactic TDZ is 2448, unmodelled). The binding is
   // widened to Unknown below so no use trusts the annotation; every use then takes the dynamic
@@ -1042,6 +1056,26 @@ function createProgramUncached(
       diagnostics.push(early);
       parseDiagnostics.push(early);
     }
+    const branchDecls = branchDeclarations(file);
+    for (let i = 0; i < branchDecls.length; i++) {
+      const decl = branchDecls[i];
+      if (decl === undefined) continue;
+      const branch = decl.branch;
+      const what = decl.what;
+      const { line, character } = file.getLineAndCharacterOfPosition(branch.getStart(file));
+      const early = diagnosticFromFile(
+        file.fileName,
+        line + 1,
+        character + 1,
+        'STA0012',
+        'error',
+        mode,
+        what + ' declarations can only be declared inside a block.',
+        { start: branch.getStart(file), length: Math.max(branch.getWidth(file), 1) },
+      );
+      diagnostics.push(early);
+      parseDiagnostics.push(early);
+    }
   }
 
   if (mode === 'js') {
@@ -1049,6 +1083,107 @@ function createProgramUncached(
   }
 
   return { program, diagnostics, parseDiagnostics, runtimeDynamicSymbols };
+}
+
+function hasModifierKind(node: ts.Node, kind: ts.SyntaxKind): boolean {
+  if (!ts.canHaveModifiers(node)) return false;
+  const modifiers = ts.getModifiers(node);
+  if (modifiers === undefined) return false;
+  for (let i = 0; i < modifiers.length; i++) {
+    const modifier = modifiers[i];
+    if (modifier !== undefined && modifier.kind === kind) return true;
+  }
+  return false;
+}
+
+function hasExportModifier(node: ts.Node): boolean {
+  return hasModifierKind(node, ts.SyntaxKind.ExportKeyword);
+}
+
+function hasAsyncModifier(node: ts.Node): boolean {
+  return hasModifierKind(node, ts.SyntaxKind.AsyncKeyword);
+}
+
+/** The file writes import or export syntax. A file without it is a script that is sloppy until a
+ * directive says otherwise, even though the program treats every file as a module for resolution. */
+function hasModuleSyntax(file: ts.SourceFile): boolean {
+  for (let i = 0; i < file.statements.length; i++) {
+    const statement = file.statements[i];
+    if (statement === undefined) continue;
+    if (
+      ts.isImportDeclaration(statement) ||
+      ts.isExportDeclaration(statement) ||
+      ts.isExportAssignment(statement) ||
+      ts.isImportEqualsDeclaration(statement)
+    ) {
+      return true;
+    }
+    if (hasExportModifier(statement)) return true;
+  }
+  return false;
+}
+
+/** True when node sits in strict code: a module, a class body, or a scope whose directive
+ * prologue says "use strict". */
+function inStrictCode(node: ts.Node): boolean {
+  for (let scope: ts.Node | undefined = node; scope !== undefined; scope = scope.parent) {
+    if (ts.isClassLike(scope)) return true;
+    if (ts.isSourceFile(scope) && hasModuleSyntax(scope)) return true;
+    const statements = ts.isSourceFile(scope)
+      ? scope.statements
+      : ts.isFunctionLike(scope) &&
+          'body' in scope &&
+          scope.body !== undefined &&
+          ts.isBlock(scope.body)
+        ? scope.body.statements
+        : undefined;
+    if (statements === undefined) continue;
+    for (let i = 0; i < statements.length; i++) {
+      const statement = statements[i];
+      if (statement === undefined) continue;
+      if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+      if (statement.expression.text === 'use strict') return true;
+    }
+  }
+  return false;
+}
+
+/** A declaration written directly as the branch of an `if`, which the grammar forbids: a class,
+ * a generator or async function anywhere, and a plain function in strict code (sloppy code keeps
+ * it as the Annex B web-compat form). TypeScript parses all of these without a diagnostic, and
+ * the compiled program would run what Node refuses with a SyntaxError (test262
+ * if-stmt-else-cls, -gen, -async-fun, -fun-strict, -decl-strict). */
+function branchDeclarations(
+  file: ts.SourceFile,
+): readonly { readonly branch: ts.Statement; readonly what: string }[] {
+  const found: { branch: ts.Statement; what: string }[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isIfStatement(node)) {
+      const branches: readonly (ts.Statement | undefined)[] = [
+        node.thenStatement,
+        node.elseStatement,
+      ];
+      for (let i = 0; i < branches.length; i++) {
+        const branch = branches[i];
+        if (branch === undefined) continue;
+        if (ts.isClassDeclaration(branch)) {
+          found.push({ branch, what: "'class'" });
+        } else if (ts.isFunctionDeclaration(branch)) {
+          const isAsync = hasAsyncModifier(branch);
+          if (branch.asteriskToken !== undefined) found.push({ branch, what: "'generator'" });
+          else if (isAsync) found.push({ branch, what: "'async function'" });
+          else if (inStrictCode(branch)) found.push({ branch, what: "'function'" });
+        }
+      }
+    }
+    const children = node.getChildren(file);
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child !== undefined) visit(child);
+    }
+  };
+  visit(file);
+  return found;
 }
 
 /** Checker codes in the vendor module that stay reported: where the checker sees one, Node

@@ -158,7 +158,7 @@ pub fn isLibInterface(g: *Gate, t: *Type, name: []const u8) bool {
 
 fn iteratorTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
     const name = api.symbolName(api.typeSymbol(t)) orelse return null;
-    for ([_][]const u8{ "ArrayIterator", "MapIterator", "SetIterator", "RegExpStringIterator", "Generator" }) |known| {
+    for ([_][]const u8{ "ArrayIterator", "MapIterator", "SetIterator", "RegExpStringIterator", "Generator", "AsyncGenerator" }) |known| {
         if (!eql(name, known)) continue;
         if (!isLibInterface(g, t, name)) return null;
         const args = g.typeArguments(t);
@@ -232,6 +232,13 @@ fn classTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
     // (plan/T11.6a). The static side maps here too, as it does for every class.
     const view = extendsUint8Array(g, declaration);
     var heritage = heritageSubstitution(g, declaration, chain);
+    var error_family = false;
+    for (chain) |c| {
+        if (heritageBuiltinBase(g, c) != null) {
+            error_family = true;
+            break;
+        }
+    }
     var claimed: std.StringHashMapUnmanaged(void) = .empty;
     for (chain) |ancestor| {
         const ancestor_type = if (ancestor == declaration and api.isClassExpression(ancestor)) t else declaredTypeOf(g, ancestor) orelse continue;
@@ -242,6 +249,7 @@ fn classTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
             const owner = if (std.mem.startsWith(u8, raw, "#")) privateOwnerName(prop, at, chain, ancestor) else null;
             const name = if (owner) |o| privateSlotName(g, o, raw) else raw;
             if (at == null or claimed.contains(name) or (view and g.inDeclarationFile(at.?))) continue;
+            if (error_family and (eql(raw, "stack") or eql(raw, "cause"))) continue;
             claimed.put(g.a, name, {}) catch oom();
             const member_decls = api.propDeclarations(prop);
             const owner_decl = if (at.?.parent != null and api.isClassDeclaration(at.?.parent.?)) at.?.parent.? else ancestor;
@@ -300,6 +308,10 @@ fn chainBaseNames(g: *Gate, chain: []*Node, declaration: *Node) []const []const 
         const name = baseDescriptorName(g, chain[i - 1], declaration);
         if (name.len > 0) bases.append(g.a, name) catch oom();
     }
+    if (chain.len > 0) if (heritageBuiltinBase(g, chain[0])) |root_builtin| {
+        if (root_builtin != .Error) bases.append(g.a, @tagName(root_builtin)) catch oom();
+        bases.append(g.a, "Error") catch oom();
+    };
     return bases.items;
 }
 
@@ -562,6 +574,12 @@ pub fn baseClassOf(g: *Gate, declaration: *Node) ?*Node {
         return aliasedClassDeclaration(g, expression) orelse classExpressionTarget(g, expression) orelse innerClassExpression(g, expression);
     }
     return null;
+}
+
+/// The standard error constructor this class's `extends` clause names, when it names one directly.
+pub fn heritageBuiltinBase(g: *Gate, declaration: *Node) ?nodes.ErrorClass {
+    const expression = extendsExpression(declaration) orelse return null;
+    return globals.errorCtorName(g, expression);
 }
 
 pub fn heritageSubstitution(g: *Gate, leaf: *Node, chain: []*Node) std.AutoHashMapUnmanaged(*Node, NameMap) {

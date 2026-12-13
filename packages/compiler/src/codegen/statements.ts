@@ -401,6 +401,10 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
       const slot = emitter.slotAt(emitter.returnSlot);
       if (stmt.value === undefined) {
         if (emitter.tryFinallyStack.length === 0) {
+          if (emitter.inAsyncGenerator) {
+            emitter.emitAsyncGeneratorSettle('JSRT_UNDEFINED', stmt.span);
+            break;
+          }
           if (emitter.inAsync) {
             emitter.emitAsyncSettle('jsrt_async_return', 'JSRT_UNDEFINED', stmt.span);
             break;
@@ -428,6 +432,11 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
       // would run the expression -- and any allocation in it -- with this frame's locals
       // invisible to the collector. An async return settles instead of returning, and settling
       // allocates, so it sits inside the same window.
+      if (emitter.inAsyncGenerator) {
+        emitter.appendLine(`${slot} = ${value};`, stmt.span);
+        emitter.emitAsyncGeneratorSettle(slot, stmt.span);
+        break;
+      }
       if (emitter.inAsync) {
         emitter.appendLine(`${slot} = ${value};`, stmt.span);
         emitter.emitAsyncSettle('jsrt_async_return', slot, stmt.span);
@@ -958,6 +967,10 @@ export function emitReturnJump(emitter: Emitter, span: Span): void {
   if (scope === undefined) {
     emitter.commitIterEnvs(0, span);
     const slot = emitter.slotAt(emitter.returnSlot);
+    if (emitter.inAsyncGenerator) {
+      emitter.emitAsyncGeneratorSettle(slot, span);
+      return;
+    }
     if (emitter.inAsync) {
       emitter.emitAsyncSettle('jsrt_async_return', slot, span);
       return;

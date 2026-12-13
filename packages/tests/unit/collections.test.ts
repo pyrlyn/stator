@@ -129,9 +129,18 @@ test('a wrong argument count is refused: there is no argv to pad', () => {
   assert.deepEqual(gateCodes("const s = new Set<string>();\ns.add('a', 'b');"), ['STA1214']);
 });
 
-test('constructing from an iterable is refused, and says so once', () => {
+test('constructing from one iterable argument is accepted', () => {
   assert.deepEqual(
     gateCodes("const m = new Map<string, number>([['a', 1]]);\nconsole.log(m.size);"),
-    ['STA1214'],
+    [],
   );
+  const value = declaredValue(
+    "const m = new Map<string, number>([['a', 1]]);\nconsole.log(m.size);",
+  );
+  assert.equal(value.kind, 'collection-new');
+  assert.equal((value as CollectionNew).iterable?.kind, 'array-literal');
+});
+
+test('constructing from spread or multiple iterables is still not-yet', () => {
+  assert.deepEqual(gateCodes('const m = new Map<string, number>(...[]);'), ['STA1214']);
 });

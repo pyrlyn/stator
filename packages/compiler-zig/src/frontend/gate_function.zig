@@ -42,7 +42,6 @@ pub fn gateFunction(g: *Gate, fn_: *Node) Result {
     if (api.isFunctionDeclaration(fn_) and extern_.isExternDeclaration(g, fn_)) {
         return api.never("STA1121", "extern declaration is only legal in a .d.ts file; move it there (docs/FFI.md)");
     }
-    if (!api.isArrowFunction(fn_) and f.asterisk and fn_.mods.async) return generatorNotYet(g);
     const generic = f.type_params.items.len > 0;
     if (generic and !api.isFunctionDeclaration(fn_) and generics.genericArrowKey(g, fn_) == null and generics.inlineGenericTuple(g, fn_) == null) {
         return g.notYet("a generic function expression or arrow outside a `const` (or single-assignment `let`) binding has no specialization home: no parameter type to read a tuple from and no stable key to lower a second copy under", 5);
@@ -57,7 +56,11 @@ pub fn gateFunction(g: *Gate, fn_: *Node) Result {
 }
 
 pub fn generatorNotYet(_: *const Gate) Result {
-    return api.notYetCode("STA1201", "generators are not yet supported; planned for Phase 5 (the iterator protocol)", 5);
+    return api.notYetCode(
+        "STA1201",
+        "generator methods and for await are not yet supported; planned for Phase 5 (the iterator protocol)",
+        5,
+    );
 }
 
 pub fn gateYield(g: *Gate, node: *Node) Result {

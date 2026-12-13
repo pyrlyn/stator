@@ -320,6 +320,13 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
   switch (expr.kind) {
     // Leaves: a literal has no children, and an identifier's only content is its name.
     // A regexp literal carries TEXT, not expressions: there is nothing inside it to rewrite.
+    case 'collection-new': {
+      if (expr.iterable === undefined) {
+        return expr;
+      }
+      const iterable = sub(expr.iterable);
+      return iterable === expr.iterable ? expr : { ...expr, iterable };
+    }
     case 'regexp-literal':
     case 'number-literal':
     case 'string-literal':
@@ -327,9 +334,6 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'null-literal':
     case 'undefined-literal':
     case 'identifier':
-    case 'collection-new':
-    // Carries a NAME, not an expression -- there is no binding to point at, which is the condition
-    // it models. Nothing inside to rewrite.
     case 'reference-error':
     case 'type-error':
       return expr;
@@ -349,6 +353,12 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'function-length': {
       const operand = sub(expr.operand);
       return operand === expr.operand ? expr : { ...expr, operand };
+    }
+    case 'arguments-length':
+      return expr;
+    case 'arguments-element': {
+      const index = sub(expr.index);
+      return index === expr.index ? expr : { ...expr, index };
     }
     case 'delete-prop': {
       const target = sub(expr.target);
@@ -471,12 +481,23 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     }
 
     case 'date-new':
-    case 'error-new':
     case 'json-parse':
     case 'json-stringify':
     case 'promise-static': {
       const arg = sub(expr.arg);
       return arg === expr.arg ? expr : { ...expr, arg };
+    }
+    case 'error-new': {
+      const arg = sub(expr.arg);
+      const options = expr.options === undefined ? undefined : sub(expr.options);
+      if (arg === expr.arg && options === expr.options) {
+        return expr;
+      }
+      return {
+        ...expr,
+        arg,
+        ...(options === undefined ? {} : { options }),
+      };
     }
     case 'promise-construct': {
       const executor = sub(expr.executor);
