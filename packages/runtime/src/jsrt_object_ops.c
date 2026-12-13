@@ -207,10 +207,30 @@ jsrt_value jsrt_object_for_in_keys(jsrt_value v) {
 
 /* getOwnPropertyNames answers the same list as keys for every object the subset can build: both
  * layouts hold only string-keyed, enumerable own properties -- a class field and a literal
- * property are both, and neither layout has a way to spell anything else. The two entry points
- * diverge when non-enumerable properties become expressible, which is the object model's job,
- * not this walk's. */
-jsrt_value jsrt_object_get_own_property_names(jsrt_value v) { return collect(v, OBJ_KEYS); }
+ * property are both. A standard error is the exception: its slots are non-enumerable own keys. */
+jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
+  if (!jsrt_is_error(v)) {
+    return collect(v, OBJ_KEYS);
+  }
+  /* A standard error is the one fixed layout with non-enumerable own keys: `message` and a present
+   * `cause` lead, as §20.5.1.1 defines them first; Node's `stack` has no counterpart here. */
+  JSRT_FRAME(2);
+  JSRT_LOCAL(0) = jsrt_array_new(0, NULL);
+  JSRT_LOCAL(1) = key_string("message");
+  jsrt_array_push(JSRT_LOCAL(0), JSRT_LOCAL(1));
+  if (!jsrt_error_slot_absent(jsrt_as_object(v), JSRT_ERROR_SLOT_CAUSE)) {
+    JSRT_LOCAL(1) = key_string("cause");
+    jsrt_array_push(JSRT_LOCAL(0), JSRT_LOCAL(1));
+  }
+  JSRT_LOCAL(1) = collect(v, OBJ_KEYS);
+  const JSRTArray *rest = jsrt_as_array(JSRT_LOCAL(1));
+  for (uint32_t i = 0; i < rest->length; i++) {
+    jsrt_array_push(JSRT_LOCAL(0), rest->elements[i]);
+  }
+  const jsrt_value names = JSRT_LOCAL(0);
+  JSRT_FRAME_POP();
+  return names;
+}
 
 /* Object.hasOwn (§20.1.2.13). The shape chain and the class descriptor each list exactly the own
  * properties, so "own" needs no prototype question asked -- neither layout HAS a prototype the
@@ -228,7 +248,7 @@ jsrt_value jsrt_object_has_own(jsrt_value v, jsrt_value key) {
     return jsrt_bool(jsrt_has_prop_value(v, key));
   }
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-    if (is_private_field(fixed->cls->fields[i])) {
+    if (is_private_field(fixed->cls->fields[i]) || jsrt_error_slot_absent(fixed, i)) {
       continue;
     }
     if (jsrt_string_equals(key_string(fixed->cls->fields[i]), key)) {
@@ -592,7 +612,7 @@ jsrt_value jsrt_dynobj_spread(jsrt_value dst, jsrt_value src) {
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
     const uint32_t slot = jsrt_class_key_slot(fixed->cls, i);
     const char *key = fixed->cls->fields[slot];
-    if (key == NULL) {
+    if (key == NULL || jsrt_error_slot_hidden(fixed->cls, slot)) {
       continue;
     }
     /* A method on an object literal IS an own enumerable property (plan.md §8 step 12c S-C):
@@ -655,7 +675,7 @@ static jsrt_value own_property_slot(jsrt_value obj, const char *key, bool *found
   if (jsrt_is(obj, JSRT_TAG_OBJECT) && !jsrt_is_dynobj(obj)) {
     const JSRTObject *fixed = jsrt_as_object(obj);
     for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-      if (!is_private_field(fixed->cls->fields[i]) &&
+      if (!is_private_field(fixed->cls->fields[i]) && !jsrt_error_slot_absent(fixed, i) &&
           strcmp(fixed->cls->fields[i], key) == 0) {
         *found = true;
         return fixed->fields[i];

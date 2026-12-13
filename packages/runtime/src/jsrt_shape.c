@@ -92,7 +92,7 @@ uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out) {
       const char *key = slot < n ? cls->fields[slot] : NULL;
       /* `#private` slots are storage, not properties -- every reflective walk filters them,
        * and the filter lives here once rather than in each caller. */
-      if (key != NULL && key[0] != '#') {
+      if (key != NULL && key[0] != '#' && !jsrt_error_slot_hidden(cls, slot)) {
         order[m++] = slot;
       }
     }
@@ -245,7 +245,10 @@ static bool fixed_set(jsrt_value obj, const char *key, jsrt_value value) {
   return true;
 }
 
-static bool fixed_has(jsrt_value obj, const char *key) { return fixed_slot(obj, key) >= 0; }
+static bool fixed_has(jsrt_value obj, const char *key) {
+  const int32_t slot = fixed_slot(obj, key);
+  return slot >= 0 && !jsrt_error_slot_absent(jsrt_as_object(obj), (uint32_t)slot);
+}
 
 /* Own keys on a fixed layout: declared slots, methods and accessor halves, then overflow extras. */
 static bool fixed_own_has(jsrt_value obj, const char *key) {

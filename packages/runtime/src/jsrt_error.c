@@ -9,11 +9,12 @@
  *
  * `name` and `message` are SLOTS rather than anything cleverer. That makes `e.name` and `e.message`
  * ordinary fixed-shape reads, resolved by the same `fixed_get` every other object uses, with no
- * special case anywhere in jsrt_shape.c. The cost is one honest divergence, recorded rather than
- * hidden: in Node both properties are non-enumerable, so `Object.keys(e)` is `[]` and here it is
- * `['name', 'message']`. Non-enumerability is a property-descriptor feature the subset does not
- * have at all (Object.defineProperty is a Phase 8 not-yet), so this is the same gap showing through
- * a new hole, not a new one. Printing an error is the other divergence and it is inherent: Node's
+ * special case anywhere in jsrt_shape.c. What Node makes non-enumerable (`message`, `cause`) or
+ * puts on the prototype (`name`) the own-key walks skip through jsrt_error_slot_hidden, so
+ * `Object.keys(e)` is `[]` and `JSON.stringify(e)` is `{}` as in Node; the slots stay readable
+ * and `in`/`hasOwn` still see them, with `name` reported own where Node finds it on the prototype.
+ * An undefined `cause` slot is no property at all (jsrt_error_slot_absent). Printing an error is
+ * the other divergence and it is inherent: Node's
  * `console.log(err)` writes a stack trace, which this runtime does not have (see jsrt_uncaught).
  */
 
