@@ -60,6 +60,7 @@ import type { HType } from './types.ts';
 import {
   classLayoutOf,
   fieldSlot,
+  H_BIGINT,
   H_BOOLEAN,
   H_NUMBER,
   H_REGEXP,
@@ -87,6 +88,36 @@ export interface VerifyProblem {
 
 function opProblem(kind: string, code: string, span: Span, message: string): VerifyProblem {
   return { kind, span, code, message };
+}
+
+function verifyReceiverBuiltinOp(
+  kind: string,
+  expr: {
+    readonly op: string;
+    readonly target: Expression;
+    readonly args: readonly Expression[];
+    readonly type: HType;
+    readonly span: Span;
+  },
+  problems: VerifyProblem[],
+  bindings: Scope,
+  receiverKind: HType['kind'],
+  arity: number,
+  want: HType,
+): void {
+  verifyOperands(expr.target, expr.args, problems, bindings);
+  if (
+    expr.target.type.kind !== receiverKind ||
+    expr.args.length !== arity ||
+    !hTypeEquals(expr.type, want)
+  ) {
+    problems.push({
+      kind,
+      span: expr.span,
+      code: 'STA4103',
+      message: `${expr.op} on '${hTypeName(expr.target.type)}' with ${String(expr.args.length)} arguments, typed '${hTypeName(expr.type)}'`,
+    });
+  }
 }
 
 /** Receiver / arity / result agreement shared by `string-op` and `array-op`. The first
@@ -956,6 +987,18 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
+    case 'bigint-literal': {
+      if (!hTypeEquals(expr.type, H_BIGINT)) {
+        problems.push({
+          kind: 'bigint-literal',
+          span: expr.span,
+          code: 'STA4007',
+          message: `bigint-literal must have type 'bigint', got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
     case 'string-literal': {
       // String literal must have type string
       if (expr.type.kind !== 'string') {
@@ -1034,6 +1077,22 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       verifyExpression(binOp.right, problems, bindings);
 
       const op = binOp.operator;
+
+      if (
+        (op === '+' || op === '-') &&
+        binOp.left.type.kind === 'bigint' &&
+        binOp.right.type.kind === 'bigint'
+      ) {
+        if (!hTypeEquals(expr.type, H_BIGINT)) {
+          problems.push({
+            kind: 'binary-op',
+            span: expr.span,
+            code: 'STA4013',
+            message: `bigint operator result must be bigint, got ${hTypeName(expr.type)}`,
+          });
+        }
+        break;
+      }
 
       // Arithmetic operators: - * / %
       // `+` is deliberately absent. It is the one operator here that is not arithmetic: given a
@@ -2251,19 +2310,21 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     // A `Number.prototype` call: the runtime reads the receiver as a number without a tag test,
     // and the lowering pads the one argument.
     case 'number-op': {
-      verifyOperands(expr.target, expr.args, problems, bindings);
-      if (
-        expr.target.type.kind !== 'number' ||
-        expr.args.length !== 1 ||
-        !hTypeEquals(expr.type, H_STRING)
-      ) {
-        problems.push({
-          kind: 'number-op',
-          span: expr.span,
-          code: 'STA4103',
-          message: `${expr.op} on '${hTypeName(expr.target.type)}' with ${String(expr.args.length)} arguments, typed '${hTypeName(expr.type)}'`,
-        });
-      }
+      verifyReceiverBuiltinOp('number-op', expr, problems, bindings, 'number', 1, H_STRING);
+      break;
+    }
+
+    case 'bigint-op': {
+      const want = expr.op === 'toString' ? H_STRING : expr.op === 'neg' ? H_BIGINT : H_UNDEFINED;
+      verifyReceiverBuiltinOp(
+        'bigint-op',
+        expr,
+        problems,
+        bindings,
+        'bigint',
+        expr.op === 'toString' ? 1 : 0,
+        want,
+      );
       break;
     }
 
@@ -2336,9 +2397,11 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
                 expr.type,
                 row.result === 'number'
                   ? H_NUMBER
-                  : row.result === 'boolean'
-                    ? H_BOOLEAN
-                    : H_REGEXP,
+                  : row.result === 'bigint'
+                    ? H_BIGINT
+                    : row.result === 'boolean'
+                      ? H_BOOLEAN
+                      : H_REGEXP,
               );
       if (expr.args.length !== row.arity) {
         problems.push({

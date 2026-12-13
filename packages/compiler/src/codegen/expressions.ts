@@ -25,6 +25,7 @@ import type {
 import {
   consoleMayThrow,
   DATE_OPS,
+  BIGINT_OPS,
   NUMBER_OPS,
   DATE_STATICS,
   GLOBAL_CALLS,
@@ -167,6 +168,10 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
   switch (expr.kind) {
     case 'number-literal': {
       return `jsrt_number(${cDoubleLiteral(expr.value)})`;
+    }
+
+    case 'bigint-literal': {
+      return `jsrt_bigint_from_literal(${JSON.stringify(expr.text)}, ${String(expr.text.length)})`;
     }
 
     case 'string-literal': {
@@ -1163,6 +1168,7 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
     case 'array-op':
     case 'date-op':
     case 'number-op':
+    case 'bigint-op':
     case 'regexp-op':
     case 'string-op': {
       const base = requireCallBase(emitter, expr);
@@ -1205,16 +1211,18 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
               ? `${DATE_OPS[expr.op].fn}(${operands})`
               : expr.kind === 'number-op'
                 ? `${NUMBER_OPS[expr.op].fn}(${operands})`
-                : expr.kind === 'regexp-op'
-                  ? // `test` is the one op that answers a C bool rather than a jsrt_value -- the engine
-                    // has no notion of our values, so the boxing is the bridge's job (jsrt_regexp.c).
-                    // `exec` already answers a value: the match array, or null.
-                    REGEXP_OPS[expr.op].result === 'boolean'
-                    ? `jsrt_bool(jsrt_regexp_${snakeCase(expr.op)}(${operands}))`
-                    : `jsrt_regexp_${snakeCase(expr.op)}(${operands})`
-                  : expr.kind === 'array-op'
-                    ? emitter.arrayOpCall(expr, base)
-                    : `jsrt_string_${snakeCase(expr.op)}(${operands})`;
+                : expr.kind === 'bigint-op'
+                  ? `${BIGINT_OPS[expr.op].fn}(${operands})`
+                  : expr.kind === 'regexp-op'
+                    ? // `test` is the one op that answers a C bool rather than a jsrt_value -- the engine
+                      // has no notion of our values, so the boxing is the bridge's job (jsrt_regexp.c).
+                      // `exec` already answers a value: the match array, or null.
+                      REGEXP_OPS[expr.op].result === 'boolean'
+                      ? `jsrt_bool(jsrt_regexp_${snakeCase(expr.op)}(${operands}))`
+                      : `jsrt_regexp_${snakeCase(expr.op)}(${operands})`
+                    : expr.kind === 'array-op'
+                      ? emitter.arrayOpCall(expr, base)
+                      : `jsrt_string_${snakeCase(expr.op)}(${operands})`;
       // An op that calls back into compiled code can throw, so it gets its own STATEMENT and a
       // pending check -- the same discipline `call` follows, and for the same reason: the check
       // has to sit between the op and whatever consumes its result, which a comma expression
@@ -1228,6 +1236,7 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
         (expr.kind === 'collection-op' && mayRefuseWeakKey(expr)) ||
         (expr.kind === 'date-op' && expr.op === 'toISOString') ||
         expr.kind === 'number-op' ||
+        expr.kind === 'bigint-op' ||
         (expr.kind === 'string-op' && stringOpCanThrow(expr.op)) ||
         // ToString/ToNumber of an argument that may be an object runs its own
         // `toString`/`valueOf` (plan.md §9 Task 6.27); a collection keeps its values as they are.
@@ -1730,6 +1739,26 @@ export function emitBinaryOp(emitter: Emitter, expr: BinaryOp): string {
     expr.operator !== '===' &&
     expr.operator !== '!==' &&
     (hTypeConversionRunsUserCode(expr.left.type) || hTypeConversionRunsUserCode(expr.right.type));
+  if (
+    expr.operator === '+' &&
+    expr.left.type.kind === 'bigint' &&
+    expr.right.type.kind === 'bigint'
+  ) {
+    emitter.flushParts(parts, expr.span);
+    emitter.appendLine(`${left} = jsrt_bigint_add(${left}, ${right});`, expr.span);
+    emitter.emitPendingCheck(expr.span);
+    return left;
+  }
+  if (
+    expr.operator === '-' &&
+    expr.left.type.kind === 'bigint' &&
+    expr.right.type.kind === 'bigint'
+  ) {
+    emitter.flushParts(parts, expr.span);
+    emitter.appendLine(`${left} = jsrt_bigint_sub(${left}, ${right});`, expr.span);
+    emitter.emitPendingCheck(expr.span);
+    return left;
+  }
   if (converts && NUMERIC_BINARY_OPERATORS.includes(expr.operator)) {
     emitter.flushParts(parts, expr.span);
     emitter.emitToNumber(left, expr.left.type, expr.span);

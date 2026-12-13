@@ -140,7 +140,6 @@ fn isToken(node: *const Node) bool {
 }
 
 pub fn gateConstruct(g: *Gate, node: *Node) Result {
-    if (isBigIntUse(g, node)) return api.notYetCode("STA1213", "BigInt is not yet supported; planned for Phase 5", 5);
     if (isToken(node)) return accept;
     if (gateModuleSyntax(g, node)) |result| return result;
     if (globals.isBuiltinValueOrPart(g, node)) return accept;
@@ -392,18 +391,6 @@ fn commonJsBinding(g: *Gate, node: *Node) ?[]const u8 {
 
 fn refuseGenericValue(g: *const Gate) Result {
     return g.notYet("using a generic function as a value is not yet supported: no call site determines its type tuple, so no monomorphic specialization can be chosen", 5);
-}
-
-fn isBigIntUse(g: *Gate, node: *Node) bool {
-    if (node.data == .bigint_lit) return true;
-    if (!api.isExpression(node) or api.nameOfParent(node) == node) return false;
-    const t: *Type = switch (node.data) {
-        .identifier => if (g.symbolAt(node)) |symbol| g.typeOfSymbol(symbol) else g.typeAt(node),
-        .prop_access => |x| if (g.property(g.typeAt(x.expr), api.text(x.name) orelse "")) |p| g.propType(p) else g.typeAt(node),
-        else => g.typeAt(node),
-    };
-    for (api.parts(g, t)) |part| if (api.isBigIntLike(part)) return true;
-    return false;
 }
 
 pub fn symbolNotYet(_: *const Gate) Result {

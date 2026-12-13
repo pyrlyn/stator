@@ -322,6 +322,7 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     // A regexp literal carries TEXT, not expressions: there is nothing inside it to rewrite.
     case 'regexp-literal':
     case 'number-literal':
+    case 'bigint-literal':
     case 'string-literal':
     case 'boolean-literal':
     case 'null-literal':
@@ -430,6 +431,7 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'dyn-method-call':
     case 'field-call':
     case 'number-op':
+    case 'bigint-op':
     case 'collection-op':
     case 'date-op':
     case 'regexp-op':

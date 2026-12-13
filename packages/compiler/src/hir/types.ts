@@ -18,6 +18,10 @@ export interface HNumber {
   readonly kind: 'number';
 }
 
+export interface HBigInt {
+  readonly kind: 'bigint';
+}
+
 export interface HString {
   readonly kind: 'string';
 }
@@ -237,6 +241,7 @@ export interface HTypeParam {
 
 export type HType =
   | HNumber
+  | HBigInt
   | HString
   | HBoolean
   | HUndefined
@@ -256,6 +261,7 @@ export type HType =
   | HTypeParam;
 
 export const H_NUMBER: HNumber = { kind: 'number' };
+export const H_BIGINT: HBigInt = { kind: 'bigint' };
 export const H_STRING: HString = { kind: 'string' };
 export const H_BOOLEAN: HBoolean = { kind: 'boolean' };
 export const H_UNDEFINED: HUndefined = { kind: 'undefined' };
@@ -546,6 +552,7 @@ export function hTypeConversionRunsUserCode(t: HType): boolean {
     case 'uint8array':
       return t.subclass !== undefined;
     case 'number':
+    case 'bigint':
     case 'string':
     case 'boolean':
     case 'undefined':

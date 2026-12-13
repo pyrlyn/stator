@@ -57,6 +57,11 @@ export interface NumberLiteral extends Node {
   readonly value: number;
 }
 
+export interface BigIntLiteral extends Node {
+  readonly kind: 'bigint-literal';
+  readonly text: string;
+}
+
 export interface StringLiteral extends Node {
   readonly kind: 'string-literal';
   readonly value: string;
@@ -878,6 +883,7 @@ export const GLOBAL_CALLS = {
     result: 'unknown',
     throws: false,
   },
+  BigInt: { arity: 1, fn: 'jsrt_bigint_from_number', result: 'bigint', throws: true },
   RegExp: { arity: 2, fn: 'jsrt_regexp_construct', result: 'regexp', throws: true },
   Array: { arity: 1, fn: 'jsrt_array_construct', result: 'array', throws: true },
   'Array.from': { arity: 1, fn: 'jsrt_array_from', result: 'array', throws: true },
@@ -887,7 +893,7 @@ export const GLOBAL_CALLS = {
   {
     readonly arity: number;
     readonly fn: string;
-    readonly result: 'number' | 'boolean' | 'regexp' | 'array' | 'unknown';
+    readonly result: 'number' | 'bigint' | 'boolean' | 'regexp' | 'array' | 'unknown';
     readonly throws: boolean;
   }
 >;
@@ -1996,6 +2002,20 @@ export interface NumberOp extends Node {
   readonly args: readonly Expression[];
 }
 
+export const BIGINT_OPS = {
+  toString: { fn: 'jsrt_bigint_to_string_radix' },
+  neg: { fn: 'jsrt_bigint_neg' },
+} as const satisfies Record<string, { readonly fn: string }>;
+
+export type BigIntOperation = keyof typeof BIGINT_OPS;
+
+export interface BigIntOp extends Node {
+  readonly kind: 'bigint-op';
+  readonly op: BigIntOperation;
+  readonly target: Expression;
+  readonly args: readonly Expression[];
+}
+
 export interface DateOp extends Node {
   readonly kind: 'date-op';
   readonly op: DateOperation;
@@ -2167,6 +2187,7 @@ export type Expression =
   | TypedOp
   | DateStaticCall
   | NumberLiteral
+  | BigIntLiteral
   | StringLiteral
   | BooleanLiteral
   | NullLiteral
@@ -2204,6 +2225,7 @@ export type Expression =
   | DynMethodCall
   | FieldCall
   | NumberOp
+  | BigIntOp
   | MethodValue
   | ObjectLiteral
   | DynObjectLiteral
