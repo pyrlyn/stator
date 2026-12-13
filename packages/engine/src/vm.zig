@@ -390,7 +390,10 @@ fn toKey(v: Value) Value {
     return v;
 }
 
+/// ToPropertyKey for a define_elem / define_accessor_elem site: strings (including symbols)
+/// are already keys; everything else is stringified first.
 fn keyOf(v: Value) [*:0]const u8 {
+    if (rt.is(v, c.JSRT_TAG_STRING)) return c.jsrt_shape_key(v);
     return c.jsrt_shape_key(c.jsrt_to_string(v));
 }
 

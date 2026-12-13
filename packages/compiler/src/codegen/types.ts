@@ -3,6 +3,7 @@
 import type {
   ArrayOp,
   CallExpr,
+  CollectionNew,
   CollectionOp,
   ConsoleLogCall,
   DateComponents,
@@ -77,6 +78,7 @@ export type CallSlotted =
   | ConsoleLogCall
   | JsonParse
   | JsonStringify
+  | CollectionNew
   | CollectionOp
   | DateComponents
   | DateNew

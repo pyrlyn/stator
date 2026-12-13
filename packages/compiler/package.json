@@ -4,11 +4,15 @@
   "description": "Stator — an ahead-of-time compiler from TypeScript/JavaScript to native binaries",
   "license": "Apache-2.0",
   "bin": {
-    "stator": "dist/cli/main.js"
+    "stator": "bin/stator.js"
   },
   "files": [
+    "bin",
     "dist",
-    "schema"
+    "schema",
+    "runtime",
+    "std",
+    "node"
   ],
   "type": "module",
   "exports": {
@@ -26,5 +30,8 @@
     "react": "19.3.1",
     "typebox": "1.4.8",
     "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

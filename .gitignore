@@ -3,6 +3,10 @@ node_modules/
 !packages/tests/golden/js/*/node_modules/
 dist/
 coverage/
+packages/compiler/runtime/
+packages/compiler/std/
+packages/compiler/node/
+packages/tests/pack/last-smoke.json
 packages/runtime/build/
 packages/runtime/build-asan/
 packages/runtime/build-intl/

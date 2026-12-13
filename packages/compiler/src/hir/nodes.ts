@@ -262,6 +262,20 @@ export interface FunctionLength extends Node {
   readonly operand: Expression;
 }
 
+/** `arguments.length` inside a non-arrow function. Counts the caller's arguments, not `this`. */
+export interface ArgumentsLength extends Node {
+  readonly kind: 'arguments-length';
+  /** Index in `argv` where the first user argument lives (1 when a receiver parameter is present). */
+  readonly argvUserBase: number;
+}
+
+/** `arguments[i]` inside a non-arrow function. */
+export interface ArgumentsElement extends Node {
+  readonly kind: 'arguments-element';
+  readonly index: Expression;
+  readonly argvUserBase: number;
+}
+
 /** `[a, b, c]`. Elements are evaluated left to right, before the array exists. */
 export interface ArrayLiteral extends Node {
   readonly kind: 'array-literal';
@@ -648,6 +662,8 @@ export interface CollectionNew extends Node {
   readonly kind: 'collection-new';
   readonly collection: 'map' | 'set';
   readonly weak: boolean;
+  /** When present, the new collection is filled from this iterable (`new Map([...])`). */
+  readonly iterable?: Expression;
 }
 
 /** Every operation the subset performs on a Map or a Set.
@@ -882,6 +898,7 @@ export const GLOBAL_CALLS = {
   Array: { arity: 1, fn: 'jsrt_array_construct', result: 'array', throws: true },
   'Array.from': { arity: 1, fn: 'jsrt_array_from', result: 'array', throws: true },
   '...': { arity: 1, fn: 'jsrt_spread_operand', result: 'array', throws: true },
+  Symbol: { arity: 1, fn: 'jsrt_symbol_new', result: 'unknown', throws: false },
 } as const satisfies Record<
   string,
   {
@@ -1046,14 +1063,21 @@ export interface ArrayOp extends Node {
  * compile-time refusal (`for (const k in 5)`) into a runtime abort. */
 export type ObjectStaticMethod =
   | 'assign'
+  | 'create'
+  | 'defineProperties'
+  | 'defineProperty'
   | 'entries'
   | 'forInKeys'
   | 'freeze'
   | 'fromEntries'
+  | 'getOwnPropertyDescriptor'
+  | 'getOwnPropertyDescriptors'
   | 'getOwnPropertyNames'
+  | 'getPrototypeOf'
   | 'hasOwn'
   | 'isFrozen'
   | 'keys'
+  | 'setPrototypeOf'
   | 'values';
 
 /** A call on the `Object` namespace. Arity is fixed per method by the gate's own table, so the
@@ -1209,7 +1233,7 @@ export interface FunctionExpr extends Node {
   readonly isAsync: boolean;
   /** A `function*`. It returns a generator (an iterator) rather than its body's value, and every
    * one of its bindings lives in the heap environment for the same reason an async function's do:
-   * a `yield` pops the C frame. Mutually exclusive with `isAsync` in this landing. */
+   * a `yield` pops the C frame. Both may be true for `async function*`. */
   readonly isGenerator: boolean;
   /** A `function` declaration or expression that is neither async nor a generator: the one kind
    * of function JavaScript constructs (`new f()`), and therefore the one with a `prototype`
@@ -2186,6 +2210,8 @@ export type Expression =
   | StringLength
   | ArrayLength
   | FunctionLength
+  | ArgumentsLength
+  | ArgumentsElement
   | ArrayLiteral
   | ArrayOp
   | JsonStringify

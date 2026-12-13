@@ -9,7 +9,7 @@
 
 import assert from './assert.ts';
 import crypto from './crypto.ts';
-import { existsSync } from './internal/fs.ts';
+import { existsSync, realpathSync } from './internal/fs.ts';
 import { NodeError } from './internal/errors.ts';
 import fs from './fs.ts';
 import { fileHrefToPath } from './internal/url.ts';
@@ -17,7 +17,7 @@ import os from './os.ts';
 import path from './path.ts';
 import { dirname, join, resolve } from './path.ts';
 import perfHooks from './perf_hooks.ts';
-import process from './process.ts';
+import process, { platform } from './process.ts';
 import timers from './timers.ts';
 
 /** The pinned Node's `require('node:module').builtinModules` (v26.7.0, checked 2026-10-02):
@@ -138,6 +138,21 @@ function landed(id: string): unknown {
   }
 }
 
+/** Match pinned Node's `ERR_DLOPEN_FAILED` message for a non-loadable `.node` file (issue #398). */
+function nativeAddonLoadFailedMessage(resolved: string): string {
+  if (platform === 'darwin') {
+    let path = resolved;
+    try {
+      path = realpathSync(resolved);
+    } catch {
+      // Node still dlopens the resolved path when realpath fails; keep the candidate.
+    }
+    const cryptex = `/System/Volumes/Preboot/Cryptexes/OS${path}`;
+    return `dlopen(${path}, 0x0001): tried: '${path}' (slice is not valid mach-o file), '${cryptex}' (no such file), '${path}' (slice is not valid mach-o file)`;
+  }
+  return `${resolved}: file too short`;
+}
+
 /** A non-built-in specifier relative to the requirer's path, when the file exists on disk. */
 function resolveUserModulePath(filename: string, id: string): string | undefined {
   if (id.length === 0 || id.startsWith('node:')) {
@@ -158,7 +173,7 @@ function requireFrom(filename: string, id: string): unknown {
     if (resolved !== undefined && resolved.endsWith('.node')) {
       // The file is present; native loading is not N-API-complete yet, but Node answers
       // `ERR_DLOPEN_FAILED` here rather than `MODULE_NOT_FOUND` (issue #398).
-      throw new NodeError('Error', 'ERR_DLOPEN_FAILED', `${resolved}: file too short`);
+      throw new NodeError('Error', 'ERR_DLOPEN_FAILED', nativeAddonLoadFailedMessage(resolved));
     }
     throw new NodeError(
       'Error',

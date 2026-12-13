@@ -521,6 +521,34 @@ function statementHasUnknown(stmt: Statement): boolean {
   }
 }
 
+/** `new Map([['k', v], …])`: entry tuples have no HIR kind, so the outer array literal's
+ * element type is Unknown even when every entry is a two-element array of static values. The
+ * runtime fills the map at construction and the collection's own type carries K/V. */
+function isLiteralMapCtorIterable(expr: Expression): boolean {
+  if (expr.kind !== 'array-literal' || expr.elements.length === 0) {
+    return false;
+  }
+  return expr.elements.every((entry) => {
+    if (entry.kind !== 'array-literal' || entry.elements.length !== 2) {
+      return false;
+    }
+    const [key, value] = entry.elements;
+    return (
+      key !== undefined &&
+      value !== undefined &&
+      !expressionHasUnknown(key) &&
+      !expressionHasUnknown(value)
+    );
+  });
+}
+
+function isLiteralSetCtorIterable(expr: Expression): boolean {
+  return (
+    expr.kind === 'array-literal' &&
+    expr.elements.every((element) => element !== undefined && !expressionHasUnknown(element))
+  );
+}
+
 function expressionHasUnknown(expr: Expression): boolean {
   // An extern call is a direct C call whatever it returns: a pointer result is opaque BITS,
   // not a dynamic value, and pointer arguments cross unboxed with no check to fail — so the
@@ -572,6 +600,10 @@ function expressionHasUnknown(expr: Expression): boolean {
     case 'array-length':
     case 'function-length':
       return expressionHasUnknown(expr.operand);
+    case 'arguments-length':
+      return false;
+    case 'arguments-element':
+      return expressionHasUnknown(expr.index);
     case 'conditional':
       return (
         expressionHasUnknown(expr.condition) ||
@@ -677,9 +709,19 @@ function expressionHasUnknown(expr: Expression): boolean {
       return expressionHasUnknown(expr.target);
     // A fresh collection is as static as its type argument, which the check at the top of this
     // function already read: `new Map<string, number>()` is static, `new Map()` -- which the
-    // checker types `Map<any, any>` -- is not.
+    // checker types `Map<any, any>` -- is not. An iterable argument can still be dynamic even
+    // when the collection type is concrete.
     case 'collection-new':
-      return false;
+      if (expr.iterable === undefined) {
+        return false;
+      }
+      if (expr.collection === 'map' && isLiteralMapCtorIterable(expr.iterable)) {
+        return false;
+      }
+      if (expr.collection === 'set' && isLiteralSetCtorIterable(expr.iterable)) {
+        return false;
+      }
+      return expressionHasUnknown(expr.iterable);
     case 'collection-op':
       return expressionHasUnknown(expr.target) || expr.args.some(expressionHasUnknown);
     // A pattern is TEXT with a type of its own, and `test` answers a boolean whatever it was asked

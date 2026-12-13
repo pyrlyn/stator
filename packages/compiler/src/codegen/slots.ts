@@ -327,6 +327,11 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
     case 'function-length':
       emitter.countExpression(expr.operand);
       break;
+    case 'arguments-length':
+      break;
+    case 'arguments-element':
+      emitter.countExpression(expr.index);
+      break;
     // One rooted slot for the answer: the length read can throw (a statically-typed array
     // that arrives as something else degrades to the dynamic read, plan.md §8 step 20), so
     // the call lands as a statement with a pending check after it, never nested inline.
@@ -705,6 +710,12 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       emitter.slotCount += 1;
       break;
     case 'collection-new':
+      if (expr.iterable !== undefined) {
+        emitter.callSlots.set(expr, emitter.slotCount);
+        emitter.slotCount += 1;
+        emitter.countExpression(expr.iterable);
+      }
+      break;
     case 'number-literal':
     case 'string-literal':
     case 'boolean-literal':

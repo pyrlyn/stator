@@ -1350,6 +1350,29 @@ function gateIdentifier(
   // agree or the invariant above is broken again in the other direction.
   // `NaN` and `Infinity` join `undefined` in the by-name exemption: the lowering answers each
   // with a number literal, and cDoubleLiteral already spells both in C.
+  if (node.text === 'arguments' && isArgumentsPseudoReference(node)) {
+    const shadows = spellingShadowsArguments(symbol, typeChecker);
+    if (!shadows) {
+      if (mode === 'ts') {
+        return {
+          kind: 'never',
+          code: 'STA1105',
+          message:
+            'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
+        };
+      }
+      if (argumentsBindingFunction(node) !== undefined) {
+        return { kind: 'accept' };
+      }
+      return {
+        kind: 'not-yet',
+        code: 'STA1202',
+        message:
+          'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
+        phase: 5,
+      };
+    }
+  }
   if (
     symbol !== undefined &&
     node.text !== 'undefined' &&
@@ -1385,11 +1408,6 @@ function gateIdentifier(
         return { kind: 'accept' };
       }
       if (node.text === 'Symbol') {
-        // `[Symbol.iterator]` as a class method name is the well-known iterator, not the primitive.
-        // Every other use (`Symbol("id")`, `Symbol.iterator` as a stored value, `Symbol.for`) stays
-        // STA1212 until the primitive lands — except `u[Symbol.iterator]` as an element key, which
-        // the element gate owns (static dispatch or the precise GetIterator refusal), so the
-        // identifier is never the refusal there either.
         if (isSymbolIteratorComputedBase(node, typeChecker)) {
           return { kind: 'accept' };
         }
@@ -1403,6 +1421,18 @@ function gateIdentifier(
           acceptsSymbolKeyBase(keyUse.parent.expression, typeChecker)
         ) {
           return { kind: 'accept' };
+        }
+        if (mode === 'js') {
+          if (
+            ts.isCallExpression(node.parent) &&
+            node.parent.expression === node &&
+            globalFunctionOf(node, typeChecker) === 'Symbol'
+          ) {
+            return gateGlobalArguments('Symbol', node.parent, typeChecker);
+          }
+          if (ts.isTypeOfExpression(node.parent)) {
+            return { kind: 'accept' };
+          }
         }
         return symbolNotYet();
       }
@@ -1698,6 +1728,64 @@ function isGlobalReference(node: ts.Identifier): boolean {
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
   for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
     if (ts.isFunctionLike(n)) {
+      return n;
+    }
+  }
+  return undefined;
+}
+
+/** `call.arguments` names a TypeScript AST field, not the function-scoped pseudo-variable. */
+function isArgumentsPseudoReference(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (
+    (ts.isPropertyAccessExpression(parent) || ts.isPropertyAccessChain(parent)) &&
+    parent.name === node
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** An import, parameter, or local that reuses the name `arguments`, not the function pseudo. */
+function spellingShadowsArguments(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): boolean {
+  if (symbol === undefined) {
+    return false;
+  }
+  if (
+    symbol.declarations?.some(
+      (decl) =>
+        ts.isImportSpecifier(decl) || ts.isVariableDeclaration(decl) || ts.isParameter(decl),
+    )
+  ) {
+    return true;
+  }
+  if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+    const aliased = checker.getAliasedSymbol(symbol);
+    return aliased.declarations?.some((decl) => ts.isImportSpecifier(decl)) ?? false;
+  }
+  return false;
+}
+
+/** The nearest non-arrow function enclosing `node`, if any. */
+function argumentsBindingFunction(
+  node: ts.Node,
+):
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration
+  | ts.ConstructorDeclaration
+  | ts.GetAccessorDeclaration
+  | ts.SetAccessorDeclaration
+  | ts.FunctionExpression
+  | undefined {
+  for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
+    if (
+      ts.isFunctionDeclaration(n) ||
+      ts.isMethodDeclaration(n) ||
+      ts.isConstructorDeclaration(n) ||
+      ts.isGetAccessorDeclaration(n) ||
+      ts.isSetAccessorDeclaration(n) ||
+      ts.isFunctionExpression(n)
+    ) {
       return n;
     }
   }
@@ -2859,6 +2947,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
   // type is accepted -- every one of these coerces.
   const globalFunction = globalFunctionOf(callee, typeChecker);
   if (globalFunction !== undefined) {
+    if (globalFunction === 'Symbol' && mode !== 'js') {
+      return symbolNotYet();
+    }
     return gateGlobalArguments(globalFunction, call, typeChecker);
   }
   if (ts.isPropertyAccessExpression(callee) && isWebAssemblyExpr(callee.expression)) {
@@ -2967,23 +3058,76 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         return notYet(`Object.${method} is not yet supported`, OBJECT_STATIC_OWNER[method] ?? 5);
       }
       const shape = OBJECT_STATICS[method as keyof typeof OBJECT_STATICS];
-      const [argument, second] = call.arguments;
+      const [argument, second, third] = call.arguments;
+      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
+        return notYet('a spread argument to an Object method is not yet supported', 5);
+      }
+      if (method === 'create') {
+        if (
+          argument === undefined ||
+          call.arguments.length < 1 ||
+          call.arguments.length > shape.arity
+        ) {
+          return notYet(`Object.create with ${String(call.arguments.length)} arguments`, 5);
+        }
+        if (!acceptsObjectArgument('proto', argument, typeChecker)) {
+          return notYet('Object.create prototype argument', 5);
+        }
+        if (
+          second !== undefined &&
+          !acceptsObjectArgument('shaped', second, typeChecker) &&
+          frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(second), typeChecker).kind !==
+            'unknown'
+        ) {
+          return notYet('Object.create properties argument', 5);
+        }
+        return { kind: 'accept' };
+      }
+      if (method === 'defineProperty') {
+        if (
+          call.arguments.length !== shape.arity ||
+          argument === undefined ||
+          third === undefined
+        ) {
+          return notYet(`Object.defineProperty with ${String(call.arguments.length)} arguments`, 5);
+        }
+        const unknownReflectTarget =
+          frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown';
+        if (!unknownReflectTarget && !acceptsObjectArgument('shaped', argument, typeChecker)) {
+          return notYet(`Object.${method} on this argument type is not yet supported`, 5);
+        }
+        if (second === undefined || !isStringReceiver(second, typeChecker)) {
+          return notYet(`Object.${method} with a key that is not a string is not yet supported`, 5);
+        }
+        return acceptsObjectArgument('shaped', third, typeChecker)
+          ? { kind: 'accept' }
+          : notYet(`Object.${method} descriptor argument`, 5);
+      }
       if (call.arguments.length !== shape.arity || argument === undefined) {
         return notYet(
           `Object.${method} with other than ${String(shape.arity)} arguments is not yet supported`,
           5,
         );
       }
-      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
-        return notYet('a spread argument to an Object method is not yet supported', 5);
-      }
-      // `Object.keys(u)` on an Unknown value: the runtime entry is total over every value
-      // (ToObject's TypeError for null/undefined, [] for a keyless builtin or primitive).
       const unknownKeys =
         method === 'keys' &&
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
           'unknown';
-      if (!unknownKeys && !acceptsObjectArgument(shape.receiver, argument, typeChecker)) {
+      const unknownReflectTarget =
+        (method === 'defineProperties' ||
+          method === 'getOwnPropertyDescriptor' ||
+          method === 'getOwnPropertyDescriptors' ||
+          method === 'getOwnPropertyNames' ||
+          method === 'getPrototypeOf' ||
+          method === 'setPrototypeOf') &&
+        frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown';
+      if (
+        !unknownKeys &&
+        !unknownReflectTarget &&
+        !acceptsObjectArgument(shape.receiver, argument, typeChecker)
+      ) {
         return notYet(`Object.${method} on this argument type is not yet supported`, 5);
       }
       if (shape.second === 'none') {
@@ -2992,12 +3136,15 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       if (second === undefined) {
         return notYet(`Object.${method} without a second argument is not yet supported`, 5);
       }
-      // The key is a runtime string: a symbol or a number reads a property neither layout holds,
-      // and converting one is the ToPropertyKey the object model owns.
       if (shape.second === 'key') {
         return isStringReceiver(second, typeChecker)
           ? { kind: 'accept' }
           : notYet(`Object.${method} with a key that is not a string is not yet supported`, 5);
+      }
+      if (shape.second === 'proto') {
+        return acceptsObjectArgument('proto', second, typeChecker)
+          ? { kind: 'accept' }
+          : notYet(`Object.${method} prototype argument`, 5);
       }
       return acceptsObjectArgument('shaped', second, typeChecker)
         ? { kind: 'accept' }
@@ -3390,7 +3537,10 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         // yet -- so only a generator receiver is admitted (Phase 5 step 8).
         // TODO: not supported — `return`/`throw` on a specialized iterator (needs a raisable
         // TypeError; jsrt_throw feeds generated code only).
-        if (callee.name.text !== 'next' && !isGeneratorReceiver(callee.expression, typeChecker)) {
+        if (
+          callee.name.text !== 'next' &&
+          !isIteratorProtocolGeneratorReceiver(callee.expression, typeChecker)
+        ) {
           return notYet(
             `Iterator.${callee.name.text} on a specialized iterator is not yet supported`,
             5,
@@ -3671,15 +3821,6 @@ function gateFunction(
   }
   // A generator's asterisk is checked here as well as at YieldExpression, because a generator
   // with no `yield` in it is still a generator and still returns an iterator.
-  if (
-    !ts.isArrowFunction(fn) &&
-    fn.asteriskToken !== undefined &&
-    fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true
-  ) {
-    // Async generators need both machines at once. Ordinary `function*` falls through to the
-    // named-expression / nested-declaration checks below, then accepts.
-    return generatorNotYet();
-  }
   // A generic is compiled by MONOMORPHIZATION: one specialization per concrete type tuple a call
   // asks for (Task 3.4). That needs a home to specialize under — a named, hoisted declaration the
   // lowering can lower again with a substitution in scope, or a `const` at module scope holding
@@ -3738,13 +3879,14 @@ function gateFunction(
   return { kind: 'accept' };
 }
 
-/** Shared by the generator spellings this landing did not take: generator methods, async
- * generators, and `for await`. `function*` declarations and unnamed expressions compile. */
+/** Shared by the generator spellings this landing did not take: generator methods and
+ * `for await`. `function*`, `async function*`, and unnamed expressions of either compile. */
 function generatorNotYet(): GateResult {
   return {
     kind: 'not-yet',
     code: 'STA1201',
-    message: 'generators are not yet supported; planned for Phase 5 (the iterator protocol)',
+    message:
+      'generator methods and for await are not yet supported; planned for Phase 5 (the iterator protocol)',
     phase: 5,
   };
 }
@@ -3957,12 +4099,21 @@ export function isMatchReceiver(expression: ts.Expression, checker: ts.TypeCheck
  * program's own sources is not the declaration-file interface and answers false — the
  * isMatchReceiver test. */
 export function isGeneratorReceiver(expression: ts.Expression, checker: ts.TypeChecker): boolean {
-  const symbol = checker.getTypeAtLocation(expression).getSymbol();
-  if (symbol?.getName() !== 'Generator') {
-    return false;
-  }
-  const declarations = symbol.getDeclarations() ?? [];
-  return declarations.length > 0 && declarations.every((d) => d.getSourceFile().isDeclarationFile);
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'Generator');
+}
+
+export function isAsyncGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'AsyncGenerator');
+}
+
+export function isIteratorProtocolGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return isGeneratorReceiver(expression, checker) || isAsyncGeneratorReceiver(expression, checker);
 }
 
 /** A `var` binding: neither `let` nor `const` on the enclosing list.
@@ -5561,12 +5712,18 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   if (collection !== undefined) {
     // An argument is an ITERABLE of entries -- `new Map([['a', 1]])` -- and iterating one is the
     // Symbol.iterator protocol, not a constructor detail.
-    return node.arguments === undefined || node.arguments.length === 0
-      ? { kind: 'accept' }
-      : notYet(
-          `constructing a ${collectionName(collection)} from an iterable is not yet supported`,
-          5,
-        );
+    const args = node.arguments ?? [];
+    if (args.length === 0) {
+      return { kind: 'accept' };
+    }
+    const [first] = args;
+    if (args.length === 1 && first !== undefined && !ts.isSpreadElement(first)) {
+      return { kind: 'accept' };
+    }
+    return notYet(
+      `constructing a ${collectionName(collection)} from an iterable is not yet supported`,
+      5,
+    );
   }
   if (isGlobalPromise(node.expression, checker)) {
     const args = node.arguments ?? [];
@@ -6373,9 +6530,16 @@ function gateMemberAccess(
     // bound-closure work of step 12(e).
     // TODO: not supported — iterator methods as values (needs a bound-closure representation,
     // plan.md §8 step 12(e)).
-    return ts.isCallExpression(access.parent) &&
-      access.parent.expression === access &&
-      (access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw')
+    const proto =
+      access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw';
+    if (
+      proto &&
+      isIteratorProtocolGeneratorReceiver(access.expression, checker) &&
+      !ts.isCallExpression(access.parent)
+    ) {
+      return { kind: 'accept' };
+    }
+    return ts.isCallExpression(access.parent) && access.parent.expression === access && proto
       ? { kind: 'accept' }
       : notYet(`Iterator.${access.name.text} as a value is not yet supported`, 5);
   }
@@ -6707,10 +6871,19 @@ function gateForOf(statement: ts.ForOfStatement, mode: Mode, checker: ts.TypeChe
     return notYet('for-of over a member or pattern target is not yet supported', 5);
   }
   const [declaration] = initializer.declarations;
-  if (declaration === undefined || !ts.isIdentifier(declaration.name)) {
+  if (declaration === undefined) {
     return notYet('destructuring in a for-of binding is not yet supported', 6);
   }
-  return { kind: 'accept' };
+  if (ts.isIdentifier(declaration.name)) {
+    return { kind: 'accept' };
+  }
+  if (
+    mode === 'js' &&
+    (ts.isArrayBindingPattern(declaration.name) || ts.isObjectBindingPattern(declaration.name))
+  ) {
+    return { kind: 'accept' };
+  }
+  return notYet('destructuring in a for-of binding is not yet supported', 6);
 }
 
 /** The whole Math surface (§21.3.2), complete as of plan-notes 119. The approximated
@@ -6896,13 +7069,21 @@ export function errorCtorName(
  * `shaped` by accident: a fixed shape enumerates fine but cannot be WRITTEN to, which is the whole
  * difference between reading a shape and growing one. */
 function acceptsObjectArgument(
-  want: 'dynamic' | 'pairs' | 'shaped',
+  want: 'dynamic' | 'pairs' | 'proto' | 'shaped',
   argument: ts.Expression,
   checker: ts.TypeChecker,
 ): boolean {
   const type = checker.getTypeAtLocation(argument);
   if (want === 'pairs') {
     return frontendTypes.tsTypeToHType(type, checker).kind === 'array';
+  }
+  if (want === 'proto') {
+    const htype = frontendTypes.tsTypeToHType(type, checker);
+    return (
+      htype.kind === 'null' ||
+      htype.kind === 'object' ||
+      frontendTypes.isDynamicShape(type, checker)
+    );
   }
   if (want === 'dynamic') {
     return frontendTypes.isDynamicShape(type, checker);
@@ -6915,20 +7096,27 @@ function acceptsObjectArgument(
 
 export const OBJECT_STATICS = {
   assign: { arity: 2, receiver: 'dynamic', second: 'shaped' },
+  create: { arity: 2, receiver: 'proto', second: 'shaped' },
+  defineProperties: { arity: 2, receiver: 'shaped', second: 'shaped' },
+  defineProperty: { arity: 3, receiver: 'shaped', second: 'key' },
   entries: { arity: 1, receiver: 'shaped', second: 'none' },
   freeze: { arity: 1, receiver: 'shaped', second: 'none' },
   fromEntries: { arity: 1, receiver: 'pairs', second: 'none' },
+  getOwnPropertyDescriptor: { arity: 2, receiver: 'shaped', second: 'key' },
+  getOwnPropertyDescriptors: { arity: 1, receiver: 'shaped', second: 'none' },
   getOwnPropertyNames: { arity: 1, receiver: 'shaped', second: 'none' },
+  getPrototypeOf: { arity: 1, receiver: 'shaped', second: 'none' },
   hasOwn: { arity: 2, receiver: 'shaped', second: 'key' },
   isFrozen: { arity: 1, receiver: 'shaped', second: 'none' },
   keys: { arity: 1, receiver: 'shaped', second: 'none' },
+  setPrototypeOf: { arity: 2, receiver: 'shaped', second: 'proto' },
   values: { arity: 1, receiver: 'shaped', second: 'none' },
 } as const satisfies Record<
   string,
   {
     readonly arity: number;
-    readonly receiver: 'dynamic' | 'pairs' | 'shaped';
-    readonly second: 'key' | 'none' | 'shaped';
+    readonly receiver: 'dynamic' | 'pairs' | 'proto' | 'shaped';
+    readonly second: 'key' | 'none' | 'proto' | 'shaped';
   }
 >;
 
@@ -6941,15 +7129,8 @@ export const OBJECT_STATICS = {
  * A name in neither list is one `lib.es5.d.ts` declares and nothing here models yet, and member
  * growth lands with the language surface, so Phase 5 is the honest default. */
 const OBJECT_STATIC_OWNER: Readonly<Record<string, number>> = {
-  create: 8,
-  defineProperties: 8,
-  defineProperty: 8,
-  getOwnPropertyDescriptor: 8,
-  getOwnPropertyDescriptors: 8,
-  getPrototypeOf: 8,
   seal: 5,
   isSealed: 5,
-  setPrototypeOf: 8,
 };
 
 /** The `Promise` namespace calls that lower as `promise-static`. `all` additionally requires an
@@ -7325,21 +7506,20 @@ function mayBeArrayLength(type: ts.Type): boolean {
 
 /** The most arguments a global function's node holds: a conversion reads one. */
 export function globalFunctionArity(name: GlobalFunction): number {
-  return name === 'String' || name === 'Number' || name === 'Boolean'
+  return name === 'String' || name === 'Number' || name === 'Boolean' || name === 'Symbol'
     ? 1
     : GLOBAL_CALLS[name].arity;
 }
 
 /** `typeof` of the ECMAScript globals (ECMA-262 §19), which no program can change without
  * shadowing the name -- and a shadowing binding fails the declaration-file test. The namespace
- * objects answer "object" and every constructor and function "function". `Symbol` is absent on
- * purpose: its identifier keeps its own refusal until the primitive lands. */
+ * objects answer "object" and every constructor and function "function". */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(
   'globalThis JSON Math Reflect Atomics Intl'.split(' '),
 );
 const GLOBAL_CALLABLES: ReadonlySet<string> = new Set(
   (
-    'Object Function Array String Number Boolean BigInt Date RegExp Map Set WeakMap WeakSet ' +
+    'Object Function Array String Number Boolean Symbol BigInt Date RegExp Map Set WeakMap WeakSet ' +
     'WeakRef FinalizationRegistry Promise Proxy ArrayBuffer SharedArrayBuffer DataView ' +
     'Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array ' +
     'Float32Array Float64Array BigInt64Array BigUint64Array Error EvalError RangeError ' +
