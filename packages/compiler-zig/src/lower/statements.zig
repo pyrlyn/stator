@@ -286,8 +286,35 @@ fn lowerForOf(l: *Lower, node: *Node, b: *Scope, label: ?[]const u8) E!Statement
         return l.st(.for_of_statement, .{ .type = c.H_UNDEFINED, .span = span, .binding = temp, .decl_kind = .@"const", .iterable = dispatched, .view = view, .body = l.create(copy), .label = label });
     }
     const declaration: ?*Node = if (list.data == .var_list and list.data.var_list.decls.len > 0) list.data.var_list.decls[0] else null;
-    if (declaration == null or declaration.?.data.var_decl.name.data != .identifier) return l.internal(node, "STA4035", "for-of binding must be a single named declaration");
-    const binding = declaration.?.data.var_decl.name.data.identifier;
+    if (declaration == null) return l.internal(node, "STA4035", "for-of binding must be a single named declaration");
+    const name_node = declaration.?.data.var_decl.name;
+    if (name_node.data != .identifier) {
+        const span = l.span(node);
+        const temp = l.nextBindTemp();
+        const element_type = N.forOfElementType(dispatched.getType(), view);
+        const outer = b.child();
+        outer.set(temp, element_type);
+        const inner = outer.child();
+        const decl_kind: N.DeclKind = if (list.data.var_list.kind == .@"const") .@"const" else .let;
+        const temp_id = l.ident(element_type, span, temp);
+        const parts = try patterns.lowerBindingPattern(l, name_node, temp_id, decl_kind, declaration.?, inner);
+        assign.bindPatternNames(l, name_node, inner);
+        const body = try lowerBody(l, f.body, inner);
+        var copy = body.*;
+        copy.statements = std.mem.concat(l.a, Statement, &.{ parts, body.statements }) catch c.oom();
+        return l.st(.for_of_statement, .{
+            .type = c.H_UNDEFINED,
+            .span = span,
+            .binding = temp,
+            .decl_kind = .@"const",
+            .iterable = dispatched,
+            .view = view,
+            .body = l.create(copy),
+            .label = label,
+            .per_iteration_env = perIteration(l, node),
+        });
+    }
+    const binding = name_node.data.identifier;
     const element_type = N.forOfElementType(dispatched.getType(), view);
     // A header binding a direct `eval` can write cannot hold the loop's typed element: the loop
     // walks a temporary and the body opens by declaring the binding Unknown from it.

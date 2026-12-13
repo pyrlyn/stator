@@ -884,6 +884,7 @@ export const GLOBAL_CALLS = {
   Array: { arity: 1, fn: 'jsrt_array_construct', result: 'array', throws: true },
   'Array.from': { arity: 1, fn: 'jsrt_array_from', result: 'array', throws: true },
   '...': { arity: 1, fn: 'jsrt_spread_operand', result: 'array', throws: true },
+  Symbol: { arity: 1, fn: 'jsrt_symbol_new', result: 'unknown', throws: false },
 } as const satisfies Record<
   string,
   {
@@ -1211,7 +1212,7 @@ export interface FunctionExpr extends Node {
   readonly isAsync: boolean;
   /** A `function*`. It returns a generator (an iterator) rather than its body's value, and every
    * one of its bindings lives in the heap environment for the same reason an async function's do:
-   * a `yield` pops the C frame. Mutually exclusive with `isAsync` in this landing. */
+   * a `yield` pops the C frame. Both may be true for `async function*`. */
   readonly isGenerator: boolean;
   /** A `function` declaration or expression that is neither async nor a generator: the one kind
    * of function JavaScript constructs (`new f()`), and therefore the one with a `prototype`
