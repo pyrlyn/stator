@@ -320,6 +320,13 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
   switch (expr.kind) {
     // Leaves: a literal has no children, and an identifier's only content is its name.
     // A regexp literal carries TEXT, not expressions: there is nothing inside it to rewrite.
+    case 'collection-new': {
+      if (expr.iterable === undefined) {
+        return expr;
+      }
+      const iterable = sub(expr.iterable);
+      return iterable === expr.iterable ? expr : { ...expr, iterable };
+    }
     case 'regexp-literal':
     case 'number-literal':
     case 'bigint-literal':
@@ -328,9 +335,6 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'null-literal':
     case 'undefined-literal':
     case 'identifier':
-    case 'collection-new':
-    // Carries a NAME, not an expression -- there is no binding to point at, which is the condition
-    // it models. Nothing inside to rewrite.
     case 'reference-error':
     case 'type-error':
       return expr;
@@ -350,6 +354,12 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'function-length': {
       const operand = sub(expr.operand);
       return operand === expr.operand ? expr : { ...expr, operand };
+    }
+    case 'arguments-length':
+      return expr;
+    case 'arguments-element': {
+      const index = sub(expr.index);
+      return index === expr.index ? expr : { ...expr, index };
     }
     case 'delete-prop': {
       const target = sub(expr.target);
@@ -449,6 +459,16 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'class-value':
     case 'interpret-global': {
       return expr;
+    }
+    case 'class-spawn': {
+      const declaration = rebuildStatement(expr.declaration, rewriter);
+      if (declaration.kind !== 'class-declaration') {
+        throw new Error('class-spawn declaration must be class-declaration');
+      }
+      const tail = rewriteEach(expr.tail, (s) => rebuildStatement(s, rewriter));
+      return declaration === expr.declaration && tail === expr.tail
+        ? expr
+        : { ...expr, declaration, tail };
     }
     // The bindings are names, not reads: nothing a rewrite may replace.
     case 'direct-eval': {

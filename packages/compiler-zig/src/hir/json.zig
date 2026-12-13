@@ -295,7 +295,11 @@ const Reader = struct {
                         return self.fail("duplicate key");
                     }
                     seen.set(i);
-                    @field(out, field.name) = try self.present(@FieldType(T, field.name));
+                    if (comptime std.mem.eql(u8, field.key, "constructorType")) {
+                        @field(out, field.name) = try self.embeddedType();
+                    } else {
+                        @field(out, field.name) = try self.present(@FieldType(T, field.name));
+                    }
                     continue :keys;
                 }
             }
@@ -397,6 +401,172 @@ const Reader = struct {
         if (id >= self.type_table.items.len) return self.fail("type id is not an earlier entry");
         self.type_depth = @max(self.type_depth, self.type_depths.items[id]);
         return self.type_table.items[id];
+    }
+
+    /// `constructorType` on a class declaration: an index or an inlined `HType`, as the oracle dumps it.
+    fn embeddedType(self: *Reader) ReadError!*const HType {
+        if (std.ascii.isDigit(self.peek() orelse 0)) return self.typeRef();
+        self.type_depth = 0;
+        const entry = try self.arena.create(HType);
+        entry.* = try self.readTypeRecordAnyOrder();
+        if (self.type_depth >= MAX_TYPE_DEPTH) return self.fail("type nested too deeply");
+        try self.type_table.append(self.arena, entry);
+        try self.type_depths.append(self.arena, self.type_depth + 1);
+        return entry;
+    }
+
+    fn skipValue(self: *Reader) ReadError!void {
+        switch (self.peek() orelse return self.fail("unexpected end of input")) {
+            '"' => {
+                _ = try self.string();
+            },
+            't' => try self.require("true"),
+            'f' => try self.require("false"),
+            'n' => try self.require("null"),
+            '-', '0'...'9' => {
+                _ = try self.int(i64);
+            },
+            '{' => {
+                try self.enter('{');
+                var following = false;
+                while (self.peek() != '}') : (following = true) {
+                    if (following) try self.expect(',');
+                    _ = try self.bare();
+                    try self.expect(':');
+                    try self.skipValue();
+                }
+                self.pos += 1;
+                self.depth -= 1;
+            },
+            '[' => {
+                try self.enter('[');
+                var following = false;
+                while (self.peek() != ']') : (following = true) {
+                    if (following) try self.expect(',');
+                    try self.skipValue();
+                }
+                self.pos += 1;
+                self.depth -= 1;
+            },
+            else => return self.fail("unexpected character"),
+        }
+    }
+
+    fn readTypeRecordAnyOrder(self: *Reader) ReadError!HType {
+        try self.enter('{');
+        var kind_str: ?[]const u8 = null;
+        var object: types.HObject = .{ .name = "", .fields = &.{}, .methods = &.{}, .bases = &.{}, .namespace = null };
+        var fn_type: types.HFunction = .{ .params = &.{}, .ret = types.H_UNDEFINED };
+        var unknown: types.HUnknown = .{ .from_implicit_any = false };
+        var fields_list: std.ArrayList(types.HField) = .empty;
+        var methods_list: std.ArrayList(types.HField) = .empty;
+        var bases_list: std.ArrayList([]const u8) = .empty;
+        var params_list: std.ArrayList(*const HType) = .empty;
+        var following = false;
+        while (self.peek() != '}') : (following = true) {
+            if (following) try self.expect(',');
+            const key = try self.bare();
+            try self.expect(':');
+            if (std.mem.eql(u8, key, "kind")) {
+                kind_str = try self.bare();
+            } else if (std.mem.eql(u8, key, "name")) {
+                object.name = try self.string();
+            } else if (std.mem.eql(u8, key, "bases")) {
+                bases_list.clearRetainingCapacity();
+                try self.enter('[');
+                var inner = false;
+                while (self.peek() != ']') : (inner = true) {
+                    if (inner) try self.expect(',');
+                    try bases_list.append(self.arena, try self.string());
+                }
+                self.pos += 1;
+                self.depth -= 1;
+                object.bases = bases_list.items;
+            } else if (std.mem.eql(u8, key, "fields")) {
+                fields_list.clearRetainingCapacity();
+                try self.enter('[');
+                var inner = false;
+                while (self.peek() != ']') : (inner = true) {
+                    if (inner) try self.expect(',');
+                    try self.enter('{');
+                    var name: ?[]const u8 = null;
+                    var ty: ?*const HType = null;
+                    var field_following = false;
+                    while (self.peek() != '}') : (field_following = true) {
+                        if (field_following) try self.expect(',');
+                        const field_key = try self.bare();
+                        try self.expect(':');
+                        if (std.mem.eql(u8, field_key, "name")) name = try self.string() else if (std.mem.eql(u8, field_key, "type")) ty = try self.typeRef() else try self.skipValue();
+                    }
+                    self.pos += 1;
+                    self.depth -= 1;
+                    if (name == null or ty == null) return self.fail("field missing name or type");
+                    try fields_list.append(self.arena, .{ .name = name.?, .type = ty.? });
+                }
+                self.pos += 1;
+                self.depth -= 1;
+                object.fields = fields_list.items;
+            } else if (std.mem.eql(u8, key, "methods")) {
+                methods_list.clearRetainingCapacity();
+                try self.enter('[');
+                var inner = false;
+                while (self.peek() != ']') : (inner = true) {
+                    if (inner) try self.expect(',');
+                    try self.enter('{');
+                    var name: ?[]const u8 = null;
+                    var ty: ?*const HType = null;
+                    var method_following = false;
+                    while (self.peek() != '}') : (method_following = true) {
+                        if (method_following) try self.expect(',');
+                        const field_key = try self.bare();
+                        try self.expect(':');
+                        if (std.mem.eql(u8, field_key, "name")) name = try self.string() else if (std.mem.eql(u8, field_key, "type")) ty = try self.typeRef() else try self.skipValue();
+                    }
+                    self.pos += 1;
+                    self.depth -= 1;
+                    if (name == null or ty == null) return self.fail("method missing name or type");
+                    try methods_list.append(self.arena, .{ .name = name.?, .type = ty.? });
+                }
+                self.pos += 1;
+                self.depth -= 1;
+                object.methods = methods_list.items;
+            } else if (std.mem.eql(u8, key, "namespace")) {
+                object.namespace = try self.value(bool);
+            } else if (std.mem.eql(u8, key, "params")) {
+                params_list.clearRetainingCapacity();
+                try self.enter('[');
+                var inner = false;
+                while (self.peek() != ']') : (inner = true) {
+                    if (inner) try self.expect(',');
+                    try params_list.append(self.arena, try self.typeRef());
+                }
+                self.pos += 1;
+                self.depth -= 1;
+                fn_type.params = params_list.items;
+            } else if (std.mem.eql(u8, key, "ret")) {
+                fn_type.ret = try self.typeRef();
+            } else if (std.mem.eql(u8, key, "fromImplicitAny")) {
+                unknown.from_implicit_any = try self.value(bool);
+            } else {
+                try self.skipValue();
+            }
+        }
+        self.pos += 1;
+        self.depth -= 1;
+        const kind = kind_str orelse return self.fail("type object missing kind");
+        self.type_depth += 1;
+        if (std.mem.eql(u8, kind, "object")) return .{ .object = object };
+        if (std.mem.eql(u8, kind, "fn")) return .{ .@"fn" = fn_type };
+        if (std.mem.eql(u8, kind, "unknown")) return .{ .unknown = unknown };
+        if (std.mem.eql(u8, kind, "number")) return .number;
+        if (std.mem.eql(u8, kind, "string")) return .string;
+        if (std.mem.eql(u8, kind, "boolean")) return .boolean;
+        if (std.mem.eql(u8, kind, "undefined")) return .undefined;
+        if (std.mem.eql(u8, kind, "null")) return .null;
+        if (std.mem.eql(u8, kind, "regexp")) return .regexp;
+        if (std.mem.eql(u8, kind, "date")) return .date;
+        if (std.mem.eql(u8, kind, "arraybuffer")) return .arraybuffer;
+        return self.fail("unknown type kind");
     }
 
     fn span(self: *Reader) ReadError!Span {
@@ -631,6 +801,64 @@ const Writer = struct {
         }
     }
 
+    /// Inlined on a class declaration: keys sorted like `dump-hir.ts` `#record`, not `kind` first.
+    fn writeInlineTypeRecord(self: *Writer, t: HType) WriteError!void {
+        try self.raw("{");
+        switch (t) {
+            .object => |o| {
+                try self.raw("\"bases\":");
+                try self.raw("[");
+                for (o.bases, 0..) |base, i| {
+                    if (i != 0) try self.raw(",");
+                    try self.string(base);
+                }
+                try self.raw("],\"fields\":[");
+                for (o.fields, 0..) |field, i| {
+                    if (i != 0) try self.raw(",");
+                    try self.raw("{\"name\":");
+                    try self.string(field.name);
+                    try self.raw(",\"type\":");
+                    try self.integer(try self.typeId(field.type));
+                    try self.raw("}");
+                }
+                try self.raw("],\"kind\":\"object\",\"methods\":[");
+                for (o.methods, 0..) |method, i| {
+                    if (i != 0) try self.raw(",");
+                    try self.raw("{\"name\":");
+                    try self.string(method.name);
+                    try self.raw(",\"type\":");
+                    try self.integer(try self.typeId(method.type));
+                    try self.raw("}");
+                }
+                try self.raw("],\"name\":");
+                try self.string(o.name);
+                if (o.namespace) |ns| {
+                    try self.raw(",\"namespace\":");
+                    try self.raw(if (ns) "true" else "false");
+                }
+            },
+            .@"fn" => |f| {
+                try self.raw("\"kind\":\"fn\",\"params\":[");
+                for (f.params, 0..) |param, i| {
+                    if (i != 0) try self.raw(",");
+                    try self.integer(try self.typeId(param));
+                }
+                try self.raw("],\"ret\":");
+                try self.integer(try self.typeId(f.ret));
+            },
+            .unknown => |u| {
+                try self.raw("\"fromImplicitAny\":");
+                try self.raw(if (u.from_implicit_any) "true" else "false");
+                try self.raw(",\"kind\":\"unknown\"");
+            },
+            inline .number, .string, .boolean, .undefined, .null, .regexp, .date, .arraybuffer => |_, tag| {
+                try self.raw("\"kind\":\"" ++ comptime kebab(@tagName(tag)) ++ "\"");
+            },
+            else => unreachable,
+        }
+        try self.raw("}");
+    }
+
     fn fields(self: *Writer, comptime T: type, item: T, more: bool) WriteError!void {
         var following = more;
         inline for (comptime jsonFields(T)) |field| {
@@ -643,7 +871,11 @@ const Writer = struct {
                 if (following) try self.raw(",");
                 following = true;
                 try self.raw("\"" ++ field.key ++ "\":");
-                try self.value(@TypeOf(inner), inner);
+                if (comptime std.mem.eql(u8, field.key, "constructorType")) {
+                    try self.writeInlineTypeRecord(inner.*);
+                } else {
+                    try self.value(@TypeOf(inner), inner);
+                }
             }
         }
     }

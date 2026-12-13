@@ -1,7 +1,7 @@
 /* jscpd:ignore-start -- import prologue; cpd falsely pairs this with lower/index.ts when BigInt lands */
 import * as ts from 'typescript';
 import { syntaxKindSet } from './syntax-kinds.ts';
-import { ERROR_CLASSES, errorHType } from '../hir/nodes.ts';
+import { ERROR_CLASSES, errorHType, type ErrorClass } from '../hir/nodes.ts';
 import type { HBigInt, HField, HType } from '../hir/types.ts';
 import {
   ambiguousStarExports,
@@ -365,6 +365,7 @@ function classTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
   // (`value: number | undefined` for `class Sub extends Box<number>`). Ordinary chains ground
   // nothing and read exactly what they read before.
   const heritage = heritageSubstitution(declaration, checker);
+  const errorFamily = chain.some((c) => heritageBuiltinBase(c, checker) !== undefined);
   const claimed = new Set<string>();
   for (const ancestor of chain) {
     // An expression leaf has no declared instance type of its own (its inner name, if any,
@@ -391,6 +392,12 @@ function classTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
         : undefined;
       const name = owner === undefined ? rawName : privateSlotName(owner, rawName);
       if (at === undefined || claimed.has(name) || (view && at.getSourceFile().isDeclarationFile)) {
+        continue;
+      }
+      // The lib `Error` interface declares `stack` and `cause`, which this runtime does not
+      // model as slots (same reason `isDynamicShape` maps the five standard interfaces to a
+      // fixed layout). A user class extending a builtin error inherits only `name`/`message`.
+      if (errorFamily && (rawName === 'stack' || rawName === 'cause')) {
         continue;
       }
       claimed.add(name);
@@ -467,16 +474,23 @@ function chainBaseNames(
   declaration: ts.ClassDeclaration | ts.ClassExpression,
   checker: ts.TypeChecker,
 ): string[] {
-  return (
-    chain
-      .slice(0, -1)
-      .reverse()
-      // Bases stay declarations, except through `extends C` on a bound expression (plan.md §8
-      // step 12(d)), which names its descriptor by binding. An unbound base has no descriptor
-      // and answers `''`, filtered below like an incomplete tuple.
-      .map((c) => baseDescriptorName(c, declaration, checker))
-      .filter((n) => n !== '')
-  );
+  const names = chain
+    .slice(0, -1)
+    .reverse()
+    // Bases stay declarations, except through `extends C` on a bound expression (plan.md §8
+    // step 12(d)), which names its descriptor by binding. An unbound base has no descriptor
+    // and answers `''`, filtered below like an incomplete tuple.
+    .map((c) => baseDescriptorName(c, declaration, checker))
+    .filter((n) => n !== '');
+  const root = chain[0];
+  const rootBuiltin = root === undefined ? undefined : heritageBuiltinBase(root, checker);
+  if (rootBuiltin !== undefined) {
+    if (rootBuiltin !== 'Error') {
+      names.push(rootBuiltin);
+    }
+    names.push('Error');
+  }
+  return names;
 }
 
 /** Whether the root of `declaration`'s chain extends the global `Uint8Array` (plan/T11.6a): such
@@ -486,9 +500,32 @@ export function extendsUint8Array(
   checker: ts.TypeChecker,
 ): boolean {
   const root = ancestry(declaration, checker)[0];
-  const clause = root?.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword);
-  const expression = clause?.types[0]?.expression;
+  const expression = extendsExpression(root);
   return expression !== undefined && isGlobalNamed(expression, checker, 'Uint8Array');
+}
+
+/** The standard error constructor this class's `extends` clause names, when it names one directly.
+ * Only the heritage clause is read: a user `class TypeError` stays on the ordinary class path. */
+export function heritageBuiltinBase(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): ErrorClass | undefined {
+  const expression = extendsExpression(declaration);
+  if (expression === undefined) {
+    return undefined;
+  }
+  return ERROR_CLASSES.find((name) => isGlobalNamed(expression, checker, name));
+}
+
+/** Whether the declaration has a layout parent: another class in the program or a builtin error. */
+export function hasDeclaredBase(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  return (
+    baseClassOf(declaration, checker) !== undefined ||
+    heritageBuiltinBase(declaration, checker) !== undefined
+  );
 }
 
 /** Whether `node` is the bare identifier `name` bound only by declaration files: the global, not a
@@ -963,12 +1000,20 @@ export function ancestry(
  * expression (`extends C` on `const C = class …`) grounds to the expression the same way an
  * alias does (plan.md §8 step 12(d)). Anything else -- a call, a
  * static field holding a class, a `let` -- resolves nowhere. */
+function extendsExpression(
+  declaration: ts.ClassDeclaration | ts.ClassExpression | undefined,
+): ts.Expression | undefined {
+  const clause = declaration?.heritageClauses?.find(
+    (h) => h.token === ts.SyntaxKind.ExtendsKeyword,
+  );
+  return clause?.types[0]?.expression;
+}
+
 export function baseClassOf(
   declaration: ts.ClassDeclaration | ts.ClassExpression,
   checker: ts.TypeChecker,
 ): ts.ClassDeclaration | ts.ClassExpression | undefined {
-  const clause = declaration.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword);
-  const expression = clause?.types[0]?.expression;
+  const expression = extendsExpression(declaration);
   if (expression === undefined) {
     return undefined;
   }
@@ -1520,6 +1565,27 @@ export function aliasedClassDeclaration(
  * Answers `undefined` for the binding's own name (a declaration, not a use) and anything
  * circular. An opaque use (`foo(C)`) is the real class object, refused at the gate under
  * the same STA1214 as the class itself. */
+/** Whether a class has exactly one class object for the whole program (docs/VALUE.md §4.26). */
+export function hasOneClassObject(owner: ts.ClassDeclaration | ts.ClassExpression): boolean {
+  if (
+    (owner.typeParameters !== undefined && owner.typeParameters.length > 0) ||
+    owner.getSourceFile().isDeclarationFile ||
+    ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Ambient
+  ) {
+    return false;
+  }
+  if (ts.isClassDeclaration(owner)) {
+    return ts.isSourceFile(owner.parent);
+  }
+  const declaration = owner.parent;
+  return (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer === owner &&
+    ts.isVariableStatement(declaration.parent.parent) &&
+    ts.isSourceFile(declaration.parent.parent.parent)
+  );
+}
+
 export function classExpressionTarget(
   node: ts.Identifier,
   checker: ts.TypeChecker,
@@ -2193,7 +2259,7 @@ function isBufferType(type: ts.Type): boolean {
   return isLibInterface(type, 'ArrayBuffer');
 }
 
-function isLibInterface(type: ts.Type, name: string): boolean {
+export function isLibInterface(type: ts.Type, name: string): boolean {
   const symbol = type.getSymbol();
   if (symbol?.getName() !== name) {
     return false;
@@ -2216,7 +2282,8 @@ function iteratorTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: numb
     name !== 'MapIterator' &&
     name !== 'SetIterator' &&
     name !== 'RegExpStringIterator' &&
-    name !== 'Generator'
+    name !== 'Generator' &&
+    name !== 'AsyncGenerator'
   ) {
     return null;
   }

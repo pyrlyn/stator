@@ -4,11 +4,15 @@
   "description": "Stator — an ahead-of-time compiler from TypeScript/JavaScript to native binaries",
   "license": "Apache-2.0",
   "bin": {
-    "stator": "dist/cli/main.js"
+    "stator": "bin/stator.js"
   },
   "files": [
+    "bin",
     "dist",
-    "schema"
+    "schema",
+    "runtime",
+    "std",
+    "node"
   ],
   "type": "module",
   "exports": {
@@ -18,13 +22,16 @@
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
-    "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/resources": "3.1.2",
     "@opentelemetry/sdk-trace-node": "2.12.0",
     "dotenv": "18.0.10",
     "ink": "8.0.0",
     "jsonc-parser": "3.3.1",
     "react": "19.3.1",
-    "typebox": "1.4.7",
+    "typebox": "1.4.8",
     "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

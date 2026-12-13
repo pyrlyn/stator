@@ -80,9 +80,6 @@ pub fn emitFunctionUnit(e: *Emitter, unit: FunctionUnit) Error![]const []const u
     e.in_async = function.is_async;
     e.in_generator = function.is_generator;
     e.await_states = .empty;
-    if (function.is_async and function.is_generator) {
-        return e.fail("async generators are not in this landing", .{});
-    }
     // A suspending unit's locals share the array its captured bindings already index from zero.
     e.slot_count = if (function.is_async or function.is_generator) function.env_vars.len else 0;
 
@@ -101,7 +98,9 @@ pub fn emitFunctionUnit(e: *Emitter, unit: FunctionUnit) Error![]const []const u
         e.slot_count += 1;
     }
 
-    if (function.is_async) {
+    if (function.is_async and function.is_generator) {
+        try emitAsyncGeneratorUnit(e, unit);
+    } else if (function.is_async) {
         try e.emitAsyncUnit(unit);
     } else if (function.is_generator) {
         try e.emitGeneratorUnit(unit);
@@ -209,6 +208,27 @@ pub fn emitAsyncUnit(e: *Emitter, unit: FunctionUnit) Error!void {
     try e.closeDefinition();
 }
 
+pub fn emitAsyncGeneratorUnit(e: *Emitter, unit: FunctionUnit) Error!void {
+    const span = unit.@"fn".span;
+    e.used_async = true;
+    try openResumeUnit(
+        e,
+        unit,
+        "ag",
+        "JSRTAsyncGenerator *_jsrt_self, jsrt_value _jsrt_v, bool _jsrt_err",
+        "jsrt_async_generator_new",
+        &.{ "_jsrt_v", "_jsrt_err" },
+    );
+    try emitAsyncGeneratorSettle(e, "JSRT_UNDEFINED", span);
+    if (e.unwind_used) {
+        const slot = try e.slotAt(e.return_slot);
+        try e.appendLine("_jsrt_unwind: ;", span);
+        try e.line(span, "{s} = jsrt_take_exception();", .{slot});
+        try emitAsyncGeneratorThrowSettle(e, slot, span);
+    }
+    try e.closeDefinition();
+}
+
 pub fn emitGeneratorUnit(e: *Emitter, unit: FunctionUnit) Error!void {
     const span = unit.@"fn".span;
     try openResumeUnit(e, unit, "gen", "JSRTGenerator *_jsrt_self, jsrt_value _jsrt_v", "jsrt_generator_new", &.{"_jsrt_v"});
@@ -295,6 +315,14 @@ pub fn emitAsyncSettle(e: *Emitter, function: []const u8, value: []const u8, spa
 
 pub fn emitGeneratorSettle(e: *Emitter, value: []const u8, span: Span) Error!void {
     return e.emitAsyncSettle("jsrt_generator_return", value, span);
+}
+
+pub fn emitAsyncGeneratorSettle(e: *Emitter, value: []const u8, span: Span) Error!void {
+    return e.emitAsyncSettle("jsrt_ag_body_return", value, span);
+}
+
+pub fn emitAsyncGeneratorThrowSettle(e: *Emitter, value: []const u8, span: Span) Error!void {
+    return e.emitAsyncSettle("jsrt_ag_body_throw", value, span);
 }
 
 pub fn emitParameterPrologue(e: *Emitter, function: *const FunctionExpr) Error!void {

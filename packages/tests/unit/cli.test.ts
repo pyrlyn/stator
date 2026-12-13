@@ -56,7 +56,7 @@ function packageJson(): Record<string, unknown> {
 
 test('the published binary is named stator even though the package is not', () => {
   const pkg = packageJson();
-  assert.deepEqual(pkg['bin'], { stator: 'dist/cli/main.js' });
+  assert.deepEqual(pkg['bin'], { stator: 'bin/stator.js' });
   assert.equal(pkg['name'], 'statorc', 'npm name "stator" is taken — see plan-notes.md');
 });
 

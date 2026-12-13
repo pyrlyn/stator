@@ -15363,3 +15363,15 @@ lower 11 different and 11 refused (baseline 11 and 11), verifier, passes and cod
 errno. The signal test on Windows asserts an exit code and an empty harness note. `fileHrefToPath`
 follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules otherwise.
 `plan.md` was not edited.
+
+## 420. Full correctness gate job (pyrlyn/stator#358, #339 close-out) (2026-12-12)
+
+**What was already true.** PR #343 added the `zig suites` job (`zig-core:test`, `interp:test`,
+`test:zigdiff`; `engine:test` on nightly). #366 removed `SKIP_CI_TESTS` from the workflows
+(plan-notes 416). CI run 48388521006 executed those steps, including `asan (macos/arm64)`.
+
+**What this change adds.** A `correctness gate` job that `needs` the same jobs as
+`revert-on-failure`, runs `scripts/ci-correctness-gate.ts`, and fails when any required job was
+skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
+workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
+fast `protect-main` contexts from full correctness.

@@ -374,10 +374,13 @@ fn gateHeritage(g: *Gate, declaration: *Node) Result {
         if (h.tok == .kw_implements) continue;
         if (h.types.len != 1) return g.notYet("extending other than exactly one class is not yet supported", 5);
         if (types.extendsUint8Array(g, declaration)) return gateViewClass(g, declaration);
-        const base = types.baseClassOf(g, declaration) orelse {
+        const base = types.baseClassOf(g, declaration);
+        const builtin_base = types.heritageBuiltinBase(g, declaration);
+        if (base == null and builtin_base == null) {
             return g.notYet("extending anything but a class declaration is not yet supported", 5);
-        };
-        if (isGeneric(base) and !genericBaseArgumentsAreConcrete(g, declaration, base)) {
+        }
+        if (builtin_base != null) continue;
+        if (isGeneric(base.?) and !genericBaseArgumentsAreConcrete(g, declaration, base.?)) {
             return g.notYet("extending a generic class is not yet supported", 5);
         }
     }
@@ -562,16 +565,12 @@ pub fn gateClass(g: *Gate, declaration: *Node) Result {
         if (gateOneMember(g, m, &ctx, &constructors)) |refused| return refused;
     }
     if (constructors > 1) return g.notYet("more than one constructor is not yet supported", 5);
-    if (expression) {
-        const parent = declaration.parent;
-        const bound = parent != null and parent.?.data == .var_decl and parent.?.data.var_decl.init == declaration and types.isClassFormationDeclarator(g, parent.?);
-        if (!bound) {
-            const name = classOf(declaration).name;
-            return if (name == null)
-                g.notYet("an anonymous class expression is not yet supported", 5)
-            else
-                g.notYet(g.fmt("a class expression '{s}' is not yet supported", .{api.text(name.?) orelse ""}), 5);
-        }
+    if (expression and classOf(declaration).name == null) {
+        const parent = declaration.parent orelse return g.notYet("an anonymous class expression is not yet supported", 5);
+        const bound = parent.data == .var_decl and
+            parent.data.var_decl.init == declaration and
+            types.isClassFormationDeclarator(g, parent);
+        if (!bound) return g.notYet("an anonymous class expression is not yet supported", 5);
     }
     return accept;
 }

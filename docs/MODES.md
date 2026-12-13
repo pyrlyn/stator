@@ -44,11 +44,11 @@ is rejected for using `var`.
 - `with`: `STA1109`, CommonJS `require()`: `STA1110`, `.jsx`/`.tsx`: `STA1111` — these apply in **both** modes, not just `ts`. `STA1110` is the one narrowed by a platform: `js` mode under `--node` hands a CommonJS project file to the bundler (§6); without the flag its `require`, `module.exports` and `exports` are `STA1110`.
 - Untyped catch bindings: `STA1003` — the implicit-`any` rule; annotate the parameter `unknown` (or `Error`) and narrow.
 
-**Not on this list:** `Symbol`. It is *deferred*, not rejected — `STA1212`, Phase 5
-(`docs/SUBSET.md`). `BigInt` is implemented in both modes (`docs/SUBSET.md` BigInt row). Nothing
-outside plan §1.1's closed list may be described as permanently rejected, and `Symbol.iterator`
-in particular cannot be: `for`…`of` over a typed iterable is a static, supported construct that
-depends on the protocol.
+**Not on this list:** `BigInt` is implemented in both modes (`docs/SUBSET.md` BigInt row).
+**`Symbol` is partial in `js` mode:** `Symbol()` and `typeof` on a symbol value are implemented; `ts`
+mode and stored well-known symbols remain `STA1212` (`docs/SUBSET.md`). Nothing outside plan §1.1's
+closed list may be described as permanently rejected, and `Symbol.iterator` in particular cannot be:
+`for`…`of` over a typed iterable is a static, supported construct that depends on the protocol.
 
 ### Type soundness at boundaries
 

@@ -12,6 +12,26 @@ fn oom() noreturn {
 const NameSet = std.StringHashMapUnmanaged(void);
 
 pub const SHADOW_TAG = "shadow:";
+const CLASS_DESCRIPTOR_TAG = "class:";
+
+var class_descriptor_counter: u32 = 0;
+
+/// A file-unique HIR key for a class whose evaluation can repeat.
+pub fn freshClassDescriptorName(a: std.mem.Allocator, source: []const u8) []const u8 {
+    class_descriptor_counter += 1;
+    return std.fmt.allocPrint(a, "\x00" ++ CLASS_DESCRIPTOR_TAG ++ "{s}#{d}", .{ source, class_descriptor_counter }) catch oom();
+}
+
+fn taggedHirSource(name: []const u8, tag: []const u8) ?[]const u8 {
+    if (name.len == 0 or name[0] != 0 or !std.mem.startsWith(u8, name[1..], tag)) return null;
+    const hash = std.mem.lastIndexOfScalar(u8, name, '#') orelse return null;
+    if (hash < 1 + tag.len) return null;
+    return name[1 + tag.len .. hash];
+}
+
+pub fn classDescriptorSource(name: []const u8) ?[]const u8 {
+    return taggedHirSource(name, CLASS_DESCRIPTOR_TAG);
+}
 
 /// The source name a shadow HIR name was minted for, or null for a name `declare` did not shadow.
 /// No identifier holds U+0000, so a leading NUL is unambiguous; the counter is cut at the last `#`.

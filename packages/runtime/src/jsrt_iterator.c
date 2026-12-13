@@ -20,7 +20,7 @@ const JSRTClass jsrt_class_iterator = {"Iterator", 0, NULL, NULL, 0, NULL, NULL,
 
 static const uint32_t ITER_DONE = UINT32_MAX;
 
-static jsrt_value iterator_result(jsrt_value value, bool done) {
+jsrt_value jsrt_iterator_result(jsrt_value value, bool done) {
   /* A nameless dynamic object, so `console.log` prints `{ value: …, done: … }` the way Node
    * prints IteratorResult — not `Iterator { … }`. Insertion order is the spec's field order. */
   JSRT_FRAME(1);
@@ -193,7 +193,7 @@ static jsrt_value generator_inject(jsrt_value gen, jsrt_value value, uint8_t inj
   if (g->done || g->state == 0) {
     g->done = true;
     if (inject == JSRT_GEN_INJECT_RETURN) {
-      return iterator_result(value, true);
+      return jsrt_iterator_result(value, true);
     }
     jsrt_throw(value);
     return JSRT_UNDEFINED;
@@ -203,7 +203,7 @@ static jsrt_value generator_inject(jsrt_value gen, jsrt_value value, uint8_t inj
   if (jsrt_pending()) {
     return JSRT_UNDEFINED;
   }
-  return iterator_result(g->yielded, g->done);
+  return jsrt_iterator_result(g->yielded, g->done);
 }
 
 jsrt_value jsrt_generator_close(jsrt_value gen, jsrt_value value) {
@@ -217,13 +217,13 @@ jsrt_value jsrt_generator_throw(jsrt_value gen, jsrt_value value) {
 static jsrt_value generator_next(jsrt_value gen, jsrt_value sent) {
   JSRTGenerator *g = as_gen(gen);
   if (g->done) {
-    return iterator_result(JSRT_UNDEFINED, true);
+    return jsrt_iterator_result(JSRT_UNDEFINED, true);
   }
   g->resume(g, sent);
   if (jsrt_pending()) {
     return JSRT_UNDEFINED;
   }
-  return iterator_result(g->yielded, g->done);
+  return jsrt_iterator_result(g->yielded, g->done);
 }
 
 static bool generator_step(jsrt_value gen, jsrt_value sent, jsrt_value *out) {
@@ -290,6 +290,10 @@ jsrt_value jsrt_get_iterator(jsrt_value value) {
 }
 
 bool jsrt_iterator_step(jsrt_value itv, jsrt_value *out) {
+  if (jsrt_is_async_generator(itv)) {
+    jsrt_throw_error(&jsrt_class_type_error, "an async generator is not a sync iterator");
+    return false;
+  }
   if (jsrt_is_generator(itv)) {
     return generator_step(itv, JSRT_UNDEFINED, out);
   }
@@ -321,6 +325,9 @@ bool jsrt_iterator_step(jsrt_value itv, jsrt_value *out) {
 }
 
 jsrt_value jsrt_iterator_next(jsrt_value itv, jsrt_value sent) {
+  if (jsrt_is_async_generator(itv)) {
+    return jsrt_protocol_next(itv, sent);
+  }
   if (jsrt_is_generator(itv)) {
     return generator_next(itv, sent);
   }
@@ -330,9 +337,9 @@ jsrt_value jsrt_iterator_next(jsrt_value itv, jsrt_value sent) {
     if (jsrt_pending()) {
       return JSRT_UNDEFINED;
     }
-    return iterator_result(JSRT_UNDEFINED, true);
+    return jsrt_iterator_result(JSRT_UNDEFINED, true);
   }
-  return iterator_result(value, false);
+  return jsrt_iterator_result(value, false);
 }
 
 /* IteratorClose for `for...of` (plan.md §8 step 34). The emitter routes every abrupt exit

@@ -9,7 +9,7 @@ import { NodeError } from './errors.ts';
 const HEX = '0123456789ABCDEF';
 
 /** Characters `pathToFileURL` percent-encodes besides every non-ASCII one and the controls. */
-const ENCODED = ' "#%<>?[]^`{|}~';
+const ENCODED = ' "\\#%<>?[]^`{|}~';
 
 function percentByte(byte: number): string {
   return `%${HEX.charAt(byte >> 4)}${HEX.charAt(byte & 15)}`;

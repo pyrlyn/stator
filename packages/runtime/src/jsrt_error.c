@@ -90,6 +90,17 @@ jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_valu
   return error;
 }
 
+jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message) {
+  JSRT_FRAME(2);
+  JSRTObject *object = jsrt_as_object(receiver);
+  JSRT_LOCAL(0) = jsrt_string_from_utf8(object->cls->name, strlen(object->cls->name));
+  JSRT_LOCAL(1) = message == JSRT_UNDEFINED ? jsrt_string_from_utf8("", 0) : jsrt_to_string(message);
+  object->fields[JSRT_ERROR_SLOT_NAME] = JSRT_LOCAL(0);
+  object->fields[JSRT_ERROR_SLOT_MESSAGE] = JSRT_LOCAL(1);
+  JSRT_FRAME_POP();
+  return receiver;
+}
+
 void jsrt_throw_error(const JSRTClass *cls, const char *message) {
   jsrt_throw(jsrt_error_new(cls, jsrt_string_from_utf8(message, strlen(message))));
 }

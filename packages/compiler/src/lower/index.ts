@@ -15,7 +15,7 @@ import {
   INSTANCEOF_BUILTINS,
   isArrayReceiver,
   isDateReceiver,
-  isGeneratorReceiver,
+  isIteratorProtocolGeneratorReceiver,
   isGlobalDate,
   isGlobalJson,
   isGlobalMath,
@@ -91,6 +91,7 @@ import type {
   CallExpr,
   ClassDeclaration,
   ClassMethod,
+  ClassSpawn,
   ClassValue,
   CollectionNew,
   CollectionOp,
@@ -166,7 +167,9 @@ import {
   DATE_OPS,
   NUMBER_OPS,
   DATE_STATICS,
+  ERROR_CLASSES,
   errorHType,
+  type ErrorClass,
   externKindHType,
   forOfElementType,
   GLOBAL_CALLS,
@@ -217,7 +220,7 @@ import { UNMAPPED_FILE, type PositionMapper } from '../support/sourcemap.ts';
 import { diagnosticFromNode, syntaxKindName } from '../support/diagnostics.ts';
 import type { CaptureMap, FunctionLike } from './captures.ts';
 import { analyzeCaptures, enclosingFunction, isFunctionLike, RECEIVER_NAME } from './captures.ts';
-import { Scope, resetShadowCounter } from './scope.ts';
+import { Scope, freshClassDescriptorName, resetShadowCounter } from './scope.ts';
 
 /* What HIR name each source declaration ended up with (plan.md §8 step 14).
  *
@@ -358,6 +361,60 @@ export function lowerSourceFile(
 /** Nesting of functions being lowered. Zero means module top-level: an `await` there makes
  * the merged program an async module (Phase 5 step 9). */
 let functionNesting = 0;
+
+/** Where caller arguments start in `argv` for the innermost function being lowered (0, or 1 when a
+ * receiver parameter is present). */
+const argumentsArgvBaseStack: number[] = [];
+
+function peekArgumentsArgvBase(): number | undefined {
+  return argumentsArgvBaseStack.at(-1);
+}
+
+/** The `arguments` pseudo-variable in a non-arrow function, before dynamic-member arms lower its
+ * identifier and miss that it is not a binding. */
+function lowerArgumentsExpression(
+  node: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  bindings: Scope,
+  diagnostics: Diagnostic[],
+): Expression | null | undefined {
+  if (!ts.isIdentifier(node.expression) || node.expression.text !== 'arguments') {
+    return undefined;
+  }
+  const argvUserBase = peekArgumentsArgvBase();
+  if (argvUserBase === undefined) {
+    return undefined;
+  }
+  if (ts.isPropertyAccessExpression(node) && node.name.text === 'length') {
+    return {
+      kind: 'arguments-length',
+      type: H_NUMBER,
+      span: nodeSpan(node, sourceFile),
+      argvUserBase,
+    };
+  }
+  if (ts.isElementAccessExpression(node)) {
+    const index = lowerExpression(
+      node.argumentExpression,
+      sourceFile,
+      checker,
+      bindings,
+      diagnostics,
+    );
+    if (index === null) {
+      return null;
+    }
+    return {
+      kind: 'arguments-element',
+      type: hUnknown(false),
+      span: nodeSpan(node, sourceFile),
+      index,
+      argvUserBase,
+    };
+  }
+  return undefined;
+}
 
 /** The operators that coerce both operands through ToNumber (docs/NUMERIC.md §6.3): `-`
  * `*` `/` `%` and `**`. `+` concatenates on strings and the relational, equality and bitwise
@@ -2655,40 +2712,37 @@ function lowerForOf(
   // boundary check for a typed `x`, the TypeError for a named function's own name).
   if (ts.isIdentifier(list)) {
     const span = nodeSpan(node, sourceFile);
-    const temp = nextBindTemp();
-    const elementType = forOfElementType(
-      dispatched.type,
-      peeled === undefined ? 'identity' : peeled.view,
-    );
-    const inner = bindings.child();
-    inner.set(temp, elementType);
-    const tempId: Identifier = { kind: 'identifier', type: elementType, span, name: temp };
+    const walk = forOfWalkBinding(dispatched.type, peeled, bindings, false);
+    const tempId: Identifier = {
+      kind: 'identifier',
+      type: walk.elementType,
+      span,
+      name: walk.temp,
+    };
     const assignment = identifierAssignment(
       list,
       () => tempId,
       sourceFile,
       checker,
-      inner,
+      walk.bodyScope,
       diagnostics,
     );
-    const body = lowerBody(node.statement, sourceFile, checker, inner, diagnostics);
+    const body = lowerBody(node.statement, sourceFile, checker, walk.bodyScope, diagnostics);
     if (assignment === null || !body) {
       return null;
     }
-    return {
-      kind: 'for-of-statement',
-      type: H_UNDEFINED,
+    return forOfWithTempBinding(
       span,
-      binding: temp,
-      declKind: 'const',
-      iterable: dispatched,
-      view: peeled === undefined ? 'identity' : peeled.view,
-      body: { ...body, statements: [assignmentStatement(assignment, span), ...body.statements] },
-      ...(label !== undefined && { label }),
-    };
+      walk,
+      dispatched,
+      peeled,
+      body,
+      [assignmentStatement(assignment, span)],
+      label,
+    );
   }
   const declaration = ts.isVariableDeclarationList(list) ? list.declarations[0] : undefined;
-  if (declaration === undefined || !ts.isIdentifier(declaration.name)) {
+  if (declaration === undefined) {
     diagnostics.push(
       lowerDiagnostic(
         node,
@@ -2700,24 +2754,57 @@ function lowerForOf(
     );
     return null;
   }
+  const listDeclKind: 'let' | 'const' = (list.flags & ts.NodeFlags.Const) !== 0 ? 'const' : 'let';
+  if (!ts.isIdentifier(declaration.name)) {
+    const span = nodeSpan(node, sourceFile);
+    const walk = forOfWalkBinding(dispatched.type, peeled, bindings, true);
+    const tempId: Identifier = {
+      kind: 'identifier',
+      type: walk.elementType,
+      span,
+      name: walk.temp,
+    };
+    const unpack = lowerBindingPattern(
+      declaration.name,
+      tempId,
+      listDeclKind,
+      declaration,
+      sourceFile,
+      checker,
+      walk.bodyScope,
+      diagnostics,
+    );
+    if (unpack === null) {
+      return null;
+    }
+    bindPatternNames(declaration.name, checker, walk.bodyScope);
+    const body = lowerBody(node.statement, sourceFile, checker, walk.bodyScope, diagnostics);
+    if (!body) {
+      return null;
+    }
+    return forOfWithTempBinding(
+      span,
+      walk,
+      dispatched,
+      peeled,
+      body,
+      unpack,
+      label,
+      loopNeedsPerIterationEnv(node, checker) ? true : undefined,
+    );
+  }
 
   const binding = declaration.name.text;
-  const elementType = forOfElementType(
-    dispatched.type,
-    peeled === undefined ? 'identity' : peeled.view,
-  );
+  const elementType = forOfLoopElementType(dispatched.type, peeled);
   // A header binding seeded dynamic (a direct `eval` in the body can write it) cannot hold the
   // loop's typed element: the loop walks a temporary, and the body opens by declaring the
   // binding Unknown from it, so the evaluated code may store anything there.
   if (elementType.kind !== 'unknown' && isDynamicBinding(declaration.name, checker, bindings)) {
     const span = nodeSpan(node, sourceFile);
-    const temp = nextBindTemp();
-    const outerScope = bindings.child();
-    outerScope.set(temp, elementType);
-    const inner = outerScope.child();
-    const hirName = inner.declare(binding, hUnknown(false));
+    const walk = forOfWalkBinding(dispatched.type, peeled, bindings, true);
+    const hirName = walk.bodyScope.declare(binding, hUnknown(false));
     hirNameOfDeclaration.set(declaration, hirName);
-    const body = lowerBody(node.statement, sourceFile, checker, inner, diagnostics);
+    const body = lowerBody(node.statement, sourceFile, checker, walk.bodyScope, diagnostics);
     if (!body) {
       return null;
     }
@@ -2727,20 +2814,18 @@ function lowerForOf(
       span,
       name: hirName,
       declKind: (list.flags & ts.NodeFlags.Const) !== 0 ? 'const' : 'let',
-      value: { kind: 'identifier', type: elementType, span, name: temp },
+      value: { kind: 'identifier', type: walk.elementType, span, name: walk.temp },
     };
-    return {
-      kind: 'for-of-statement',
-      type: H_UNDEFINED,
+    return forOfWithTempBinding(
       span,
-      binding: temp,
-      declKind: 'const',
-      iterable: dispatched,
-      view: peeled === undefined ? 'identity' : peeled.view,
-      body: { ...body, statements: [declared, ...body.statements] },
-      ...(label !== undefined && { label }),
-      ...(loopNeedsPerIterationEnv(node, checker) && { perIterationEnv: true as const }),
-    };
+      walk,
+      dispatched,
+      peeled,
+      body,
+      [declared],
+      label,
+      loopNeedsPerIterationEnv(node, checker) ? true : undefined,
+    );
   }
   // In scope for the body, and only for the body: a fresh binding each iteration is exactly what
   // `let`/`const` in a for-of header means.
@@ -2769,7 +2854,7 @@ function lowerForOf(
     binding: hirBinding,
     declKind: (list.flags & ts.NodeFlags.Const) !== 0 ? 'const' : 'let',
     iterable: dispatched,
-    view: peeled === undefined ? 'identity' : peeled.view,
+    view: forOfLoopView(peeled),
     body,
     ...(label !== undefined && { label }),
     ...(loopNeedsPerIterationEnv(node, checker) && { perIterationEnv: true as const }),
@@ -2864,6 +2949,57 @@ function wrapDynamicIterator(iterable: Expression): Expression {
     type: hIterator(iterable.type.kind === 'uint8array' ? H_NUMBER : hUnknown(false)),
     span: iterable.span,
     target: iterable,
+  };
+}
+
+function forOfLoopView(
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+): IteratorView {
+  return peeled === undefined ? 'identity' : peeled.view;
+}
+
+function forOfLoopElementType(
+  iterableType: HType,
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+): HType {
+  return forOfElementType(iterableType, forOfLoopView(peeled));
+}
+
+function forOfWalkBinding(
+  iterableType: HType,
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+  bindings: Scope,
+  isolatePatternBindings: boolean,
+): { temp: string; elementType: HType; bodyScope: Scope } {
+  const temp = nextBindTemp();
+  const elementType = forOfLoopElementType(iterableType, peeled);
+  const walkScope = bindings.child();
+  walkScope.set(temp, elementType);
+  const bodyScope = isolatePatternBindings ? walkScope.child() : walkScope;
+  return { temp, elementType, bodyScope };
+}
+
+function forOfWithTempBinding(
+  span: Span,
+  walk: ReturnType<typeof forOfWalkBinding>,
+  dispatched: Expression,
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+  body: Block,
+  header: readonly Statement[],
+  label: string | undefined,
+  perIterationEnv?: true,
+): Statement {
+  return {
+    kind: 'for-of-statement',
+    type: H_UNDEFINED,
+    span,
+    binding: walk.temp,
+    declKind: 'const',
+    iterable: dispatched,
+    view: forOfLoopView(peeled),
+    body: { ...body, statements: [...header, ...body.statements] },
+    ...(label !== undefined && { label }),
+    ...(perIterationEnv !== undefined && { perIterationEnv }),
   };
 }
 
@@ -5840,6 +5976,19 @@ function lowerExpression(
     }
   }
 
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+    const argumentsExpr = lowerArgumentsExpression(
+      node,
+      sourceFile,
+      checker,
+      bindings,
+      diagnostics,
+    );
+    if (argumentsExpr !== undefined) {
+      return argumentsExpr;
+    }
+  }
+
   // `u.length`, `u.buffer`, `b.byteLength` and their siblings: the TYPED_OPS `get` rows. Keyed on
   // the BINDING's type, not the checker's, so a receiver widened to Unknown keeps the dynamic read
   // (which answers the same properties through `jsrt_typed_get_prop`). Ahead of the dynamic-shape
@@ -6013,6 +6162,22 @@ function lowerExpression(
       return null;
     }
     return lengthRead(operand, nodeSpan(node, sourceFile));
+  }
+
+  if (ts.isClassExpression(node)) {
+    return lowerClassSpawn(node, sourceFile, checker, bindings, diagnostics);
+  }
+
+  if (ts.isPropertyAccessExpression(node)) {
+    const proto =
+      node.name.text === 'next' || node.name.text === 'return' || node.name.text === 'throw';
+    if (
+      proto &&
+      (typeAt(node.expression, checker, bindings).kind === 'iterator' ||
+        isIteratorProtocolGeneratorReceiver(node.expression, checker))
+    ) {
+      return lowerDynamicRead(node, sourceFile, checker, bindings, diagnostics);
+    }
   }
 
   if (ts.isArrayLiteralExpression(node)) {
@@ -6737,12 +6902,22 @@ function lowerExpression(
     // A Map and a Set are allocated, not constructed: there is no descriptor to name and no
     // constructor to run, so the node carries which of the two it is and nothing else.
     if (type.kind === 'map' || type.kind === 'set') {
+      let iterable: Expression | undefined;
+      const [arg] = node.arguments ?? [];
+      if (arg !== undefined) {
+        const lowered = lowerExpression(arg, sourceFile, checker, bindings, diagnostics);
+        if (lowered === null) {
+          return null;
+        }
+        iterable = lowered;
+      }
       const created: CollectionNew = {
         kind: 'collection-new',
         type,
         span: nodeSpan(node, sourceFile),
         collection: type.kind,
         weak: frontendTypes.isWeakCollection(node, checker),
+        ...(iterable !== undefined && { iterable }),
       };
       return created;
     }
@@ -6946,7 +7121,7 @@ function lowerExpression(
     // spellings (`new C`, `C.static`, `C.name`, `typeof C`) never reach here: their parents
     // lower them first, and the gate admitted this use only for a class with one constant.
     const classOwner = classObjectOwner(node, checker);
-    if (classOwner !== undefined) {
+    if (classOwner !== undefined && frontendTypes.hasOneClassObject(classOwner)) {
       return classValueNode(classOwner, node, sourceFile, checker);
     }
     if (!binding) {
@@ -7457,15 +7632,30 @@ function lowerExpression(
         if (prologue === null) {
           return null;
         }
-        const { args, span } = prologue;
+        let { args, span } = prologue;
         const method = propName as ObjectStaticMethod;
+        if (method === 'create') {
+          while (args.length < OBJECT_STATICS.create.arity) {
+            args.push({ kind: 'undefined-literal', type: H_UNDEFINED, span });
+          }
+        }
         const checkerType = typeAt(node, checker, bindings);
         let type: HType;
         if (method === 'keys' || method === 'getOwnPropertyNames') {
           type = { kind: 'array', element: H_STRING };
         } else if (method === 'hasOwn' || method === 'isFrozen') {
           type = H_BOOLEAN;
-        } else if (method === 'fromEntries' || method === 'assign') {
+        } else if (
+          method === 'fromEntries' ||
+          method === 'assign' ||
+          method === 'create' ||
+          method === 'defineProperty' ||
+          method === 'defineProperties' ||
+          method === 'getOwnPropertyDescriptor' ||
+          method === 'getOwnPropertyDescriptors' ||
+          method === 'getPrototypeOf' ||
+          method === 'setPrototypeOf'
+        ) {
           type = hUnknown(false);
         } else if (method === 'freeze') {
           type = args[0]?.type ?? checkerType;
@@ -7815,7 +8005,7 @@ function lowerExpression(
         // A boxed specialized iterator (`arr.keys()`) also has the names in its TypeScript
         // interface, but the runtime has no closing semantic for it yet, so the gate refuses the
         // two there and the lowering only ever sees them on a Generator.
-        if (iteratorMethod !== 'next' && !isGeneratorReceiver(obj, checker)) {
+        if (iteratorMethod !== 'next' && !isIteratorProtocolGeneratorReceiver(obj, checker)) {
           diagnostics.push(
             lowerDiagnostic(
               expr,
@@ -9007,11 +9197,13 @@ function classValueNode(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
 ): ClassValue {
+  const fresh = frontendTypes.hasOneClassObject(owner) ? undefined : (true as const);
   return {
     kind: 'class-value',
     type: frontendTypes.tsTypeToHType(checker.getTypeAtLocation(at), checker),
     span: nodeSpan(at, sourceFile),
     className: hirClassName(owner),
+    ...(fresh !== undefined && { fresh }),
   };
 }
 
@@ -9170,12 +9362,19 @@ function lowerFunction(
       }
       unpacked.push(...parts);
     }
-    const body = lowerFunctionBody(node.body, sourceFile, checker, inner, diagnostics);
-    if (body === null) {
-      return null;
+    const argvUserBase = params.length > 0 && params[0]?.name === RECEIVER ? 1 : 0;
+    argumentsArgvBaseStack.push(argvUserBase);
+    let bodyWithParams: Block;
+    try {
+      const body = lowerFunctionBody(node.body, sourceFile, checker, inner, diagnostics);
+      if (body === null) {
+        return null;
+      }
+      bodyWithParams =
+        unpacked.length === 0 ? body : { ...body, statements: [...unpacked, ...body.statements] };
+    } finally {
+      argumentsArgvBaseStack.pop();
     }
-    const bodyWithParams =
-      unpacked.length === 0 ? body : { ...body, statements: [...unpacked, ...body.statements] };
 
     const info = capturesFor(sourceFile, checker).get(node);
     // Without a receiver the checker's own type is the answer. With one, the emitted function has a
@@ -10151,6 +10350,32 @@ function abstractMemberStub(
   };
 }
 
+function lowerClassSpawn(
+  node: ts.ClassExpression,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  bindings: Scope,
+  diagnostics: Diagnostic[],
+): ClassSpawn | null {
+  const lowered = lowerClass(node, sourceFile, checker, bindings, diagnostics);
+  if (lowered === null) {
+    return null;
+  }
+  const constructorType = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
+  const span = nodeSpan(node, sourceFile);
+  if (lowered.kind === 'class-declaration') {
+    return { kind: 'class-spawn', type: constructorType, span, declaration: lowered, tail: [] };
+  }
+  const [decl, ...tail] = lowered.statements;
+  if (decl === undefined || decl.kind !== 'class-declaration') {
+    diagnostics.push(
+      lowerDiagnostic(node, sourceFile, 'STA4031', 'internal', 'class spawn without declaration'),
+    );
+    return null;
+  }
+  return { kind: 'class-spawn', type: constructorType, span, declaration: decl, tail };
+}
+
 function lowerClass(
   node: ts.ClassDeclaration | ts.ClassExpression,
   sourceFile: ts.SourceFile,
@@ -10219,11 +10444,24 @@ function lowerClass(
   // display name otherwise. Specializations skip this -- a generic class lives at module scope
   // by gate rule, so its source name is already unique, and the tuple lowerings share one
   // declaration node whose HIR name belongs to the carrier.
+  let valueBinding: string | undefined;
+  let constructorType: HType | undefined;
   if (spec === undefined) {
-    const bindingName = ts.isClassDeclaration(node)
-      ? (declaredBindingName(node) ?? displayName)
-      : displayName;
-    hirNameOfDeclaration.set(node, bindings.declare(bindingName, type));
+    const repeatEval = !frontendTypes.hasOneClassObject(node);
+    if (ts.isClassDeclaration(node)) {
+      const bindingName = declaredBindingName(node) ?? displayName;
+      constructorType = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
+      if (repeatEval) {
+        hirNameOfDeclaration.set(node, freshClassDescriptorName(displayName));
+        valueBinding = bindings.declare(bindingName, constructorType);
+      } else {
+        hirNameOfDeclaration.set(node, bindings.declare(bindingName, type));
+      }
+    } else if (repeatEval) {
+      hirNameOfDeclaration.set(node, freshClassDescriptorName(displayName));
+    } else {
+      hirNameOfDeclaration.set(node, bindings.declare(displayName, type));
+    }
   }
   // The HIR identity of this declaration: the mangled tuple for a specialization, the renamed
   // binding for a shadowing class, the source name otherwise. Every use site resolves to the
@@ -10567,6 +10805,7 @@ function lowerClass(
     }
     baseTuple = tuple;
   }
+  const builtinParent = frontendTypes.heritageBuiltinBase(node, checker);
   const base =
     baseDecl === undefined
       ? undefined
@@ -10575,12 +10814,16 @@ function lowerClass(
         : spec === undefined
           ? hirClassName(baseDecl)
           : baseDecl.name?.text;
+  const superBase = base ?? builtinParent;
   let ctor: ClassMethod | undefined;
   // The carrier builds no constructor: it is never constructed, and its body would lower a
   // type parameter no substitution binds. Nor does a view class: the gate admits no constructor
   // in its chain, so constructing one is building the view (`new` lowers to the typed op).
   if (
-    (ctorNode !== undefined || initializers.length > 0 || base !== undefined) &&
+    (ctorNode !== undefined ||
+      initializers.length > 0 ||
+      base !== undefined ||
+      builtinParent !== undefined) &&
     spec?.staticsOnly !== true &&
     !isView
   ) {
@@ -10591,7 +10834,7 @@ function lowerClass(
       capturesFor(sourceFile, checker).get(node)?.envVars.includes(RECEIVER) ?? false;
     const fn =
       ctorNode === undefined
-        ? synthesizedConstructor(node, sourceFile, checker, layout, base, receiverNeeded)
+        ? synthesizedConstructor(node, sourceFile, checker, layout, superBase, receiverNeeded)
         : lowerFunction(ctorNode, sourceFile, checker, bindings, diagnostics, layout);
     if (fn === null) {
       return null;
@@ -10686,6 +10929,7 @@ function lowerClass(
     span,
     name: selfName,
     ...(base !== undefined && { base }),
+    ...(builtinParent !== undefined && { builtinParent }),
     ...(isView && { view: true as const }),
     fields,
     ...(ctor !== undefined && { ctor }),
@@ -10693,6 +10937,9 @@ function lowerClass(
     statics,
     staticProps: spec === undefined ? staticProps : [],
     vtable,
+    ...(valueBinding !== undefined && constructorType !== undefined
+      ? { valueBinding, constructorType }
+      : {}),
   };
 
   if (staticBlocks.length === 0) {
@@ -10773,11 +11020,13 @@ function lowerSuperCall(
   if (args === null) {
     return null;
   }
+  const builtinCtor = ERROR_CLASSES.includes(base as ErrorClass) ? (base as ErrorClass) : undefined;
   const superCall: SuperCall = {
     kind: 'super-call',
     type: H_UNDEFINED,
     span,
     className: base,
+    ...(builtinCtor !== undefined && { builtinCtor }),
     receiver: { kind: 'identifier', type: self, span, name: RECEIVER },
     args,
   };
@@ -10857,12 +11106,12 @@ function synthesizedConstructor(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   self: HObject,
-  base: string | undefined,
+  superBase: string | undefined,
   withReceiver: boolean,
 ): FunctionExpr {
   const span = nodeSpan(node, sourceFile);
   const forwarded =
-    base === undefined
+    superBase === undefined
       ? []
       : (nearestConstructor(node, checker)?.parameters ?? []).map((p, index) => ({
           name: ts.isIdentifier(p.name) ? p.name.text : `_arg${index}`,
@@ -10870,15 +11119,20 @@ function synthesizedConstructor(
           span,
         }));
   const receiver: Identifier = { kind: 'identifier', type: self, span, name: RECEIVER };
+  const builtinCtor =
+    superBase !== undefined && ERROR_CLASSES.includes(superBase as ErrorClass)
+      ? (superBase as ErrorClass)
+      : undefined;
   const statements: Statement[] =
-    base === undefined
+    superBase === undefined
       ? []
       : [
           {
             kind: 'super-call',
             type: H_UNDEFINED,
             span,
-            className: base,
+            className: superBase,
+            ...(builtinCtor !== undefined && { builtinCtor }),
             receiver,
             args: forwarded.map((p) => ({
               kind: 'identifier' as const,
@@ -12159,6 +12413,8 @@ function globalFunctionNode(
     case 'Number.isNaN':
     case 'ArrayBuffer.isView':
       return globalCallNode(name, args, H_BOOLEAN, span);
+    case 'Symbol':
+      return globalCallNode(name, args, hUnknown(false), span);
   }
 }
 

@@ -6,6 +6,15 @@ const std = @import("std");
 const nodes = @import("../hir/nodes.zig");
 const emitter = @import("emitter.zig");
 const helpers = @import("helpers.zig");
+
+fn countClassDescriptor(e: *Emitter, decl: *const nodes.ClassDeclaration) Error!void {
+    if (!e.class_ids.contains(decl.name)) {
+        try e.class_ids.put(e.arena, decl.name, e.classes.items.len);
+        try e.classes.append(e.arena, decl);
+    }
+    if (decl.ctor) |ctor| _ = try e.registerFunction(ctor.@"fn", decl.name);
+    for (decl.methods) |method| _ = try e.registerFunction(method.@"fn", method.name);
+}
 const literals = @import("literals.zig");
 
 const Emitter = emitter.Emitter;
@@ -99,24 +108,24 @@ pub fn countBindings(e: *Emitter, statements: []const Statement) Error!void {
             .super_call => |s| {
                 // Partial on purpose: a base the collection has not seen yet keeps no reservation
                 // for a call that never happens, and a base with a constructor keeps today's.
-                for (e.classes.items) |class| {
-                    if (!std.mem.eql(u8, class.name, s.class_name)) continue;
-                    if (class.ctor != null) {
-                        try claimSlots(e, &e.call_slots, s, 1 + s.args.len);
-                        try e.countExpression(s.receiver);
-                        for (s.args) |arg| try e.countExpression(arg);
+                var reserve = s.builtin_ctor != null;
+                if (!reserve) {
+                    for (e.classes.items) |class| {
+                        if (!std.mem.eql(u8, class.name, s.class_name)) continue;
+                        reserve = class.ctor != null;
+                        break;
                     }
-                    break;
+                }
+                if (reserve) {
+                    try claimSlots(e, &e.call_slots, s, 1 + s.args.len);
+                    try e.countExpression(s.receiver);
+                    for (s.args) |arg| try e.countExpression(arg);
                 }
             },
             .class_declaration => |s| {
-                if (!e.class_ids.contains(s.name)) {
-                    try e.class_ids.put(e.arena, s.name, e.classes.items.len);
-                    try e.classes.append(e.arena, s);
-                }
-                if (s.ctor) |ctor| _ = try e.registerFunction(ctor.@"fn", s.name);
-                for (s.methods) |method| _ = try e.registerFunction(method.@"fn", method.name);
+                try countClassDescriptor(e, s);
                 for (s.statics) |decl| try e.countBindings(&.{.{ .declaration = decl }});
+                if (s.value_binding) |name| try bindSlot(e, name);
             },
             .break_statement, .continue_statement => {},
             .throw_statement => |s| try e.countExpression(s.value),
@@ -190,6 +199,8 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
             if (helpers.unaryConverts(x)) try claimSlots(e, &e.temp_slots, x, 1);
             try e.countExpression(x.operand);
         },
+        .arguments_length => {},
+        .arguments_element => |x| try e.countExpression(x.index),
         inline .typeof, .string_length, .function_length, .out_get => |x| try e.countExpression(x.operand),
         .array_length => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{x.operand}),
         .conditional => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{ x.condition, x.consequent, x.alternate }),
@@ -279,7 +290,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
                 }
             }
         },
-        inline .date_new, .error_new, .json_parse, .json_stringify, .promise_static => |x| try countOne(e, x, x.arg),
+        .error_new => |x| {
+            try claimSlots(e, &e.call_slots, x, if (x.options != null) 2 else 1);
+            try e.countExpression(x.arg);
+            if (x.options) |opts| try e.countExpression(opts);
+        },
+        inline .date_new, .json_parse, .json_stringify, .promise_static => |x| try countOne(e, x, x.arg),
         inline .await, .yield => |x| try countSuspend(e, x, x.value),
         .promise_construct => |x| try countOne(e, x, x.executor),
         inline .date_components, .date_static, .global_call, .object_static, .typed_op => |x| try e.countRooted(x, null, x.args),
@@ -288,6 +304,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         inline .field_access, .method_value, .match_read, .regexp_read, .instanceof, .accessor_place => |x| try e.countExpression(x.target),
         .instanceof_value => |x| try e.countRooted(x, x.target, &.{x.ctor}),
         .class_value => {},
+        .class_spawn => |x| {
+            try claimSlots(e, &e.call_slots, x, 1);
+            try countClassDescriptor(e, x.declaration);
+            for (x.declaration.statics) |decl| try e.countBindings(&.{.{ .declaration = decl }});
+            try e.countBindings(x.tail);
+        },
         .interpret_global => e.interprets = true,
         .direct_eval => |x| {
             e.interprets = true;
@@ -295,7 +317,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         },
         inline .dyn_field_access, .get_iterator => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{x.target}),
         .regexp_literal => |x| try claimSlots(e, &e.call_slots, x, 1),
-        .collection_new,
+        .collection_new => |x| {
+            if (x.iterable) |iterable| {
+                try claimSlots(e, &e.call_slots, x, 1);
+                try e.countExpression(iterable);
+            }
+        },
         .number_literal,
         .string_literal,
         .boolean_literal,

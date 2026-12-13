@@ -267,6 +267,20 @@ export interface FunctionLength extends Node {
   readonly operand: Expression;
 }
 
+/** `arguments.length` inside a non-arrow function. Counts the caller's arguments, not `this`. */
+export interface ArgumentsLength extends Node {
+  readonly kind: 'arguments-length';
+  /** Index in `argv` where the first user argument lives (1 when a receiver parameter is present). */
+  readonly argvUserBase: number;
+}
+
+/** `arguments[i]` inside a non-arrow function. */
+export interface ArgumentsElement extends Node {
+  readonly kind: 'arguments-element';
+  readonly index: Expression;
+  readonly argvUserBase: number;
+}
+
 /** `[a, b, c]`. Elements are evaluated left to right, before the array exists. */
 export interface ArrayLiteral extends Node {
   readonly kind: 'array-literal';
@@ -395,10 +409,19 @@ export interface InstanceOfValue extends Node {
  * The node has no subexpression and captures nothing: the value is a constant wherever the gate
  * admits one, which is why a class whose evaluation can repeat (a class inside a function or a
  * loop) is refused at the gate rather than lowered here -- one constant per program cannot carry
- * per-evaluation identity. */
+ * per-evaluation identity. In `js` mode a repeat-eval class uses `fresh` and
+ * `jsrt_class_object_new` instead (docs/VALUE.md §4.26). */
 export interface ClassValue extends Node {
   readonly kind: 'class-value';
   readonly className: string;
+  readonly fresh?: true;
+}
+
+/** Evaluate a class expression: static initialization, then a fresh class object. */
+export interface ClassSpawn extends Node {
+  readonly kind: 'class-spawn';
+  readonly declaration: ClassDeclaration;
+  readonly tail: readonly Statement[];
 }
 
 /** `o.x` as a READ.
@@ -653,6 +676,8 @@ export interface CollectionNew extends Node {
   readonly kind: 'collection-new';
   readonly collection: 'map' | 'set';
   readonly weak: boolean;
+  /** When present, the new collection is filled from this iterable (`new Map([...])`). */
+  readonly iterable?: Expression;
 }
 
 /** Every operation the subset performs on a Map or a Set.
@@ -888,6 +913,7 @@ export const GLOBAL_CALLS = {
   Array: { arity: 1, fn: 'jsrt_array_construct', result: 'array', throws: true },
   'Array.from': { arity: 1, fn: 'jsrt_array_from', result: 'array', throws: true },
   '...': { arity: 1, fn: 'jsrt_spread_operand', result: 'array', throws: true },
+  Symbol: { arity: 1, fn: 'jsrt_symbol_new', result: 'unknown', throws: false },
 } as const satisfies Record<
   string,
   {
@@ -1052,14 +1078,21 @@ export interface ArrayOp extends Node {
  * compile-time refusal (`for (const k in 5)`) into a runtime abort. */
 export type ObjectStaticMethod =
   | 'assign'
+  | 'create'
+  | 'defineProperties'
+  | 'defineProperty'
   | 'entries'
   | 'forInKeys'
   | 'freeze'
   | 'fromEntries'
+  | 'getOwnPropertyDescriptor'
+  | 'getOwnPropertyDescriptors'
   | 'getOwnPropertyNames'
+  | 'getPrototypeOf'
   | 'hasOwn'
   | 'isFrozen'
   | 'keys'
+  | 'setPrototypeOf'
   | 'values';
 
 /** A call on the `Object` namespace. Arity is fixed per method by the gate's own table, so the
@@ -1215,7 +1248,7 @@ export interface FunctionExpr extends Node {
   readonly isAsync: boolean;
   /** A `function*`. It returns a generator (an iterator) rather than its body's value, and every
    * one of its bindings lives in the heap environment for the same reason an async function's do:
-   * a `yield` pops the C frame. Mutually exclusive with `isAsync` in this landing. */
+   * a `yield` pops the C frame. Both may be true for `async function*`. */
   readonly isGenerator: boolean;
   /** A `function` declaration or expression that is neither async nor a generator: the one kind
    * of function JavaScript constructs (`new f()`), and therefore the one with a `prototype`
@@ -2207,6 +2240,8 @@ export type Expression =
   | StringLength
   | ArrayLength
   | FunctionLength
+  | ArgumentsLength
+  | ArgumentsElement
   | ArrayLiteral
   | ArrayOp
   | JsonStringify
@@ -2220,6 +2255,7 @@ export type Expression =
   | InstanceOf
   | InstanceOfValue
   | ClassValue
+  | ClassSpawn
   | FieldAccess
   | MethodCall
   | DynMethodCall
@@ -2274,6 +2310,8 @@ export type Expression =
 export interface SuperCall extends Node {
   readonly kind: 'super-call';
   readonly className: string;
+  /** Set when `className` is a builtin error constructor: there is no emitted base class. */
+  readonly builtinCtor?: ErrorClass;
   readonly receiver: Expression;
   readonly args: readonly Expression[];
 }
@@ -2366,6 +2404,9 @@ export interface ClassDeclaration extends Node {
    * inherited ones (base-first, which is what makes a derived instance readable as a base one), so
    * this is not needed for layout -- it is needed for `instanceof`, which asks about the chain. */
   readonly base?: string;
+  /** The immediate parent is a builtin error (`extends Error` / `TypeError` / …): the descriptor's
+   * `parent` names the runtime descriptor, not an emitted `_jsrt_class_N`. */
+  readonly builtinParent?: ErrorClass;
   /** The chain's root extends `Uint8Array` (plan/T11.6a): instances are views, built by the
    * typed `new`, so the class has no fields and no constructor, and the root's descriptor names
    * `jsrt_class_uint8array` as its parent. */
@@ -2403,6 +2444,8 @@ export interface ClassDeclaration extends Node {
    * file-scope constant, and a class declared inside a function may have methods that capture,
    * which have no one constant form. Overriding is refused there for exactly that reason. */
   readonly vtable: readonly VtableEntry[];
+  readonly valueBinding?: string;
+  readonly constructorType?: HType;
 }
 
 /** One method-table entry: the name at this slot, and the class whose body implements it. */

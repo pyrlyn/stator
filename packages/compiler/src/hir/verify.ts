@@ -732,6 +732,9 @@ function verifyStatement(
       // and writes them as identifiers.
       // Registered in one pass and verified in another, for the reason function declarations are
       // hoisted: one static method may call another written below it.
+      if (stmt.valueBinding !== undefined && stmt.constructorType !== undefined) {
+        bindings.set(stmt.valueBinding, { kind: 'const', type: stmt.constructorType });
+      }
       for (const decl of stmt.statics) {
         bindings.set(decl.name, { kind: decl.declKind, type: decl.type });
       }
@@ -1521,6 +1524,31 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
+    case 'arguments-length': {
+      if (!hTypeEquals(expr.type, H_NUMBER)) {
+        problems.push({
+          kind: 'arguments-length',
+          span: expr.span,
+          code: 'STA4100',
+          message: `arguments.length must have type 'number', got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
+    case 'arguments-element': {
+      verifyExpression(expr.index, problems, bindings);
+      if (expr.type.kind !== 'unknown') {
+        problems.push({
+          kind: 'arguments-element',
+          span: expr.span,
+          code: 'STA4043',
+          message: `arguments[…] must have unknown type, got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
     case 'array-literal': {
       for (const element of expr.elements) {
         verifyExpression(element, problems, bindings);
@@ -1679,6 +1707,14 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     }
 
     case 'class-value': {
+      break;
+    }
+
+    case 'class-spawn': {
+      verifyStatement(expr.declaration, problems, bindings);
+      for (const stmt of expr.tail) {
+        verifyStatement(stmt, problems, bindings);
+      }
       break;
     }
 
@@ -1860,13 +1896,17 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       const arrayLength = expr.target.type.kind === 'array' && expr.field === 'length';
       // `a.push` read as a value for `a.push.apply(a, list)`: the runtime's bound method.
       const arrayMethod = expr.target.type.kind === 'array' && Object.hasOwn(ARRAY_OPS, expr.field);
+      const iteratorProto =
+        expr.target.type.kind === 'iterator' &&
+        (expr.field === 'next' || expr.field === 'return' || expr.field === 'throw');
       if (
         (expr.target.type.kind !== 'unknown' &&
           expr.target.type.kind !== 'object' &&
           expr.target.type.kind !== 'fn' &&
           !arrayLength &&
-          !arrayMethod) ||
-        expr.type.kind !== 'unknown'
+          !arrayMethod &&
+          !iteratorProto) ||
+        (expr.type.kind !== 'unknown' && !iteratorProto)
       ) {
         problems.push({
           kind: 'dyn-field-access',
@@ -1886,6 +1926,9 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
           code: 'STA4053',
           message: `new ${expr.collection} has type '${hTypeName(expr.type)}'`,
         });
+      }
+      if (expr.iterable !== undefined) {
+        verifyExpression(expr.iterable, problems, bindings);
       }
       break;
     }
@@ -2729,14 +2772,21 @@ const COLLECTION_ARITY: Readonly<Record<'map' | 'set', Readonly<Record<string, n
  * `unknown` pins nothing -- `fromEntries` builds a dynamic shape, which every read must check. */
 const OBJECT_STATIC_SHAPES = {
   assign: { arity: 2, result: 'unknown' },
+  create: { arity: 2, result: 'unknown' },
+  defineProperties: { arity: 2, result: 'unknown' },
+  defineProperty: { arity: 3, result: 'unknown' },
   entries: { arity: 1, result: 'array' },
   forInKeys: { arity: 1, result: 'strings' },
   freeze: { arity: 1, result: 'unknown' },
   fromEntries: { arity: 1, result: 'unknown' },
+  getOwnPropertyDescriptor: { arity: 2, result: 'unknown' },
+  getOwnPropertyDescriptors: { arity: 1, result: 'unknown' },
   getOwnPropertyNames: { arity: 1, result: 'strings' },
+  getPrototypeOf: { arity: 1, result: 'unknown' },
   hasOwn: { arity: 2, result: 'boolean' },
   isFrozen: { arity: 1, result: 'boolean' },
   keys: { arity: 1, result: 'strings' },
+  setPrototypeOf: { arity: 2, result: 'unknown' },
   values: { arity: 1, result: 'array' },
 } as const satisfies Record<
   ObjectStaticMethod,

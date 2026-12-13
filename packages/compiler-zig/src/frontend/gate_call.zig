@@ -194,23 +194,69 @@ fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
     const shape = globals.objectStatic(method) orelse {
         return g.notYet(g.fmt("Object.{s} is not yet supported", .{method}), globals.objectStaticOwner(method) orelse 5);
     };
-    if (args.len != shape.arity) return g.notYet(g.fmt("Object.{s} with other than {d} arguments is not yet supported", .{ method, shape.arity }), 5);
     if (hasSpread(args)) return g.notYet("a spread argument to an Object method is not yet supported", 5);
-    const argument = args[0];
-    const unknown_keys = eql(method, "keys") and hirKind(g, argument) == .unknown;
-    if (!unknown_keys and !globals.acceptsObjectArgument(g, shape.receiver, argument)) {
+    const argument: ?*Node = if (args.len > 0) args[0] else null;
+    const second: ?*Node = if (args.len > 1) args[1] else null;
+    const third: ?*Node = if (args.len > 2) args[2] else null;
+
+    if (eql(method, "create")) {
+        if (argument == null or args.len < 1 or args.len > shape.arity) {
+            return g.notYet(g.fmt("Object.create with {d} arguments", .{args.len}), 5);
+        }
+        if (!globals.acceptsObjectArgument(g, .proto, argument.?)) {
+            return g.notYet("Object.create prototype argument", 5);
+        }
+        if (second != null and !globals.acceptsObjectArgument(g, .shaped, second.?) and hirKind(g, second.?) != .unknown) {
+            return g.notYet("Object.create properties argument", 5);
+        }
+        return accept;
+    }
+    if (eql(method, "defineProperty")) {
+        if (args.len != shape.arity or argument == null or third == null) {
+            return g.notYet(g.fmt("Object.defineProperty with {d} arguments", .{args.len}), 5);
+        }
+        const unknown_target = hirKind(g, argument.?) == .unknown;
+        if (!unknown_target and !globals.acceptsObjectArgument(g, .shaped, argument.?)) {
+            return g.notYet(g.fmt("Object.{s} on this argument type is not yet supported", .{method}), 5);
+        }
+        if (second == null or !member.isStringReceiver(g, second.?)) {
+            return g.notYet(g.fmt("Object.{s} with a key that is not a string is not yet supported", .{method}), 5);
+        }
+        return if (globals.acceptsObjectArgument(g, .shaped, third.?))
+            accept
+        else
+            g.notYet(g.fmt("Object.{s} descriptor argument", .{method}), 5);
+    }
+    if (args.len != shape.arity or argument == null) {
+        return g.notYet(g.fmt("Object.{s} with other than {d} arguments is not yet supported", .{ method, shape.arity }), 5);
+    }
+    const unknown_keys = eql(method, "keys") and hirKind(g, argument.?) == .unknown;
+    const unknown_reflect =
+        (eql(method, "defineProperties") or
+            eql(method, "getOwnPropertyDescriptor") or
+            eql(method, "getOwnPropertyDescriptors") or
+            eql(method, "getOwnPropertyNames") or
+            eql(method, "getPrototypeOf") or
+            eql(method, "setPrototypeOf")) and
+        hirKind(g, argument.?) == .unknown;
+    if (!unknown_keys and !unknown_reflect and !globals.acceptsObjectArgument(g, shape.receiver, argument.?)) {
         return g.notYet(g.fmt("Object.{s} on this argument type is not yet supported", .{method}), 5);
     }
     if (shape.second == .none) return accept;
-    if (args.len < 2) return g.notYet(g.fmt("Object.{s} without a second argument is not yet supported", .{method}), 5);
-    const second = args[1];
+    if (second == null) return g.notYet(g.fmt("Object.{s} without a second argument is not yet supported", .{method}), 5);
     if (shape.second == .key) {
-        return if (member.isStringReceiver(g, second))
+        return if (member.isStringReceiver(g, second.?))
             accept
         else
             g.notYet(g.fmt("Object.{s} with a key that is not a string is not yet supported", .{method}), 5);
     }
-    return if (globals.acceptsObjectArgument(g, .shaped, second))
+    if (shape.second == .proto) {
+        return if (globals.acceptsObjectArgument(g, .proto, second.?))
+            accept
+        else
+            g.notYet(g.fmt("Object.{s} prototype argument", .{method}), 5);
+    }
+    return if (globals.acceptsObjectArgument(g, .shaped, second.?))
         accept
     else
         g.notYet(g.fmt("Object.{s} from this source type is not yet supported", .{method}), 5);
@@ -380,7 +426,7 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
     }
     if (eql(name, "next") or eql(name, "return") or eql(name, "throw")) {
         if (hirKind(g, receiver) == .iterator) {
-            if (!eql(name, "next") and !member.isGeneratorReceiver(g, receiver)) {
+            if (!eql(name, "next") and !member.isIteratorProtocolGeneratorReceiver(g, receiver)) {
                 return g.notYet(g.fmt("Iterator.{s} on a specialized iterator is not yet supported", .{name}), 5);
             }
             return if (args.len <= 1) accept else g.notYet(g.fmt("Iterator.{s} with more than one argument is not yet supported", .{name}), 5);
@@ -523,10 +569,9 @@ pub fn gateNew(g: *Gate, n: *Node) Result {
     if (core.dynamicCodeGeneration(g, x.callee) == .function) return core.functionCtorResult(g);
     const args = api.nodes(x.args);
     if (collectionOf(g, n)) |collection| {
-        return if (args.len == 0)
-            accept
-        else
-            g.notYet(g.fmt("constructing a {s} from an iterable is not yet supported", .{collectionName(collection)}), 5);
+        if (args.len == 0) return accept;
+        if (args.len == 1 and args[0].data != .spread_elem) return accept;
+        return g.notYet(g.fmt("constructing a {s} from an iterable is not yet supported", .{collectionName(collection)}), 5);
     }
     if (globals.isGlobalPromise(g, x.callee)) {
         if (args.len == 1 and args[0].data != .spread_elem) return accept;
@@ -560,7 +605,11 @@ pub fn gateNew(g: *Gate, n: *Node) Result {
     if (api.typeArgsPresent(x.type_args) and !generics.isGenericNew(g, n)) {
         return g.notYet("explicit type arguments on a constructor call are not yet supported", 5);
     }
-    if (!api.isIdentifier(x.callee) and x.callee.data != .this_expr) return g.notYet("new on anything but a named class is not yet supported", 5);
+    if (!api.isIdentifier(x.callee) and x.callee.data != .this_expr) {
+        if (g.mode == .js and core.classConstructorTypeOf(g, g.typeAt(x.callee))) {} else {
+            return g.notYet("new on anything but a named class is not yet supported", 5);
+        }
+    }
     const made = g.typeAt(n);
     if (types.classDeclarationOf(made) == null) {
         const like = types.classLikeOf(made);
