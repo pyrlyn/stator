@@ -83,13 +83,9 @@ static bool generator_protocol_member(jsrt_value gen, const char *key, jsrt_valu
   *out = jsrt_bound_method(gen, (uint32_t)(uintptr_t)fn, gen_protocol_bound, 1, key); return true;
 }
 static jsrt_value protocol_dispatch(jsrt_value it, jsrt_value value, uint8_t async_mode, jsrt_value (*sync)(jsrt_value, jsrt_value)) {
-<<<<<<< HEAD
-  if (jsrt_is_async_generator(it)) return jsrt_ag_enqueue(it, async_mode, value);
-=======
   if (jsrt_is_async_generator(it)) {
     return jsrt_ag_enqueue(it, async_mode, value);
   }
->>>>>>> origin/main
   return sync(it, value);
 }
 bool jsrt_generator_member(jsrt_value gen, const char *key, jsrt_value *out) {
