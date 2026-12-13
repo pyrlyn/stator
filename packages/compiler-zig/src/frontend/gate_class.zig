@@ -565,16 +565,8 @@ pub fn gateClass(g: *Gate, declaration: *Node) Result {
         if (gateOneMember(g, m, &ctx, &constructors)) |refused| return refused;
     }
     if (constructors > 1) return g.notYet("more than one constructor is not yet supported", 5);
-    if (expression) {
-        const parent = declaration.parent;
-        const bound = parent != null and parent.?.data == .var_decl and parent.?.data.var_decl.init == declaration and types.isClassFormationDeclarator(g, parent.?);
-        if (!bound) {
-            const name = classOf(declaration).name;
-            return if (name == null)
-                g.notYet("an anonymous class expression is not yet supported", 5)
-            else
-                g.notYet(g.fmt("a class expression '{s}' is not yet supported", .{api.text(name.?) orelse ""}), 5);
-        }
+    if (expression and classOf(declaration).name == null) {
+        return g.notYet("an anonymous class expression is not yet supported", 5);
     }
     return accept;
 }

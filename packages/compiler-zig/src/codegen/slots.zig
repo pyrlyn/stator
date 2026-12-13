@@ -6,6 +6,15 @@ const std = @import("std");
 const nodes = @import("../hir/nodes.zig");
 const emitter = @import("emitter.zig");
 const helpers = @import("helpers.zig");
+
+fn countClassDescriptor(e: *Emitter, decl: *const nodes.ClassDeclaration) Error!void {
+    if (!e.class_ids.contains(decl.name)) {
+        try e.class_ids.put(e.arena, decl.name, e.classes.items.len);
+        try e.classes.append(e.arena, decl);
+    }
+    if (decl.ctor) |ctor| _ = try e.registerFunction(ctor.@"fn", decl.name);
+    for (decl.methods) |method| _ = try e.registerFunction(method.@"fn", method.name);
+}
 const literals = @import("literals.zig");
 
 const Emitter = emitter.Emitter;
@@ -114,12 +123,8 @@ pub fn countBindings(e: *Emitter, statements: []const Statement) Error!void {
                 }
             },
             .class_declaration => |s| {
-                if (!e.class_ids.contains(s.name)) {
-                    try e.class_ids.put(e.arena, s.name, e.classes.items.len);
-                    try e.classes.append(e.arena, s);
-                }
-                if (s.ctor) |ctor| _ = try e.registerFunction(ctor.@"fn", s.name);
-                for (s.methods) |method| _ = try e.registerFunction(method.@"fn", method.name);
+                try countClassDescriptor(e, s);
+                if (s.value_binding) |name| try bindSlot(e, name);
                 for (s.statics) |decl| try e.countBindings(&.{.{ .declaration = decl }});
             },
             .break_statement, .continue_statement => {},
@@ -299,6 +304,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         inline .field_access, .method_value, .match_read, .regexp_read, .instanceof, .accessor_place => |x| try e.countExpression(x.target),
         .instanceof_value => |x| try e.countRooted(x, x.target, &.{x.ctor}),
         .class_value => {},
+        .class_spawn => |x| {
+            try claimSlots(e, &e.call_slots, x, 1);
+            try countClassDescriptor(e, x.declaration);
+            for (x.declaration.statics) |decl| try e.countBindings(&.{.{ .declaration = decl }});
+            try e.countBindings(x.tail);
+        },
         .interpret_global => e.interprets = true,
         .direct_eval => |x| {
             e.interprets = true;

@@ -26,6 +26,8 @@ const assign = @import("assign.zig");
 const calls = @import("calls.zig");
 const specialize = @import("specialize.zig");
 const module_names = @import("module_names.zig");
+const gate_core = @import("../frontend/gate.zig");
+const scope = @import("scope.zig");
 const generics = @import("../frontend/generics.zig");
 const Substitution = generics.Substitution;
 const ClassSpecialization = specialize.ClassSpecialization;
@@ -300,6 +302,30 @@ pub fn lowerClass(l: *Lower, node: *Node, b: *Scope) E!Statement {
     return lowerClassAs(l, node, b, null);
 }
 
+pub fn lowerClassSpawn(l: *Lower, node: *Node, b: *Scope) E!Expression {
+    const lowered = try lowerClass(l, node, b);
+    const ctor_type = gt.tsTypeToHType(l.g, l.g.typeAt(node));
+    const span = l.span(node);
+    if (lowered == .class_declaration) {
+        return l.ex(.class_spawn, .{
+            .type = ctor_type,
+            .span = span,
+            .declaration = lowered.class_declaration,
+            .tail = &.{},
+        });
+    }
+    const statements = lowered.block.statements;
+    if (statements.len == 0 or statements[0] != .class_declaration) {
+        return l.internal(node, "STA4031", "class spawn without declaration");
+    }
+    return l.ex(.class_spawn, .{
+        .type = ctor_type,
+        .span = span,
+        .declaration = statements[0].class_declaration,
+        .tail = statements[1..],
+    });
+}
+
 fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     const span = l.span(node);
     const display = gt.classDisplayName(node);
@@ -313,9 +339,24 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     const display_name = display.?;
     const declared: *const HType = if (is_view) l.create(HType{ .object = class_layout.? }) else instance.?;
     const statics_only = spec != null and spec.?.statics_only;
+    var value_binding: ?[]const u8 = null;
+    var constructor_type: ?*const HType = null;
     if (spec == null) {
-        const binding = if (api.isClassDeclaration(node)) module_names.declaredBindingName(node) orelse display_name else display_name;
-        l.setHirName(node, b.declare(binding, declared));
+        const repeat_eval = !gate_core.hasOneClassObject(node);
+        if (api.isClassDeclaration(node)) {
+            const binding_name = module_names.declaredBindingName(node) orelse display_name;
+            constructor_type = gt.tsTypeToHType(l.g, l.g.typeAt(node));
+            if (repeat_eval) {
+                l.setHirName(node, scope.freshClassDescriptorName(l.a, display_name));
+                value_binding = b.declare(binding_name, constructor_type.?);
+            } else {
+                l.setHirName(node, b.declare(binding_name, declared));
+            }
+        } else if (repeat_eval) {
+            l.setHirName(node, scope.freshClassDescriptorName(l.a, display_name));
+        } else {
+            l.setHirName(node, b.declare(display_name, declared));
+        }
     }
     const self_name = if (spec != null and !statics_only) spec.?.name else l.hirNameOf(node) orelse display_name;
     var layout: *const HType = declared;
@@ -384,6 +425,8 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
         .statics = statics.items,
         .static_props = static_props.items,
         .vtable = vtableOf(l, node, layout, spec, display_name),
+        .value_binding = value_binding,
+        .constructor_type = if (value_binding != null) constructor_type else null,
     });
     if (parts.static_blocks.items.len == 0) return class_decl;
     var statements: StmtList = .empty;

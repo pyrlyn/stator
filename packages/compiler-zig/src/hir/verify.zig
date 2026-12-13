@@ -526,6 +526,11 @@ const Verifier = struct {
                 try self.checkField(node.target, node.field, node.slot, "field-assignment");
             },
             .class_declaration => |node| {
+                if (node.value_binding) |binding| {
+                    if (node.constructor_type) |ctor_type| {
+                        try scope.own.put(self.arena, binding, .{ .type = ctor_type });
+                    }
+                }
                 // Registered in one pass and verified in another: a static may call one written
                 // below it, as a hoisted function could.
                 for (node.statics) |decl| try scope.own.put(self.arena, decl.name, .{ .type = decl.type });
@@ -738,6 +743,11 @@ const Verifier = struct {
             .instanceof => |node| try self.reportIf(!hTypeEquals(t, H_BOOLEAN), "instanceof", "STA4050", span, "instanceof {s} has type '{s}'", .{ node.class_name, t }),
             .instanceof_value => try self.reportIf(!hTypeEquals(t, H_BOOLEAN), "instanceof-value", "STA4050", span, "instanceof has type '{s}'", .{t}),
             // Their children are all there is to check.
+            .class_spawn => |node| {
+                var inner = Scope.child(scope);
+                try self.statement(.{ .class_declaration = node.declaration }, &inner, null);
+                for (node.tail) |stmt| try self.statement(stmt, &inner, null);
+            },
             .class_value, .interpret_global, .optional_base, .logical_op, .array_literal, .new_value, .json_parse, .yield, .conditional, .optional_chain => {},
             .direct_eval => |node| for (node.bindings) |seen| {
                 const binding = scope.declared(seen.name) orelse {

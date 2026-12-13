@@ -7,6 +7,7 @@ const nodes = @import("../hir/nodes.zig");
 const emitter = @import("emitter.zig");
 const helpers = @import("helpers.zig");
 const literals = @import("literals.zig");
+const expressions = @import("expressions.zig");
 
 const Emitter = emitter.Emitter;
 const Error = emitter.Error;
@@ -239,6 +240,10 @@ pub fn emitStatement(e: *Emitter, stmt: Statement) Error!void {
         .class_declaration => |s| {
             // A static is live from the class declaration onward, which is why it emits here.
             for (s.statics) |decl| try e.emitStatement(.{ .declaration = decl });
+            if (s.value_binding) |binding| {
+                const created = try expressions.freshClassObjectExpr(e, s.name);
+                try e.line(s.span, "{s} = {s};", .{ try e.slotRef(binding), created });
+            }
         },
         .throw_statement => |s| {
             const value = try e.emitExpression(s.value);

@@ -605,7 +605,11 @@ pub fn gateNew(g: *Gate, n: *Node) Result {
     if (api.typeArgsPresent(x.type_args) and !generics.isGenericNew(g, n)) {
         return g.notYet("explicit type arguments on a constructor call are not yet supported", 5);
     }
-    if (!api.isIdentifier(x.callee) and x.callee.data != .this_expr) return g.notYet("new on anything but a named class is not yet supported", 5);
+    if (!api.isIdentifier(x.callee) and x.callee.data != .this_expr) {
+        if (g.mode == .js and core.classConstructorTypeOf(g, g.typeAt(x.callee))) {} else {
+            return g.notYet("new on anything but a named class is not yet supported", 5);
+        }
+    }
     const made = g.typeAt(n);
     if (types.classDeclarationOf(made) == null) {
         const like = types.classLikeOf(made);

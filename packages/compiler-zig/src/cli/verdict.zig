@@ -211,6 +211,12 @@ const Walk = struct {
             .call => |x| w.expression(x.callee) or w.any(x.args),
             inline .new_value, .method_call, .field_call, .collection_op, .array_op, .date_op, .number_op, .string_op, .promise_method => |x| w.expression(x.target) or w.any(x.args),
             .class_value, .interpret_global => false,
+            .class_spawn => |x| blk: {
+                for (x.declaration.statics) |decl| {
+                    if (w.statement(.{ .declaration = decl })) break :blk true;
+                }
+                break :blk w.any(x.tail);
+            },
             .direct_eval => |x| w.expression(x.receiver) or w.any(x.args),
             inline .field_access, .method_value, .regexp_read, .instanceof, .accessor_place, .get_iterator => |x| w.expression(x.target),
             // `exec` answers a match or null, so the receiver cannot be typed, yet the read is one

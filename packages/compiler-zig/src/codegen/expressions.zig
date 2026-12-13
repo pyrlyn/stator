@@ -136,6 +136,22 @@ fn readReceiverMethod(e: *Emitter, x: anytype, kind: []const u8) Error!ReceiverC
     return .{ .base = call.base, .receiver = call.head, .method = method };
 }
 
+pub fn freshClassObjectExpr(e: *Emitter, class_name: []const u8) Error![]const u8 {
+    const cls = try e.classAt(class_name);
+    const id = e.class_ids.get(class_name).?;
+    const fn_name: []const u8 = if (cls.ctor) |ctor|
+        try e.fmt("_jsrt_fn_{d}", .{try e.functionId(ctor.@"fn")})
+    else
+        "NULL";
+    const arity: []const u8 = if (cls.ctor) |ctor| blk: {
+        if (ctor.implicit == true) break :blk "0";
+        break :blk try e.fmt("{d}", .{helpers.closureMeta(ctor.@"fn").arity});
+    } else "0";
+    const name = try literals.cNameLiteral(e.arena, literals.descriptorName(class_name));
+    _ = try classDescriptor(e, class_name);
+    return e.fmt("jsrt_class_object_new(&_jsrt_class_{d}, {s}, {s}, {s})", .{ id, fn_name, arity, name });
+}
+
 pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
     switch (expr) {
         .number_literal => |x| return e.fmt("jsrt_number({s})", .{try literals.cDoubleLiteral(e.arena, x.value)}),
@@ -512,7 +528,16 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .class_value => |x| {
             _ = try e.classAt(x.class_name);
+            if (x.fresh == true) return freshClassObjectExpr(e, x.class_name);
             return e.fmt("jsrt_closure(&_jsrt_class_object_{d})", .{e.class_ids.get(x.class_name).?});
+        },
+        .class_spawn => |x| {
+            const base = try e.slotOf(&e.call_slots, x, "class-spawn was not registered during counting");
+            _ = try e.classAt(x.declaration.name);
+            for (x.declaration.statics) |decl| try e.emitStatement(.{ .declaration = decl });
+            for (x.tail) |stmt| try e.emitStatement(stmt);
+            const created = try freshClassObjectExpr(e, x.declaration.name);
+            return e.fmt("{s} = {s}", .{ try e.slotAt(base), created });
         },
         .interpret_global => |x| return e.fmt("jsrt_interp_global(\"{s}\")", .{@tagName(x.name)}),
         .direct_eval => |x| {
