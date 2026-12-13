@@ -1047,14 +1047,21 @@ export interface ArrayOp extends Node {
  * compile-time refusal (`for (const k in 5)`) into a runtime abort. */
 export type ObjectStaticMethod =
   | 'assign'
+  | 'create'
+  | 'defineProperties'
+  | 'defineProperty'
   | 'entries'
   | 'forInKeys'
   | 'freeze'
   | 'fromEntries'
+  | 'getOwnPropertyDescriptor'
+  | 'getOwnPropertyDescriptors'
   | 'getOwnPropertyNames'
+  | 'getPrototypeOf'
   | 'hasOwn'
   | 'isFrozen'
   | 'keys'
+  | 'setPrototypeOf'
   | 'values';
 
 /** A call on the `Object` namespace. Arity is fixed per method by the gate's own table, so the

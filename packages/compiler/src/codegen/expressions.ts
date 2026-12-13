@@ -1255,7 +1255,9 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
                 ? GLOBAL_CALLS[expr.name].fn
                 : expr.kind === 'typed-op'
                   ? TYPED_OPS[expr.op].fn
-                  : `jsrt_object_${snakeCase(expr.method)}`;
+                  : expr.kind === 'object-static' && expr.method === 'create'
+                    ? 'jsrt_object_create_props'
+                    : `jsrt_object_${snakeCase(expr.method)}`;
       // Math takes immediates, so a lone argument has neither an order to fix nor anything to
       // keep rooted and nests directly. An Object walk always uses its slots (see counting).
       if (expr.kind === 'math-call' && emitter.callSlots.get(expr) === undefined) {

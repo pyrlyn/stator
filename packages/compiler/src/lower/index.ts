@@ -7503,15 +7503,30 @@ function lowerExpression(
         if (prologue === null) {
           return null;
         }
-        const { args, span } = prologue;
+        let { args, span } = prologue;
         const method = propName as ObjectStaticMethod;
+        if (method === 'create') {
+          while (args.length < OBJECT_STATICS.create.arity) {
+            args.push({ kind: 'undefined-literal', type: H_UNDEFINED, span });
+          }
+        }
         const checkerType = typeAt(node, checker, bindings);
         let type: HType;
         if (method === 'keys' || method === 'getOwnPropertyNames') {
           type = { kind: 'array', element: H_STRING };
         } else if (method === 'hasOwn' || method === 'isFrozen') {
           type = H_BOOLEAN;
-        } else if (method === 'fromEntries' || method === 'assign') {
+        } else if (
+          method === 'fromEntries' ||
+          method === 'assign' ||
+          method === 'create' ||
+          method === 'defineProperty' ||
+          method === 'defineProperties' ||
+          method === 'getOwnPropertyDescriptor' ||
+          method === 'getOwnPropertyDescriptors' ||
+          method === 'getPrototypeOf' ||
+          method === 'setPrototypeOf'
+        ) {
           type = hUnknown(false);
         } else if (method === 'freeze') {
           type = args[0]?.type ?? checkerType;
