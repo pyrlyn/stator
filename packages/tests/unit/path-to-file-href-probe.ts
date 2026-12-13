@@ -1,5 +1,5 @@
-// Compare `pathToFileHref` with Node's `pathToFileURL` (pyrlyn/stator#334). Same hook trick as
-// `file-href-to-path-probe.ts`.
+// Compare `pathToFileHref` with Node's `pathToFileURL` on POSIX (pyrlyn/stator#334). Same hook
+// trick as `file-href-to-path-probe.ts`. CI runs this only under `NATIVE_ONLY` in node-url.test.ts.
 import { registerHooks } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
