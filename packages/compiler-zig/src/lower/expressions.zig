@@ -22,6 +22,7 @@ const H_BOOLEAN = c.H_BOOLEAN;
 const H_UNDEFINED = c.H_UNDEFINED;
 const assign = @import("assign.zig");
 const members = @import("members.zig");
+const classes = @import("classes.zig");
 const calls = @import("calls.zig");
 const objects = @import("objects.zig");
 const arrays = @import("arrays.zig");
@@ -333,6 +334,7 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
             return members.receiverIdentifier(l, node, b);
         },
         .object_lit => return objects.lowerObjectLiteral(l, node, b),
+        .class => return classes.lowerClassSpawn(l, node, b),
         .new_expr => return calls.lowerNew(l, node, b),
         .null_lit => return l.ex(.null_literal, .{ .type = typeAt(l, node, b), .span = l.span(node) }),
         .identifier => return lowerIdentifier(l, node, b),
@@ -532,7 +534,13 @@ fn lowerIdentifier(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (binding == null and c.eql(name, "Infinity")) return l.number(span, std.math.inf(f64));
     if (try specialize.canonicalValueReference(l, node, b)) |canonical| return canonical;
     if (members.classObjectOwner(l, node)) |owner| {
-        return l.ex(.class_value, .{ .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)), .span = span, .class_name = members.hirClassName(l, owner) });
+        if (gate_core.hasOneClassObject(owner)) {
+            return l.ex(.class_value, .{
+                .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)),
+                .span = span,
+                .class_name = members.hirClassName(l, owner),
+            });
+        }
     }
     const t = binding orelse {
         if (assign.isUnresolvableIdentifier(l, node, b)) return l.ex(.reference_error, .{ .type = c.hUnknown(false), .span = span, .name = name });

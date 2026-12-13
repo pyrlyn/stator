@@ -3,6 +3,7 @@
 import type {
   ArrayOp,
   CallExpr,
+  ClassSpawn,
   CollectionNew,
   CollectionOp,
   ConsoleLogCall,
@@ -105,7 +106,8 @@ export type CallSlotted =
   | StringStaticCall
   | SuperCall
   | TypedOp
-  | IteratorNext;
+  | IteratorNext
+  | ClassSpawn;
 
 /** A `--emit-header` unit the object exposes to C (plan.md §10 Task 7.2 steps 3–5): the
  * sanitized unit name plus the C-visible set `collectUnitExports` decided. Present only in

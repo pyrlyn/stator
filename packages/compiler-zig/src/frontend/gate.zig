@@ -573,7 +573,7 @@ fn gateGlobalIdentifier(g: *Gate, node: *Node, parent: *Node, name: []const u8) 
 
 /// A module-level class has one class object for the program. A class inside a function is a
 /// fresh object per evaluation, and a generic class has one descriptor per tuple.
-fn hasOneClassObject(owner: *Node) bool {
+pub fn hasOneClassObject(owner: *Node) bool {
     if (owner.data != .class or owner.data.class.type_params.items.len > 0) return false;
     if (api.isClassDeclaration(owner)) {
         const parent = owner.parent orelse return false;
@@ -593,7 +593,7 @@ fn hasOneClassObject(owner: *Node) bool {
 /// the refusal it always had (docs/VALUE.md §4.26).
 pub fn classValueVerdict(g: *Gate, owner: *Node, use: *Node) Result {
     if (!hasOneClassObject(owner)) {
-        return g.notYet("using a class as a value whose evaluation can repeat is not yet supported", 5);
+        return if (g.mode == .js) accept else g.notYet("using a class as a value whose evaluation can repeat is not yet supported", 5);
     }
     const expected = if (api.isExpression(use)) g.contextualType(use) else null;
     if (expected == null or !classConstructorTypeOf(g, expected.?)) return accept;

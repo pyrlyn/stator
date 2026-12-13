@@ -404,10 +404,19 @@ export interface InstanceOfValue extends Node {
  * The node has no subexpression and captures nothing: the value is a constant wherever the gate
  * admits one, which is why a class whose evaluation can repeat (a class inside a function or a
  * loop) is refused at the gate rather than lowered here -- one constant per program cannot carry
- * per-evaluation identity. */
+ * per-evaluation identity. In `js` mode a repeat-eval class uses `fresh` and
+ * `jsrt_class_object_new` instead (docs/VALUE.md §4.26). */
 export interface ClassValue extends Node {
   readonly kind: 'class-value';
   readonly className: string;
+  readonly fresh?: true;
+}
+
+/** Evaluate a class expression: static initialization, then a fresh class object. */
+export interface ClassSpawn extends Node {
+  readonly kind: 'class-spawn';
+  readonly declaration: ClassDeclaration;
+  readonly tail: readonly Statement[];
 }
 
 /** `o.x` as a READ.
@@ -2225,6 +2234,7 @@ export type Expression =
   | InstanceOf
   | InstanceOfValue
   | ClassValue
+  | ClassSpawn
   | FieldAccess
   | MethodCall
   | DynMethodCall
@@ -2412,6 +2422,8 @@ export interface ClassDeclaration extends Node {
    * file-scope constant, and a class declared inside a function may have methods that capture,
    * which have no one constant form. Overriding is refused there for exactly that reason. */
   readonly vtable: readonly VtableEntry[];
+  readonly valueBinding?: string;
+  readonly constructorType?: HType;
 }
 
 /** One method-table entry: the name at this slot, and the class whose body implements it. */

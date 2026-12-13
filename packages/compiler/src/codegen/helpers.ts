@@ -17,7 +17,8 @@ import type {
 import { isAccessorEntry, isComputedEntry, SET_OPS } from '../hir/nodes.ts';
 import { hTypeConversionRunsUserCode, type HField, type HType } from '../hir/types.ts';
 import { RECEIVER_NAME } from '../lower/captures.ts';
-import { shadowSource } from '../lower/scope.ts';
+import { classDescriptorSource, shadowSource } from '../lower/scope.ts';
+import type { Emitter } from './emitter.ts';
 import { NUMERIC_BINARY_OPERATORS } from './tables.ts';
 
 export function unaryConverts(expr: UnaryOp): boolean {
@@ -138,13 +139,25 @@ export function snakeCase(member: string): string {
   return member.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 }
 
+/** Run-time class object for a repeat-eval class (`jsrt_class_object_new`, docs/VALUE.md §4.26). */
+export function freshClassObjectExpr(emitter: Emitter, className: string): string {
+  const cls = emitter.classAt(className);
+  const id = String(emitter.classIds.get(className));
+  const ctor = cls.ctor;
+  const fn = ctor === undefined ? 'NULL' : `_jsrt_fn_${String(emitter.functionId(ctor.fn))}`;
+  const arity =
+    ctor === undefined || ctor.implicit === true ? '0' : String(closureMeta(ctor.fn).arity);
+  const name = cNameLiteral(descriptorName(className));
+  return `jsrt_class_object_new(&_jsrt_class_${id}, ${fn}, ${arity}, ${name})`;
+}
+
 export function descriptorName(name: string): string {
   if (name.startsWith('{')) {
     return '';
   }
   // A shadowed class prints under its source name: Node shows `C`, not the HIR spelling the
   // descriptor is keyed by (plan.md §8 step 23 -- the class twin of step 17's function rule).
-  const unshadowed = shadowSource(name) ?? name;
+  const unshadowed = classDescriptorSource(name) ?? shadowSource(name) ?? name;
   // The anonymous `export default class {}` binds `*default*` (plan.md §11c T11.5a) and prints
   // as Node's own `.name`, `default`.
   if (unshadowed === DEFAULT_EXPORT_BINDING) {

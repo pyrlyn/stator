@@ -488,6 +488,8 @@ function gateConstruct(
     case ts.SyntaxKind.Identifier:
       return gateIdentifier(node as ts.Identifier, typeChecker, mode, onNode);
 
+    /* jscpd:ignore-start
+     * Gate dispatch arms: unrelated syntax kinds read as clones under identifier renaming. */
     case ts.SyntaxKind.VariableDeclarationList:
       return gateDeclarationList(node as ts.VariableDeclarationList, mode);
 
@@ -585,7 +587,8 @@ function gateConstruct(
       return gateNew(node as ts.NewExpression, typeChecker, mode);
 
     case ts.SyntaxKind.ThisKeyword:
-      return gateThis(node, typeChecker);
+      return gateThis(node, typeChecker, mode);
+    /* jscpd:ignore-end */
 
     // Permanently rejected in BOTH modes, by design -- ESM is always strict and `with`
     // is illegal in strict mode, so this is the language's restriction, not Stator's
@@ -1167,7 +1170,7 @@ function gateIdentifier(
     !namesAClassInPlace(node, typeChecker) &&
     !isClassAliasFormation(node)
   ) {
-    return classValueVerdict(decl, node, typeChecker);
+    return classValueVerdict(decl, node, typeChecker, mode);
   }
   // `const K = C` binds no value (see `aliasedClassDeclaration` in `./types.ts`): every use
   // that reads the alias as a value is the same class-as-value construct the arm above refuses
@@ -1185,7 +1188,7 @@ function gateIdentifier(
       isClassAliasFormation(node) ||
       isClassAliasUseInPlace(node, typeChecker)
       ? { kind: 'accept' }
-      : classValueVerdict(aliasTarget, node, typeChecker);
+      : classValueVerdict(aliasTarget, node, typeChecker, mode);
   }
   // The inner name of a class expression declares, exactly like a declaration's own name
   // above: `D` in `const C = class D { … }` binds the class body, not a value.
@@ -1206,7 +1209,7 @@ function gateIdentifier(
       ts.isExportSpecifier(node.parent) ||
       namesAClassInPlace(node, typeChecker)
       ? { kind: 'accept' }
-      : classValueVerdict(expression, node, typeChecker);
+      : classValueVerdict(expression, node, typeChecker, mode);
   }
   // The constructor has no VALUE (docs/FFI.md §2): aliasing it (`const f = outSlot`)
   // would smuggle calls past the shape the call arm proves, and the lowering has no closure
@@ -1527,30 +1530,6 @@ function isClassAliasFormation(node: ts.Identifier): boolean {
   );
 }
 
-/** Whether a class has exactly ONE class object for the whole program (docs/VALUE.md §4.26),
- * which `_jsrt_class_object_N` can be as a file-scope constant: a module-level statement runs
- * once. A class inside a function or a loop is a fresh object per evaluation, a generic class
- * has one descriptor per tuple, and an ambient one has no descriptor at all. */
-function hasOneClassObject(owner: ts.ClassDeclaration | ts.ClassExpression): boolean {
-  if (
-    (owner.typeParameters !== undefined && owner.typeParameters.length > 0) ||
-    owner.getSourceFile().isDeclarationFile ||
-    ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Ambient
-  ) {
-    return false;
-  }
-  if (ts.isClassDeclaration(owner)) {
-    return ts.isSourceFile(owner.parent);
-  }
-  const declaration = owner.parent;
-  return (
-    ts.isVariableDeclaration(declaration) &&
-    declaration.initializer === owner &&
-    ts.isVariableStatement(declaration.parent.parent) &&
-    ts.isSourceFile(declaration.parent.parent.parent)
-  );
-}
-
 /** The verdict for a class spelling read as a VALUE (`f(C)`, `console.log(K)`, `C === D`): the
  * class object when the class has one constant (above), otherwise the refusal it always had.
  *
@@ -1561,9 +1540,12 @@ function classValueVerdict(
   owner: ts.ClassDeclaration | ts.ClassExpression,
   use: ts.Node,
   checker: ts.TypeChecker,
+  mode: Mode,
 ): GateResult {
-  if (!hasOneClassObject(owner)) {
-    return notYet('using a class as a value whose evaluation can repeat is not yet supported', 5);
+  if (!frontendTypes.hasOneClassObject(owner)) {
+    return mode === 'js'
+      ? { kind: 'accept' }
+      : notYet('using a class as a value whose evaluation can repeat is not yet supported', 5);
   }
   const expected = ts.isExpression(use) ? checker.getContextualType(use) : undefined;
   if (expected === undefined || !frontendTypes.classConstructorTypeOf(expected)) {
@@ -4855,11 +4837,8 @@ function gateClass(
       ts.isVariableDeclaration(parent) &&
       parent.initializer === declaration &&
       isClassFormationDeclarator(parent, checker);
-    if (!bound) {
-      const name = declaration.name?.text;
-      return name === undefined
-        ? notYet('an anonymous class expression is not yet supported', 5)
-        : notYet(`a class expression '${name}' is not yet supported`, 5);
+    if (!bound && declaration.name === undefined) {
+      return notYet('an anonymous class expression is not yet supported', 5);
     }
   }
   return { kind: 'accept' };
@@ -5832,7 +5811,14 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   // `new this()` in a static method builds the class `this` holds (plan.md T27 step 4); the
   // `this` itself is vetted where it is visited.
   if (!ts.isIdentifier(node.expression) && node.expression.kind !== ts.SyntaxKind.ThisKeyword) {
-    return notYet('new on anything but a named class is not yet supported', 5);
+    if (
+      mode === 'js' &&
+      frontendTypes.classConstructorTypeOf(checker.getTypeAtLocation(node.expression))
+    ) {
+      // Expression callees such as `new (make())()`.
+    } else {
+      return notYet('new on anything but a named class is not yet supported', 5);
+    }
   }
   if (classDeclarationOf(checker.getTypeAtLocation(node)) === undefined) {
     // A bound class expression — or an anonymous default export, whose identity is Node's
@@ -5872,7 +5858,7 @@ function isReceiverMember(node: ts.Node): node is ts.ClassElement {
   );
 }
 
-function gateThis(node: ts.Node, checker: ts.TypeChecker): GateResult {
+function gateThis(node: ts.Node, checker: ts.TypeChecker, mode: Mode): GateResult {
   for (let n: ts.Node | undefined = node.parent; n !== undefined; n = n.parent) {
     // A field INITIALIZER is a `this` position too, though it is lexically inside no function:
     // the lowering moves it into the constructor, where the receiver is a parameter. A STATIC
@@ -5903,7 +5889,7 @@ function gateThis(node: ts.Node, checker: ts.TypeChecker): GateResult {
         return { kind: 'accept' };
       }
       return ts.isClassDeclaration(n.parent) || ts.isClassExpression(n.parent)
-        ? classValueVerdict(n.parent, node, checker)
+        ? classValueVerdict(n.parent, node, checker, mode)
         : notYet('this in a static class member is not yet supported', 5);
     }
     if (ts.isClassStaticBlockDeclaration(n)) {

@@ -458,6 +458,16 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'interpret-global': {
       return expr;
     }
+    case 'class-spawn': {
+      const declaration = rebuildStatement(expr.declaration, rewriter);
+      if (declaration.kind !== 'class-declaration') {
+        throw new Error('class-spawn declaration must be class-declaration');
+      }
+      const tail = rewriteEach(expr.tail, (s) => rebuildStatement(s, rewriter));
+      return declaration === expr.declaration && tail === expr.tail
+        ? expr
+        : { ...expr, declaration, tail };
+    }
     // The bindings are names, not reads: nothing a rewrite may replace.
     case 'direct-eval': {
       const next = rewriteReceiverArgs(expr.receiver, expr.args, sub);

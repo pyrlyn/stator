@@ -37,6 +37,7 @@ pub const Error = Allocator.Error || error{
     UpdateTargetChanged,
     /// A spread's method copy must stay a method value.
     MethodCopyChanged,
+    ClassSpawnDeclarationChanged,
 };
 
 /// What a pass supplies; all three see children already rewritten. Returning the argument says
@@ -437,5 +438,17 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
         .function => |node| return .{ .function = try rewriteFunction(node, r) },
         inline .call => |node, tag| return rewriteVariant(expr, tag, node, .{ .callee, .args }, r),
         inline .direct_eval => |node, tag| return rewriteVariant(expr, tag, node, .{ .receiver, .args }, r),
+        .class_spawn => |node| {
+            const rebuilt_decl = try rebuildStatement(.{ .class_declaration = node.declaration }, r);
+            if (rebuilt_decl != .class_declaration) return error.ClassSpawnDeclarationChanged;
+            const declaration = rebuilt_decl.class_declaration;
+            const tail = try rewriteStatements(node.tail, r);
+            if (declaration == node.declaration and sameList(Statement, tail, node.tail)) return expr;
+            const copy = try r.arena.create(@TypeOf(node.*));
+            copy.* = node.*;
+            copy.declaration = declaration;
+            copy.tail = tail;
+            return .{ .class_spawn = copy };
+        },
     }
 }

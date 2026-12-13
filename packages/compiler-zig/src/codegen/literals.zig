@@ -96,13 +96,15 @@ pub fn snakeCase(arena: Allocator, member: []const u8) Allocator.Error![]const u
 const default_export_binding = "*default*";
 
 /// The lowering mints shadow names, so it owns their format too.
-const shadowSource = @import("../lower/scope.zig").shadowSource;
+const scope = @import("../lower/scope.zig");
+const shadowSource = scope.shadowSource;
+const classDescriptorSource = scope.classDescriptorSource;
 
 /// The name a class prints: a shape none, a shadowed class its source name, an anonymous default
 /// export `default`, a specialization its generic's name.
 pub fn descriptorName(name: []const u8) []const u8 {
     if (std.mem.startsWith(u8, name, "{")) return "";
-    const unshadowed = shadowSource(name) orelse name;
+    const unshadowed = classDescriptorSource(name) orelse shadowSource(name) orelse name;
     if (std.mem.eql(u8, unshadowed, default_export_binding)) return "default";
     const generic = std.mem.indexOfScalar(u8, unshadowed, '<') orelse return unshadowed;
     return unshadowed[0..generic];

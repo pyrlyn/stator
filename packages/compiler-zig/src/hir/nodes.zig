@@ -156,7 +156,12 @@ pub const InstanceOf = struct {
 
 pub const InstanceOfValue = struct { type: *const HType, span: Span, target: Expression, ctor: Expression };
 
-pub const ClassValue = struct { type: *const HType, span: Span, class_name: []const u8 };
+pub const ClassValue = struct {
+    type: *const HType,
+    span: Span,
+    class_name: []const u8,
+    fresh: ?bool = null,
+};
 
 /// `eval` or `Function` read as a value: the interpreter's own function object.
 pub const InterpGlobalName = enum { eval, Function };
@@ -1067,6 +1072,7 @@ pub const Expression = union(enum) {
     instanceof: *const InstanceOf,
     instanceof_value: *const InstanceOfValue,
     class_value: *const ClassValue,
+    class_spawn: *const ClassSpawn,
     interpret_global: *const InterpretGlobal,
     direct_eval: *const DirectEval,
     field_access: *const FieldAccess,
@@ -1282,6 +1288,18 @@ pub const ClassDeclaration = struct {
     statics: []const *const Declaration = &.{},
     static_props: []const StaticProp = &.{},
     vtable: []const VtableEntry = &.{},
+    /// Repeat-eval class declaration: the binding name for a fresh class object after static init.
+    value_binding: ?[]const u8 = null,
+    /// Type of that binding (constructor signature); inlined in HIR-JSON, not a `type` index.
+    constructor_type: ?*const HType = null,
+};
+
+/// Evaluate a class expression: static initialization, then a fresh class object.
+pub const ClassSpawn = struct {
+    type: *const HType,
+    span: Span,
+    declaration: *const ClassDeclaration,
+    tail: []const Statement,
 };
 
 pub const VtableEntry = struct { name: []const u8, class_name: []const u8 };

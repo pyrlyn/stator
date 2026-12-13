@@ -148,12 +148,13 @@ export fn jsrt_env_copy_slots(dst: ?*c.JSRTEnv, src: ?*const c.JSRTEnv) void {
     std.mem.copyForwards(Value, to.slots()[0..n], from.slots()[0..n]);
 }
 
-pub export fn jsrt_closure_new(
+fn heapClosure(
     func: @FieldType(c.JSRTClosure, "fn"),
     arity: u32,
     name: [*c]const u8,
     env: ?*c.JSRTEnv,
     has_receiver: bool,
+    klass: ?*const c.JSRTClass,
 ) Value {
     const closure = create(c.JSRTClosure, @sizeOf(c.JSRTClosure), &closure_kind);
     closure.* = .{
@@ -162,9 +163,7 @@ pub export fn jsrt_closure_new(
         .name = name,
         .env = env,
         .has_receiver = has_receiver,
-        // A heap closure is never a class object: class objects are file-scope constants the
-        // emitter writes with their descriptor (docs/VALUE.md §4.17).
-        .klass = null,
+        .klass = klass,
         .constructible = false,
         .has_prototype = false,
         .prototype = 0,
@@ -172,6 +171,28 @@ pub export fn jsrt_closure_new(
     };
     return c.jsrt_closure(closure);
 }
+
+// jscpd:ignore-start C ABI exports share heapClosure
+pub export fn jsrt_closure_new(
+    func: @FieldType(c.JSRTClosure, "fn"),
+    arity: u32,
+    name: [*c]const u8,
+    env: ?*c.JSRTEnv,
+    has_receiver: bool,
+) Value {
+    return heapClosure(func, arity, name, env, has_receiver, null);
+}
+
+/// A fresh class object when a class's evaluation can repeat (docs/VALUE.md §4.26).
+pub export fn jsrt_class_object_new(
+    klass: *const c.JSRTClass,
+    func: @FieldType(c.JSRTClosure, "fn"),
+    arity: u32,
+    name: [*c]const u8,
+) Value {
+    return heapClosure(func, arity, name, null, false, klass);
+}
+// jscpd:ignore-end
 
 /// Marks a fresh heap closure as a capturing `function`, one `new` builds through (plan-notes 310).
 pub export fn jsrt_closure_constructible(value: Value) Value {

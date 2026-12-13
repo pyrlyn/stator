@@ -12,7 +12,13 @@ import type {
 } from '../hir/nodes.ts';
 import { consoleMayThrow } from '../hir/nodes.ts';
 import type { TryFinallyScope } from './types.ts';
-import { cNameLiteral, ITER_KINDS, indexSetCall, receiverCall } from './helpers.ts';
+import {
+  cNameLiteral,
+  freshClassObjectExpr,
+  ITER_KINDS,
+  indexSetCall,
+  receiverCall,
+} from './helpers.ts';
 
 /** Opens a `while`-shaped loop with `cond` already captured. A compact condition stays on the
  * `while (...)` line; one that needed statements becomes `while (1)` plus a goto test. */
@@ -518,6 +524,18 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
       // source order: a static is live from the class declaration onward, not before.
       for (const decl of stmt.statics) {
         emitter.emitStatement(decl);
+      }
+      if (stmt.valueBinding !== undefined) {
+        const bindingSlot = emitter.slotMap.get(stmt.valueBinding);
+        if (bindingSlot === undefined) {
+          throw new Error(
+            `class value binding ${stmt.valueBinding} was not registered during counting`,
+          );
+        }
+        emitter.appendLine(
+          `${emitter.slotAt(bindingSlot)} = ${freshClassObjectExpr(emitter, stmt.name)};`,
+          stmt.span,
+        );
       }
       break;
 

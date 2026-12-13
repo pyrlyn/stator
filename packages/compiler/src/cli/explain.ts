@@ -651,6 +651,8 @@ function expressionHasUnknown(expr: Expression): boolean {
     // A file-scope constant per class (docs/VALUE.md §4.17): no subexpression can be dynamic.
     case 'class-value':
       return false;
+    case 'class-spawn':
+      return false;
     // Both answer Unknown, so the type check above has already said true; listed for the switch.
     case 'interpret-global':
       return false;

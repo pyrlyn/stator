@@ -828,7 +828,9 @@ pub fn expressionClassName(e: *const Node) ?[]const u8 {
     const parent = e.parent orelse return null;
     if (parent.data != .var_decl) return null;
     const x = parent.data.var_decl;
-    return if (api.isIdentifier(x.name) and x.init == e) api.text(x.name) else null;
+    const init = x.init orelse return null;
+    if (!api.isIdentifier(x.name)) return null;
+    return if (init == e or api.skipParens(init) == e) api.text(x.name) else null;
 }
 
 pub fn classDisplayName(n: *const Node) ?[]const u8 {

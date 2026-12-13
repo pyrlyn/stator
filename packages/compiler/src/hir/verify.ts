@@ -701,6 +701,9 @@ function verifyStatement(
       // and writes them as identifiers.
       // Registered in one pass and verified in another, for the reason function declarations are
       // hoisted: one static method may call another written below it.
+      if (stmt.valueBinding !== undefined && stmt.constructorType !== undefined) {
+        bindings.set(stmt.valueBinding, { kind: 'const', type: stmt.constructorType });
+      }
       for (const decl of stmt.statics) {
         bindings.set(decl.name, { kind: decl.declKind, type: decl.type });
       }
@@ -1645,6 +1648,14 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     }
 
     case 'class-value': {
+      break;
+    }
+
+    case 'class-spawn': {
+      verifyStatement(expr.declaration, problems, bindings);
+      for (const stmt of expr.tail) {
+        verifyStatement(stmt, problems, bindings);
+      }
       break;
     }
 
