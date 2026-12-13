@@ -8,7 +8,8 @@ x /= 3n;
 x **= 3n;
 console.log(`${x} ${-x}`);
 try {
-  console.log(`${a / (b - b)}`);
+  const zero: bigint = 0n;
+  console.log(`${a / zero}`);
 } catch (e) {
   console.log(`${e instanceof RangeError}`);
 }

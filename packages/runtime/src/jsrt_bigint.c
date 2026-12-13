@@ -38,9 +38,14 @@ bool jsrt_is_bigint(jsrt_value v) {
 }
 
 static void trim_mag(char *d) {
-  size_t n = strlen(d);
-  while (n > 1 && d[0] == '0') {
-    memmove(d, d + 1, n--);
+  size_t lead = 0;
+  while (d[lead] == '0' && d[lead + 1] != '\0') {
+    lead++;
+  }
+  if (lead != 0) {
+    const size_t rest = strlen(d + lead);
+    memmove(d, d + lead, rest);
+    d[rest] = '\0';
   }
 }
 
@@ -61,9 +66,9 @@ static JSRTBigInt *bi_new_copy(const char *digits, bool neg) {
     b->digits[0] = '0';
     b->digits[1] = '\0';
   } else {
-    size_t n = strlen(digits);
-    b->digits = mag_calloc(n + 1);
-    memcpy(b->digits, digits, n + 1);
+    const size_t n = strlen(digits);
+    b->digits = mag_calloc(n + 1); /* zeroed, so the terminator is already in place */
+    memcpy(b->digits, digits, n);
   }
   trim_mag(b->digits);
   b->negative = strcmp(b->digits, "0") != 0 && neg;
@@ -256,7 +261,9 @@ static char *mul_mag(const char *a, const char *b) {
       acc[i + j] = cell % 10u;
       carry = cell / 10u;
     }
-    for (size_t k = i + lb; carry != 0; k++) {
+    /* A product of an la-digit and an lb-digit magnitude has at most la + lb digits, so the carry
+     * is spent before k leaves the buffer; the bound states it. */
+    for (size_t k = i + lb; carry != 0 && k < la + lb; k++) {
       const unsigned cell = acc[k] + carry;
       acc[k] = cell % 10u;
       carry = cell / 10u;
