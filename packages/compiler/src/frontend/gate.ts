@@ -1350,7 +1350,7 @@ function gateIdentifier(
   // agree or the invariant above is broken again in the other direction.
   // `NaN` and `Infinity` join `undefined` in the by-name exemption: the lowering answers each
   // with a number literal, and cDoubleLiteral already spells both in C.
-  if (node.text === 'arguments') {
+  if (node.text === 'arguments' && isArgumentsPseudoReference(node)) {
     const shadows = spellingShadowsArguments(symbol, typeChecker);
     if (!shadows) {
       if (mode === 'ts') {
@@ -1727,20 +1727,27 @@ function enclosingFunction(node: ts.Node): ts.Node | undefined {
   return undefined;
 }
 
+/** `call.arguments` names a TypeScript AST field, not the function-scoped pseudo-variable. */
+function isArgumentsPseudoReference(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (
+    (ts.isPropertyAccessExpression(parent) || ts.isPropertyAccessChain(parent)) &&
+    parent.name === node
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /** An import, parameter, or local that reuses the name `arguments`, not the function pseudo. */
-function spellingShadowsArguments(
-  symbol: ts.Symbol | undefined,
-  checker: ts.TypeChecker,
-): boolean {
+function spellingShadowsArguments(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): boolean {
   if (symbol === undefined) {
     return false;
   }
   if (
     symbol.declarations?.some(
       (decl) =>
-        ts.isImportSpecifier(decl) ||
-        ts.isVariableDeclaration(decl) ||
-        ts.isParameter(decl),
+        ts.isImportSpecifier(decl) || ts.isVariableDeclaration(decl) || ts.isParameter(decl),
     )
   ) {
     return true;

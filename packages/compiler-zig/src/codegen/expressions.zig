@@ -171,6 +171,14 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         .template_literal => |x| return e.emitTemplateLiteral(x),
         .string_length => |x| return e.fmt("jsrt_number((double)jsrt_string_length({s}))", .{try e.emitExpression(x.operand)}),
         .function_length => |x| return e.fmt("jsrt_number((double)jsrt_closure_arity({s}))", .{try e.emitExpression(x.operand)}),
+        .arguments_length => |x| return e.fmt("jsrt_number((double)(argc > {d} ? argc - {d} : 0))", .{ x.argv_user_base, x.argv_user_base }),
+        .arguments_element => |x| {
+            const index: []const u8 = switch (x.index) {
+                .number_literal => |n| try e.fmt("{d}", .{@as(u32, @intFromFloat(n.value))}),
+                else => try e.fmt("(uint32_t)jsrt_number_value({s})", .{try e.emitExpression(x.index)}),
+            };
+            return try e.fmt("jsrt_arg(argc, argv, {d} + {s})", .{ x.argv_user_base, index });
+        },
         .console_log => |x| {
             if (nodes.consoleMayThrow(x)) return emitEffectValue(e, x.span, try e.consoleCall(x));
             return e.fmt("({s}, JSRT_UNDEFINED)", .{try e.consoleCall(x)});
