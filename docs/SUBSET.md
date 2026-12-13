@@ -370,13 +370,8 @@ All codes in this range reused from plan.md except those listed below.
 
 | Code | Feature | Mode | Phase | Meaning |
 |---|---|---|---|---|
-<<<<<<< HEAD
-| STA1201 | Generator methods, async generators, `for await` | both | Phase 5 | `function*` declarations and unnamed expressions landed with step 8 (plan-notes 152). What remains is a receiver in the heap environment (methods), both machines at once (async generators), and the async iterator protocol (`for await`). |
-| STA1202 | `arguments` binding | `js` | Phase 5 stretch | A reference to `arguments` outside a non-arrow function, or uses beyond `.length` and `[i]` on the pseudo-object. Implemented: `.length` and indexed reads inside non-arrow functions (issue #392). |
-=======
 | STA1201 | Generator methods, `for await` | both | Phase 5 | `function*` and `async function*` declarations and unnamed expressions compile (issue #384). What remains is a receiver in the heap environment (generator methods) and the async iterator protocol (`for await`). |
-| STA1202 | `arguments` binding | `js` | Phase 5 stretch | Untyped `arguments` arrays lack a fast path; support deferred. |
->>>>>>> origin/main
+| STA1202 | `arguments` binding | `js` | Phase 5 stretch | A reference to `arguments` outside a non-arrow function, or uses beyond `.length` and `[i]` on the pseudo-object. Implemented: `.length` and indexed reads inside non-arrow functions (issue #392). |
 | STA1203 | `Proxy` | `js` | Phase 8 | Requires interpreter tier (QuickJS-NG) for trap interception. |
 | STA1204 | Prototype mutation | `js` | Phase 8 | Interpreter tier allows runtime shape changes. |
 | STA1205 | `delete` on a statically-shaped object | `js` | Phase 8 | Narrowed 2026-09-09: dynamic-shape `delete` landed; the dictionary-mode escape allows deleting from a fixed layout. |
