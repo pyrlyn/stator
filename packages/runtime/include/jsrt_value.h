@@ -999,6 +999,8 @@ extern const JSRTClass jsrt_class_weakset;
 
 jsrt_value jsrt_map_new(void);
 jsrt_value jsrt_set_new(void);
+jsrt_value jsrt_map_from_iterable(jsrt_value iterable);
+jsrt_value jsrt_set_from_iterable(jsrt_value iterable);
 /* `new WeakMap()` (map) or `new WeakSet()`: a JSRTMap whose `set`/`add` throws a TypeError on a
  * non-object key (docs/VALUE.md §4.22). */
 jsrt_value jsrt_weak_collection_new(bool map);

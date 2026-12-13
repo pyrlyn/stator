@@ -1857,6 +1857,9 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
           message: `new ${expr.collection} has type '${hTypeName(expr.type)}'`,
         });
       }
+      if (expr.iterable !== undefined) {
+        verifyExpression(expr.iterable, problems, bindings);
+      }
       break;
     }
 

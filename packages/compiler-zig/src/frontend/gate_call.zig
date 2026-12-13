@@ -569,10 +569,9 @@ pub fn gateNew(g: *Gate, n: *Node) Result {
     if (core.dynamicCodeGeneration(g, x.callee) == .function) return core.functionCtorResult(g);
     const args = api.nodes(x.args);
     if (collectionOf(g, n)) |collection| {
-        return if (args.len == 0)
-            accept
-        else
-            g.notYet(g.fmt("constructing a {s} from an iterable is not yet supported", .{collectionName(collection)}), 5);
+        if (args.len == 0) return accept;
+        if (args.len == 1 and args[0].data != .spread_elem) return accept;
+        return g.notYet(g.fmt("constructing a {s} from an iterable is not yet supported", .{collectionName(collection)}), 5);
     }
     if (globals.isGlobalPromise(g, x.callee)) {
         if (args.len == 1 and args[0].data != .spread_elem) return accept;
