@@ -124,8 +124,8 @@ pub fn countBindings(e: *Emitter, statements: []const Statement) Error!void {
             },
             .class_declaration => |s| {
                 try countClassDescriptor(e, s);
-                if (s.value_binding) |name| try bindSlot(e, name);
                 for (s.statics) |decl| try e.countBindings(&.{.{ .declaration = decl }});
+                if (s.value_binding) |name| try bindSlot(e, name);
             },
             .break_statement, .continue_statement => {},
             .throw_statement => |s| try e.countExpression(s.value),

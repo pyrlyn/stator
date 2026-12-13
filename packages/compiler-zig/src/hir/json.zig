@@ -512,7 +512,20 @@ const Reader = struct {
                 var inner = false;
                 while (self.peek() != ']') : (inner = true) {
                     if (inner) try self.expect(',');
-                    try methods_list.append(self.arena, try self.fields(types.HField, false));
+                    try self.enter('{');
+                    var name: ?[]const u8 = null;
+                    var ty: ?*const HType = null;
+                    var method_following = false;
+                    while (self.peek() != '}') : (method_following = true) {
+                        if (method_following) try self.expect(',');
+                        const field_key = try self.bare();
+                        try self.expect(':');
+                        if (std.mem.eql(u8, field_key, "name")) name = try self.string() else if (std.mem.eql(u8, field_key, "type")) ty = try self.typeRef() else try self.skipValue();
+                    }
+                    self.pos += 1;
+                    self.depth -= 1;
+                    if (name == null or ty == null) return self.fail("method missing name or type");
+                    try methods_list.append(self.arena, .{ .name = name.?, .type = ty.? });
                 }
                 self.pos += 1;
                 self.depth -= 1;
