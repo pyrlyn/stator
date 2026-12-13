@@ -370,6 +370,7 @@ pub const GLOBAL_CALLS = keyof.table(GlobalCallInfo, .{
     .Array = .{ .arity = 1, .@"fn" = "jsrt_array_construct", .result = .array, .throws = true },
     .@"Array.from" = .{ .arity = 1, .@"fn" = "jsrt_array_from", .result = .array, .throws = true },
     .@"..." = .{ .arity = 1, .@"fn" = "jsrt_spread_operand", .result = .array, .throws = true },
+    .Symbol = .{ .arity = 1, .@"fn" = "jsrt_symbol_new", .result = .unknown, .throws = false },
 });
 pub const GlobalCallName = @TypeOf(GLOBAL_CALLS).Key;
 

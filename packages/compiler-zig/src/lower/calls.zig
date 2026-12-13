@@ -88,7 +88,7 @@ fn globalFunctionNode(l: *Lower, name: []const u8, args: []const Expression, spa
         .@"Array.from", .@"..." => if (created.* == .array) created else l.hArray(c.hUnknown(false)),
         .RegExp => c.H_REGEXP,
         .parseInt, .parseFloat => H_NUMBER,
-        .@"%ctor", .@"%proto", .@"%objectProto" => c.hUnknown(false),
+        .@"%ctor", .@"%proto", .@"%objectProto", .Symbol => c.hUnknown(false),
         .isNaN, .isFinite, .@"Number.isFinite", .@"Number.isNaN", .@"ArrayBuffer.isView" => H_BOOLEAN,
         else => created,
     };

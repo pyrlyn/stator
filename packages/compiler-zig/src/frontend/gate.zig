@@ -551,6 +551,14 @@ fn gateGlobalIdentifier(g: *Gate, node: *Node, parent: *Node, name: []const u8) 
             if (use != null and use.?.data == .elem_access and use.?.data.elem_access.index == parent and
                 types.isSymbolIteratorKey(g, parent) and call_.acceptsSymbolKeyBase(g, use.?.data.elem_access.expr)) return accept;
         }
+        if (g.mode == .js) {
+            if (isCalleeOf(parent, node)) {
+                if (globals.globalFunctionOf(g, node)) |global| {
+                    if (eql(global, "Symbol")) return globals.gateGlobalArguments(g, global, parent);
+                }
+            }
+            if (parent.data == .typeof_expr) return accept;
+        }
         return symbolNotYet(g);
     }
     if (isCalleeOf(parent, node) and globals.globalFunctionOf(g, node) != null) return accept;

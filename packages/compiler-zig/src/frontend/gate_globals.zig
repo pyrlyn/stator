@@ -342,7 +342,7 @@ pub fn gateGlobalArguments(g: *Gate, name: GlobalFunction, node: *Node) Result {
 
 const global_objects = [_][]const u8{ "globalThis", "JSON", "Math", "Reflect", "Atomics", "Intl" };
 const global_callables = [_][]const u8{
-    "Object",      "Function",    "Array",             "String",       "Number",             "Boolean",       "BigInt",               "Date",
+    "Object",      "Function",    "Array",             "String",       "Number",             "Boolean",       "Symbol",               "BigInt",               "Date",
     "RegExp",      "Map",         "Set",               "WeakMap",      "WeakSet",            "WeakRef",       "FinalizationRegistry", "Promise",
     "Proxy",       "ArrayBuffer", "SharedArrayBuffer", "DataView",     "Int8Array",          "Uint8Array",    "Uint8ClampedArray",    "Int16Array",
     "Uint16Array", "Int32Array",  "Uint32Array",       "Float32Array", "Float64Array",       "BigInt64Array", "BigUint64Array",       "Error",
