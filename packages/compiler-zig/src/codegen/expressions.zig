@@ -462,7 +462,8 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             return e.finishOp(&op.parts, op.base, call, x.span, op.flushed, true);
         },
         .object_static => |x| {
-            const name = try e.fmt("jsrt_object_{s}", .{try literals.snakeCase(e.arena, @tagName(x.method))});
+            // `create` always carries its padded properties argument, so it calls the two-argument entry.
+            const name = if (x.method == .create) "jsrt_object_create_props" else try e.fmt("jsrt_object_{s}", .{try literals.snakeCase(e.arena, @tagName(x.method))});
             return emitNamedCall(e, x, "object-static", name, true);
         },
         .math_call => |x| {

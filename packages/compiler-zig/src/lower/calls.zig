@@ -557,13 +557,15 @@ fn lowerConsole(l: *Lower, node: *Node, prop_name: []const u8, method: N.Console
 }
 
 fn lowerObjectStatic(l: *Lower, node: *Node, method: N.ObjectStaticMethod, b: *Scope) E!Expression {
-    const args = try prologueArgs(l, node, b);
+    const given = try prologueArgs(l, node, b);
     const span = l.span(node);
+    // `Object.create(proto)` reaches the runtime with its properties argument as `undefined`.
+    const args = if (method == .create) padToArity(l, given, gate_globals.objectStatic("create").?.arity, span) else given;
     const checker_type = typeAt(l, node, b);
     const t: *const HType = switch (method) {
         .keys, .getOwnPropertyNames => l.hArray(H_STRING),
         .hasOwn, .isFrozen => H_BOOLEAN,
-        .fromEntries, .assign => c.hUnknown(false),
+        .fromEntries, .assign, .create, .defineProperty, .defineProperties, .getOwnPropertyDescriptor, .getOwnPropertyDescriptors, .getPrototypeOf, .setPrototypeOf => c.hUnknown(false),
         .freeze => if (args.len > 0) args[0].getType() else checker_type,
         else => if (checker_type.* == .array) checker_type else l.hArray(c.hUnknown(false)),
     };

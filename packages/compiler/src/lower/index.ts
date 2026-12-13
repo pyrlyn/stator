@@ -4303,7 +4303,13 @@ function memberAssignment(
     frontendTypes.isFunctionValueMember(targetNode.expression, targetNode.name.text, checker) ||
     frontendTypes.isUndeclaredMemberRead(targetNode, checker) ||
     frontendTypes.isOrdinaryObjectOverflowMember(targetNode, checker) ||
-    (target.type.kind === 'array' && targetNode.name.text === 'length')
+    (target.type.kind === 'array' && targetNode.name.text === 'length') ||
+    // `this.n = …` on a receiver whose layout lacks `n`: the checker typed `this` from a call's
+    // contextual type (memberTargetType), so only the bound layout can say the name overflows.
+    (targetNode.expression.kind === ts.SyntaxKind.ThisKeyword &&
+      !ts.isPrivateIdentifier(targetNode.name) &&
+      target.type.kind === 'object' &&
+      !declaresMember(target.type, targetNode.name.text))
   ) {
     // A dynamic-shape write goes through the shape table (docs/VALUE.md §4.10). The compound and
     // update forms read `current` through the same receiver, which `hoisted` evaluated once, so
@@ -10151,7 +10157,16 @@ function isClassInstance(node: ts.Expression, checker: ts.TypeChecker, bindings:
   ) {
     return false;
   }
-  return classLayoutOf(typeAt(node, checker, bindings)) !== undefined;
+  return classLayoutOf(memberTargetType(node, checker, bindings)) !== undefined;
+}
+
+/** The type a member access sees on `node`. For `this` that is the receiver the enclosing method
+ * is bound to, not the checker's type: an object literal written straight into a call
+ * (`f({ m() { return this.n; } })`) binds its methods to the literal's own layout while the
+ * checker types `this` from the parameter's contextual type (`{}`, `any`). */
+function memberTargetType(node: ts.Expression, checker: ts.TypeChecker, bindings: Scope): HType {
+  const receiver = node.kind === ts.SyntaxKind.ThisKeyword ? bindings.get(RECEIVER) : undefined;
+  return receiver?.kind === 'object' ? receiver : typeAt(node, checker, bindings);
 }
 
 /** An object layout with its member types substituted: same name, bases, and slot order —
