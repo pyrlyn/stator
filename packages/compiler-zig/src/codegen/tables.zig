@@ -46,6 +46,19 @@ pub fn unaryEmitter(arena: Allocator, operator: UnaryOperator, x: []const u8) Al
     };
 }
 
+/// The runtime entry for each BigInt arithmetic operator (`nodes.isBigIntBinaryOperator`).
+pub fn bigintBinaryRuntime(operator: BinaryOperator) []const u8 {
+    return switch (operator) {
+        .@"+" => "jsrt_bigint_add",
+        .@"-" => "jsrt_bigint_sub",
+        .@"*" => "jsrt_bigint_mul",
+        .@"/" => "jsrt_bigint_div",
+        .@"%" => "jsrt_bigint_mod",
+        .@"**" => "jsrt_bigint_pow",
+        else => unreachable,
+    };
+}
+
 /// The operators that apply ToNumeric to both operands (§13.15.3 steps 3-4).
 pub fn isNumericBinaryOperator(operator: BinaryOperator) bool {
     return switch (operator) {

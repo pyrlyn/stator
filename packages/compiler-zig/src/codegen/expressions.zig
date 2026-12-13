@@ -1042,10 +1042,10 @@ pub fn emitBinaryOp(e: *Emitter, expr: *const nodes.BinaryOp) Error![]const u8 {
         try e.flushParts(&parts, expr.span);
         return assignChecked(e, expr.span, left, try e.fmt("jsrt_bool(jsrt_in({s}, {s}))", .{ left, right }));
     }
-    if ((expr.operator == .@"+" or expr.operator == .@"-") and
+    if (nodes.isBigIntBinaryOperator(expr.operator) and
         expr.left.getType().* == .bigint and expr.right.getType().* == .bigint)
     {
-        const function = if (expr.operator == .@"+") "jsrt_bigint_add" else "jsrt_bigint_sub";
+        const function = tables.bigintBinaryRuntime(expr.operator);
         try e.flushParts(&parts, expr.span);
         return assignChecked(e, expr.span, left, try e.fmt("{s}({s}, {s})", .{ function, left, right }));
     }

@@ -81,6 +81,8 @@ static jsrt_value bi_box(JSRTBigInt *b) {
   return JSRT_BOX(JSRT_TAG_OBJECT, (uintptr_t)b);
 }
 
+static bool is_zero_mag(const char *d) { return d[0] == '0' && d[1] == '\0'; }
+
 static int cmp_mag(const char *a, const char *b) {
   size_t la = strlen(a);
   size_t lb = strlen(b);
@@ -205,6 +207,8 @@ jsrt_value jsrt_bigint_from_value(uint32_t argc, const jsrt_value *argv, JSRTEnv
   return jsrt_bigint_from_number(argc < 1 ? jsrt_number(0) : argv[0]);
 }
 
+static const char mix_message[] = "Cannot mix BigInt and other types, use explicit conversions";
+
 static JSRTBigInt *do_add(JSRTBigInt *a, JSRTBigInt *b) {
   if (!a->negative && !b->negative) {
     return bi_new_from_temp_mag(add_mag(a->digits, b->digits), false);
@@ -224,25 +228,168 @@ static JSRTBigInt *do_add(JSRTBigInt *a, JSRTBigInt *b) {
   return bi_new_from_temp_mag(sub_mag(pos->digits, neg->digits), false);
 }
 
-jsrt_value jsrt_bigint_add(jsrt_value a, jsrt_value b) {
+/* Every BigInt binary operator: an operation over two BigInt operands answering the result, or
+ * NULL once it has thrown. The operands are only read until the result's single allocation. */
+typedef JSRTBigInt *(*BigIntOp)(JSRTBigInt *a, JSRTBigInt *b);
+
+static JSRTBigInt *op_sub(JSRTBigInt *a, JSRTBigInt *b) {
+  /* A negated view of `b` on the stack: allocating a negated copy first would leave the caller's
+   * operands, unrooted NaN-boxed locals, exposed across that allocation. */
+  JSRTBigInt negated = *b;
+  negated.negative = !is_zero_mag(b->digits) && !b->negative;
+  return do_add(a, &negated);
+}
+
+/* Schoolbook product of two decimal magnitudes. */
+static char *mul_mag(const char *a, const char *b) {
+  const size_t la = strlen(a);
+  const size_t lb = strlen(b);
+  unsigned *acc = calloc(la + lb, sizeof(unsigned));
+  if (acc == NULL) {
+    jsrt_panic("out of memory for bigint");
+  }
+  for (size_t i = 0; i < la; i++) {
+    const unsigned da = (unsigned)(a[la - 1 - i] - '0');
+    unsigned carry = 0;
+    for (size_t j = 0; j < lb; j++) {
+      const unsigned cell = acc[i + j] + da * (unsigned)(b[lb - 1 - j] - '0') + carry;
+      acc[i + j] = cell % 10u;
+      carry = cell / 10u;
+    }
+    for (size_t k = i + lb; carry != 0; k++) {
+      const unsigned cell = acc[k] + carry;
+      acc[k] = cell % 10u;
+      carry = cell / 10u;
+    }
+  }
+  char *out = mag_calloc(la + lb + 1);
+  for (size_t i = 0; i < la + lb; i++) {
+    out[i] = (char)('0' + acc[la + lb - 1 - i]);
+  }
+  free(acc);
+  trim_mag(out);
+  return out;
+}
+
+/* Truncating long division of decimal magnitudes; `b` is not zero. Both results are malloc'd. */
+static void divmod_mag(const char *a, const char *b, char **quotient, char **remainder) {
+  const size_t la = strlen(a);
+  char *q = mag_calloc(la + 1);
+  /* The running remainder never exceeds b * 10, so strlen(b) + 2 digits always hold it. */
+  char *r = mag_calloc(strlen(b) + 3);
+  r[0] = '0';
+  for (size_t i = 0; i < la; i++) {
+    const size_t lr = strlen(r);
+    if (is_zero_mag(r)) {
+      r[0] = a[i];
+    } else {
+      r[lr] = a[i];
+      r[lr + 1] = '\0';
+    }
+    char count = '0';
+    while (cmp_mag(r, b) >= 0) {
+      char *less = sub_mag(r, b);
+      strcpy(r, less);
+      free(less);
+      count++;
+    }
+    q[i] = count;
+  }
+  trim_mag(q);
+  *quotient = q;
+  *remainder = r;
+}
+
+static JSRTBigInt *op_mul(JSRTBigInt *a, JSRTBigInt *b) {
+  return bi_new_from_temp_mag(mul_mag(a->digits, b->digits), a->negative != b->negative);
+}
+
+/* §6.1.6.2.5 BigInt::divide truncates toward zero; §6.1.6.2.6 BigInt::remainder takes the
+ * dividend's sign. One long division answers both. */
+static JSRTBigInt *divide(JSRTBigInt *a, JSRTBigInt *b, bool want_remainder) {
+  if (is_zero_mag(b->digits)) {
+    jsrt_throw_error(&jsrt_class_range_error, "Division by zero");
+    return NULL;
+  }
+  char *q = NULL;
+  char *r = NULL;
+  divmod_mag(a->digits, b->digits, &q, &r);
+  const bool negative = want_remainder ? a->negative : a->negative != b->negative;
+  free(want_remainder ? q : r);
+  return bi_new_from_temp_mag(want_remainder ? r : q, negative);
+}
+
+static JSRTBigInt *op_div(JSRTBigInt *a, JSRTBigInt *b) { return divide(a, b, false); }
+
+static JSRTBigInt *op_rem(JSRTBigInt *a, JSRTBigInt *b) { return divide(a, b, true); }
+
+/* V8's BigInt::kMaxLengthBits: a result past it throws rather than allocating. */
+#define BIGINT_MAX_BITS ((double)(1u << 30))
+
+/* §6.1.6.2.3 BigInt::exponentiate by squaring. Bases 0 and 1 answer for any exponent (-1 by
+ * parity); any other base checks the result's bit length against V8's limit first. */
+static JSRTBigInt *op_pow(JSRTBigInt *a, JSRTBigInt *b) {
+  if (b->negative) {
+    jsrt_throw_error(&jsrt_class_range_error, "Exponent must be positive");
+    return NULL;
+  }
+  const char *e = b->digits;
+  const size_t le = strlen(e);
+  const bool odd = ((e[le - 1] - '0') & 1) != 0;
+  if (is_zero_mag(e)) {
+    return bi_new_copy("1", false);
+  }
+  if (is_zero_mag(a->digits) || strcmp(a->digits, "1") == 0) {
+    return bi_new_copy(a->digits, a->negative && odd);
+  }
+  const double base_bits = ((double)strlen(a->digits) - 1.0) * 3.321928094887362 + 1.0;
+  if (le > 10 || strtod(e, NULL) * base_bits > BIGINT_MAX_BITS) {
+    jsrt_throw_error(&jsrt_class_range_error, "Maximum BigInt size exceeded");
+    return NULL;
+  }
+  unsigned long long exponent = strtoull(e, NULL, 10);
+  char *result = mag_calloc(2);
+  result[0] = '1';
+  char *square = mag_calloc(strlen(a->digits) + 1);
+  strcpy(square, a->digits);
+  while (exponent != 0) {
+    if ((exponent & 1u) != 0) {
+      char *next = mul_mag(result, square);
+      free(result);
+      result = next;
+    }
+    exponent >>= 1;
+    if (exponent != 0) {
+      char *next = mul_mag(square, square);
+      free(square);
+      square = next;
+    }
+  }
+  free(square);
+  return bi_new_from_temp_mag(result, a->negative && odd);
+}
+
+static jsrt_value binary(jsrt_value a, jsrt_value b, BigIntOp op) {
   JSRTBigInt *ba = as_bi(a);
   JSRTBigInt *bb = as_bi(b);
   if (ba == NULL || bb == NULL) {
-    jsrt_throw_error(&jsrt_class_type_error, "Cannot mix BigInt and other types");
+    jsrt_throw_error(&jsrt_class_type_error, mix_message);
     return JSRT_UNDEFINED;
   }
-  return bi_box(do_add(ba, bb));
+  JSRTBigInt *result = op(ba, bb);
+  return result == NULL ? JSRT_UNDEFINED : bi_box(result);
 }
 
-jsrt_value jsrt_bigint_sub(jsrt_value a, jsrt_value b) {
-  JSRTBigInt *bb = as_bi(b);
-  if (as_bi(a) == NULL || bb == NULL) {
-    jsrt_throw_error(&jsrt_class_type_error, "Cannot mix BigInt and other types");
-    return JSRT_UNDEFINED;
-  }
-  bool neg = strcmp(bb->digits, "0") != 0 ? !bb->negative : false;
-  return jsrt_bigint_add(a, bi_box(bi_new_copy(bb->digits, neg)));
-}
+/* The exported entry points differ only in the operation; a macro keeps them one line each. */
+#define BIGINT_BINARY_ENTRY(name, op) \
+  jsrt_value jsrt_bigint_##name(jsrt_value a, jsrt_value b) { return binary(a, b, op); }
+
+BIGINT_BINARY_ENTRY(add, do_add)
+BIGINT_BINARY_ENTRY(sub, op_sub)
+BIGINT_BINARY_ENTRY(mul, op_mul)
+BIGINT_BINARY_ENTRY(div, op_div)
+BIGINT_BINARY_ENTRY(mod, op_rem)
+BIGINT_BINARY_ENTRY(pow, op_pow)
 
 jsrt_value jsrt_bigint_neg(jsrt_value v) {
   JSRTBigInt *b = as_bi(v);

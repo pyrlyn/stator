@@ -89,6 +89,16 @@ export interface Identifier extends Node {
   readonly name: string;
 }
 
+/** The arithmetic operators a BinaryOp applies to two BigInt operands: §6.1.6.2's BigInt::add,
+ * subtract, multiply, divide, remainder and exponentiate, each a runtime call with a BigInt
+ * result. Lowering, the verifier and the emitter share this one list. */
+export const BIGINT_BINARY_OPERATORS = ['+', '-', '*', '/', '%', '**'] as const;
+export type BigIntBinaryOperator = (typeof BIGINT_BINARY_OPERATORS)[number];
+
+export function isBigIntBinaryOperator(op: string | undefined): op is BigIntBinaryOperator {
+  return op !== undefined && (BIGINT_BINARY_OPERATORS as readonly string[]).includes(op);
+}
+
 /** The operators BinaryOp models: both operands are always evaluated, exactly once, left to right.
  *
  * `&&`, `||` and `??` are absent on purpose — see LogicalOp. */

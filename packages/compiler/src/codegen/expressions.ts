@@ -30,6 +30,7 @@ import {
   DATE_STATICS,
   GLOBAL_CALLS,
   errorDescriptor,
+  isBigIntBinaryOperator,
   isAccessorEntry,
   isComputedEntry,
   REGEXP_FIELDS,
@@ -39,6 +40,7 @@ import {
 } from '../hir/nodes.ts';
 import { hTypeConversionRunsUserCode, type HType } from '../hir/types.ts';
 import {
+  BIGINT_BINARY_RUNTIME,
   BINARY_EMITTERS,
   NUMERIC_BINARY_OPERATORS,
   CHECK_FUNCTIONS,
@@ -1795,22 +1797,13 @@ export function emitBinaryOp(emitter: Emitter, expr: BinaryOp): string {
     expr.operator !== '!==' &&
     (hTypeConversionRunsUserCode(expr.left.type) || hTypeConversionRunsUserCode(expr.right.type));
   if (
-    expr.operator === '+' &&
+    isBigIntBinaryOperator(expr.operator) &&
     expr.left.type.kind === 'bigint' &&
     expr.right.type.kind === 'bigint'
   ) {
+    const call = BIGINT_BINARY_RUNTIME[expr.operator];
     emitter.flushParts(parts, expr.span);
-    emitter.appendLine(`${left} = jsrt_bigint_add(${left}, ${right});`, expr.span);
-    emitter.emitPendingCheck(expr.span);
-    return left;
-  }
-  if (
-    expr.operator === '-' &&
-    expr.left.type.kind === 'bigint' &&
-    expr.right.type.kind === 'bigint'
-  ) {
-    emitter.flushParts(parts, expr.span);
-    emitter.appendLine(`${left} = jsrt_bigint_sub(${left}, ${right});`, expr.span);
+    emitter.appendLine(`${left} = ${call}(${left}, ${right});`, expr.span);
     emitter.emitPendingCheck(expr.span);
     return left;
   }

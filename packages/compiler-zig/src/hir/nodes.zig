@@ -79,6 +79,15 @@ pub const NullLiteral = struct { type: *const HType, span: Span };
 pub const UndefinedLiteral = struct { type: *const HType, span: Span };
 pub const Identifier = struct { type: *const HType, span: Span, name: []const u8 };
 
+/// The arithmetic operators a BinaryOp applies to two BigInt operands (§6.1.6.2): each a runtime
+/// call with a BigInt result. Lowering, the verifier and the emitter share this one list.
+pub fn isBigIntBinaryOperator(operator: BinaryOperator) bool {
+    return switch (operator) {
+        .@"+", .@"-", .@"*", .@"/", .@"%", .@"**" => true,
+        else => false,
+    };
+}
+
 /// Both operands are always evaluated, exactly once, left to right. `&&`, `||` and `??` are not
 /// here because a pass may assume that of every BinaryOp.
 pub const BinaryOperator = enum {

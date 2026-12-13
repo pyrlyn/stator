@@ -1,6 +1,6 @@
 /** Operator and check tables for the C emitter (T24 split). */
 
-import type { BinaryOp, UnaryOp } from '../hir/nodes.ts';
+import type { BigIntBinaryOperator, BinaryOp, UnaryOp } from '../hir/nodes.ts';
 
 /** C fragment for each binary operator, given already-emitted operand expressions.
  *
@@ -44,6 +44,16 @@ export const BINARY_EMITTERS: Readonly<
   '**': (l, r) => `jsrt_math_pow(${l}, ${r})`,
   ',': (_l, r) => r,
   in: (l, r) => `jsrt_bool(jsrt_in(${l}, ${r}))`,
+};
+
+/** The runtime entry for each BigInt arithmetic operator (`BIGINT_BINARY_OPERATORS`). */
+export const BIGINT_BINARY_RUNTIME: Readonly<Record<BigIntBinaryOperator, string>> = {
+  '+': 'jsrt_bigint_add',
+  '-': 'jsrt_bigint_sub',
+  '*': 'jsrt_bigint_mul',
+  '/': 'jsrt_bigint_div',
+  '%': 'jsrt_bigint_mod',
+  '**': 'jsrt_bigint_pow',
 };
 
 /** The operators that apply ToNumeric to both operands (§13.15.3 steps 3-4). */
