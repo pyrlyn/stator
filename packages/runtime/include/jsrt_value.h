@@ -228,7 +228,7 @@ typedef enum { JSRT_HINT_DEFAULT, JSRT_HINT_NUMBER, JSRT_HINT_STRING } jsrt_hint
  * prototype's. The first call that answers a primitive wins; a method that is not callable is
  * skipped; when neither answers a primitive the result is Node's `TypeError: Cannot convert
  * object to primitive value`. A Date's default hint is `string` (§21.4.4.45). There is no
- * `Symbol.toPrimitive`: symbols are STA1212 (Phase 5), so no object can carry one.
+ * `Symbol.toPrimitive` on a symbol value is not modeled; symbols are primitive `__@` strings.
  *
  * User code runs here, so the answer may be an exception: it is left pending and the value is
  * `undefined`, which the caller must not use before checking jsrt_pending(). */
@@ -252,6 +252,10 @@ jsrt_value jsrt_global_is_nan(jsrt_value v);
 jsrt_value jsrt_global_is_finite(jsrt_value v);
 jsrt_value jsrt_number_is_finite(jsrt_value v);
 jsrt_value jsrt_number_is_nan(jsrt_value v);
+
+bool jsrt_is_symbol(jsrt_value v);
+jsrt_value jsrt_symbol_new(jsrt_value description);
+jsrt_value jsrt_symbol_to_string(jsrt_value sym);
 
 /* Builtin constructors and prototypes as values (jsrt_builtin_values.c, docs/VALUE.md §4.24). */
 jsrt_value jsrt_builtin_ctor(const char *name);
