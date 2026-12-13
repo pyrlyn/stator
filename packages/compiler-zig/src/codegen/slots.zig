@@ -99,14 +99,18 @@ pub fn countBindings(e: *Emitter, statements: []const Statement) Error!void {
             .super_call => |s| {
                 // Partial on purpose: a base the collection has not seen yet keeps no reservation
                 // for a call that never happens, and a base with a constructor keeps today's.
-                for (e.classes.items) |class| {
-                    if (!std.mem.eql(u8, class.name, s.class_name)) continue;
-                    if (class.ctor != null) {
-                        try claimSlots(e, &e.call_slots, s, 1 + s.args.len);
-                        try e.countExpression(s.receiver);
-                        for (s.args) |arg| try e.countExpression(arg);
+                var reserve = s.builtin_ctor != null;
+                if (!reserve) {
+                    for (e.classes.items) |class| {
+                        if (!std.mem.eql(u8, class.name, s.class_name)) continue;
+                        reserve = class.ctor != null;
+                        break;
                     }
-                    break;
+                }
+                if (reserve) {
+                    try claimSlots(e, &e.call_slots, s, 1 + s.args.len);
+                    try e.countExpression(s.receiver);
+                    for (s.args) |arg| try e.countExpression(arg);
                 }
             },
             .class_declaration => |s| {

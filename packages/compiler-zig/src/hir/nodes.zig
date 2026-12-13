@@ -1216,6 +1216,8 @@ pub const SuperCall = struct {
     type: *const HType,
     span: Span,
     class_name: []const u8,
+    /// Set when `class_name` is a builtin error constructor: there is no emitted base class.
+    builtin_ctor: ?ErrorClass = null,
     receiver: Expression,
     args: []const Expression,
 };
@@ -1255,11 +1257,21 @@ pub const DynFieldAssignment = struct {
 pub const ClassMethod = struct { name: []const u8, @"fn": *const FunctionExpr, implicit: ?bool = null };
 
 /// `fields` is in slot order and is the single source of that order.
+pub fn errorClassFromBaseName(name: []const u8) ?ErrorClass {
+    inline for (ERROR_CLASSES) |ctor| {
+        if (std.mem.eql(u8, name, @tagName(ctor))) return ctor;
+    }
+    return null;
+}
+
 pub const ClassDeclaration = struct {
     type: *const HType,
     span: Span,
     name: []const u8,
     base: ?[]const u8 = null,
+    /// The immediate parent is a builtin error (`extends Error` / `TypeError` / …): the
+    /// descriptor's `parent` names the runtime descriptor, not an emitted `_jsrt_class_N`.
+    builtin_parent: ?ErrorClass = null,
     /// The chain's root extends `Uint8Array` (plan/T11.6a): instances are views the typed `new`
     /// builds, so the class has no fields and no constructor, and the root's descriptor names
     /// `jsrt_class_uint8array` as its parent. Only ever `true` or absent.

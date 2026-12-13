@@ -922,7 +922,11 @@ pub fn methodIdOrNull(e: *Emitter, entry: nodes.VtableEntry) Error!?usize {
 pub fn baseDescriptor(e: *Emitter, class: *const nodes.ClassDeclaration, id: usize) Error![]const u8 {
     // A view class's root parents the builtin's descriptor, so the walk `instanceof` and method
     // lookup do reaches it: that is what makes a subclass instance a `Uint8Array` to the runtime.
-    const base = class.base orelse return if (class.view == true) "&jsrt_class_uint8array" else "NULL";
+    if (class.base == null) {
+        if (class.builtin_parent) |parent| return e.fmt("&{s}", .{nodes.errorDescriptor(parent)});
+        return if (class.view == true) "&jsrt_class_uint8array" else "NULL";
+    }
+    const base = class.base.?;
     const base_id = e.class_ids.get(base);
     if (base_id == null or base_id.? >= id) {
         return e.fail("class {s} is emitted before its base {s}", .{ class.name, base });

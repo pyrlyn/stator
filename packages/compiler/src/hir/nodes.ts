@@ -2278,6 +2278,8 @@ export type Expression =
 export interface SuperCall extends Node {
   readonly kind: 'super-call';
   readonly className: string;
+  /** Set when `className` is a builtin error constructor: there is no emitted base class. */
+  readonly builtinCtor?: ErrorClass;
   readonly receiver: Expression;
   readonly args: readonly Expression[];
 }
@@ -2370,6 +2372,9 @@ export interface ClassDeclaration extends Node {
    * inherited ones (base-first, which is what makes a derived instance readable as a base one), so
    * this is not needed for layout -- it is needed for `instanceof`, which asks about the chain. */
   readonly base?: string;
+  /** The immediate parent is a builtin error (`extends Error` / `TypeError` / …): the descriptor's
+   * `parent` names the runtime descriptor, not an emitted `_jsrt_class_N`. */
+  readonly builtinParent?: ErrorClass;
   /** The chain's root extends `Uint8Array` (plan/T11.6a): instances are views, built by the
    * typed `new`, so the class has no fields and no constructor, and the root's descriptor names
    * `jsrt_class_uint8array` as its parent. */

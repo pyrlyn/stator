@@ -152,7 +152,10 @@ export function countBindings(emitter: Emitter, statements: readonly Statement[]
         // class-declaration emission): reserving argv slots for a call that never happens roots
         // slots nothing writes. The lookup is partial on purpose -- a base the collection has
         // not seen yet keeps the reservation, which is today's behavior, never less.
-        if (emitter.classes.find((c) => c.name === stmt.className)?.ctor !== undefined) {
+        if (
+          stmt.builtinCtor !== undefined ||
+          emitter.classes.find((c) => c.name === stmt.className)?.ctor !== undefined
+        ) {
           // The same contiguous, rooted argv every call uses: receiver in slot zero, then the
           // base constructor's arguments. It is a CALL, so every operand must be reachable across
           // the allocations the later ones may perform.

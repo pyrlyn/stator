@@ -926,6 +926,9 @@ const JSRTClass *jsrt_error_class(const char *name);
 /* `new <cls>(message)`. `message` is already a value because the caller may have one that is not a
  * C string; jsrt_throw_error is the convenience for the runtime's own literal messages. */
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message);
+/* `super(message)` on a user class extending a builtin error: initialize `name`/`message` on an
+ * instance the subclass constructor already allocated. `name` is the receiver's class spelling. */
+jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message);
 jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options);
 void jsrt_throw_error(const JSRTClass *cls, const char *message);
 /* Throws `ReferenceError: <name> is not defined` and answers undefined so an expression
@@ -933,9 +936,9 @@ void jsrt_throw_error(const JSRTClass *cls, const char *message);
 jsrt_value jsrt_reference_error(const char *name);
 
 /* True for exactly the five standard error classes -- pointer compares, NOT the parent walk
- * `jsrt_instanceof` does. A user class cannot extend one today (`extends` anything but a class
- * declaration is STA1214), and if that ever lands the subclass's layout is its own, so slots
- * 0/1 below would be the wrong read; exact match keeps `jsrt_error_to_string` honest. */
+ * `jsrt_instanceof` does. A user subclass of Error keeps its own descriptor (with `parent`
+ * linking to a standard class), so the compare stays on the builtin descriptors only and
+ * `jsrt_error_to_string` keeps using slots 0/1 on exactly those five layouts. */
 static inline bool jsrt_is_error(jsrt_value v) {
   if (!jsrt_is(v, JSRT_TAG_OBJECT)) {
     return false;

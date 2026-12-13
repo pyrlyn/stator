@@ -362,18 +362,21 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     for (parts.abstract_stubs.items) |member| {
         l.push(&methods, N.ClassMethod{ .name = members.memberFunctionName(l, member, display_name), .@"fn" = abstractMemberStub(l, member, layout, b) });
     }
+    const builtin_parent = gt.heritageBuiltinBase(l.g, node);
     const base = try baseName(l, node, spec);
+    const super_base: ?[]const u8 = base orelse if (builtin_parent) |err_cls| @tagName(err_cls) else null;
     var ctor: ?N.ClassMethod = null;
     // Nor does a view class build one: the gate admits no constructor in its chain, so constructing
     // one is building the view (`new` lowers to the typed op).
-    if ((parts.ctor != null or parts.initializers.items.len > 0 or base != null) and !statics_only and !is_view) {
-        ctor = try constructorOf(l, node, &parts, layout, base, display_name, b);
+    if ((parts.ctor != null or parts.initializers.items.len > 0 or super_base != null) and !statics_only and !is_view) {
+        ctor = try constructorOf(l, node, &parts, layout, super_base, display_name, b);
     }
     const class_decl = l.st(.class_declaration, .{
         .type = H_UNDEFINED,
         .span = span,
         .name = self_name,
         .base = base,
+        .builtin_parent = builtin_parent,
         .view = if (is_view) true else null,
         .fields = fields.items,
         .ctor = ctor,
@@ -409,7 +412,14 @@ pub fn lowerSuperCall(l: *Lower, call: *Node, statement: *Node, b: *Scope) E!Sta
     const base: ?[]const u8 = if (self != null and self.?.* == .object and self.?.object.bases.len > 0) self.?.object.bases[0] else null;
     if (base == null) return l.internal(statement, "STA4064", "super call outside a derived constructor");
     const args = try calls.lowerArguments(l, call.data.call.args, b, call);
-    return l.st(.super_call, .{ .type = H_UNDEFINED, .span = span, .class_name = base.?, .receiver = l.ident(self.?, span, RECEIVER), .args = args });
+    return l.st(.super_call, .{
+        .type = H_UNDEFINED,
+        .span = span,
+        .class_name = base.?,
+        .builtin_ctor = N.errorClassFromBaseName(base.?),
+        .receiver = l.ident(self.?, span, RECEIVER),
+        .args = args,
+    });
 }
 
 fn lowerFieldInitializers(l: *Lower, nodes: []const *Node, self: *const HType, b: *Scope, owner: []const u8) E![]const Statement {
@@ -452,7 +462,14 @@ fn synthesizedConstructor(l: *Lower, node: *Node, self: *const HType, base: ?[]c
     if (base) |class_name| {
         const args = l.a.alloc(Expression, forwarded.items.len) catch c.oom();
         for (forwarded.items, args) |p, *slot| slot.* = l.ident(p.type, span, p.name);
-        l.push(&statements, l.st(.super_call, .{ .type = H_UNDEFINED, .span = span, .class_name = class_name, .receiver = l.ident(self, span, RECEIVER), .args = args }));
+        l.push(&statements, l.st(.super_call, .{
+            .type = H_UNDEFINED,
+            .span = span,
+            .class_name = class_name,
+            .builtin_ctor = N.errorClassFromBaseName(class_name),
+            .receiver = l.ident(self, span, RECEIVER),
+            .args = args,
+        }));
     }
     var params: std.ArrayList(N.Parameter) = .empty;
     l.push(&params, N.Parameter{ .name = RECEIVER, .type = self, .span = span });

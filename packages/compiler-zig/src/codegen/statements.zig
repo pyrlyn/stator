@@ -214,10 +214,21 @@ pub fn emitStatement(e: *Emitter, stmt: Statement) Error!void {
         .return_statement => |s| try emitReturn(e, s),
         inline .field_assignment, .dyn_field_assignment => |s| try e.emitFieldWrite(s),
         .super_call => |s| {
-            const ctor = (try e.classAt(s.class_name)).ctor orelse return;
+            if (s.builtin_ctor == null and (try e.classAt(s.class_name)).ctor == null) return;
             const base = try e.slotOf(&e.call_slots, s, "super call was not registered during counting");
             var parts: emitter.Parts = .empty;
             _ = try e.sequenceAssign(&parts, s.receiver, s.span, base);
+            if (s.builtin_ctor != null) {
+                for (s.args, 0..) |arg, index| {
+                    _ = try e.sequenceAssign(&parts, arg, s.span, base + 1 + index);
+                }
+                const message_slot = if (s.args.len == 0) "JSRT_UNDEFINED" else try e.slotAt(base + 1);
+                try parts.append(e.arena, try e.fmt("jsrt_error_super_init({s}, {s})", .{ try e.slotAt(base), message_slot }));
+                try e.flushParts(&parts, s.span);
+                try e.emitPendingCheck(s.span);
+                return;
+            }
+            const ctor = (try e.classAt(s.class_name)).ctor orelse return;
             for (s.args, 0..) |arg, index| {
                 _ = try e.sequenceAssign(&parts, arg, s.span, base + 1 + index);
             }

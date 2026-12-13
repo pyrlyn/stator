@@ -374,10 +374,13 @@ fn gateHeritage(g: *Gate, declaration: *Node) Result {
         if (h.tok == .kw_implements) continue;
         if (h.types.len != 1) return g.notYet("extending other than exactly one class is not yet supported", 5);
         if (types.extendsUint8Array(g, declaration)) return gateViewClass(g, declaration);
-        const base = types.baseClassOf(g, declaration) orelse {
+        const base = types.baseClassOf(g, declaration);
+        const builtin_base = types.heritageBuiltinBase(g, declaration);
+        if (base == null and builtin_base == null) {
             return g.notYet("extending anything but a class declaration is not yet supported", 5);
-        };
-        if (isGeneric(base) and !genericBaseArgumentsAreConcrete(g, declaration, base)) {
+        }
+        if (builtin_base != null) continue;
+        if (isGeneric(base.?) and !genericBaseArgumentsAreConcrete(g, declaration, base.?)) {
             return g.notYet("extending a generic class is not yet supported", 5);
         }
     }
