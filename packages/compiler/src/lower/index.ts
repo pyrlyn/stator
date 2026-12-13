@@ -15,7 +15,7 @@ import {
   INSTANCEOF_BUILTINS,
   isArrayReceiver,
   isDateReceiver,
-  isGeneratorReceiver,
+  isIteratorProtocolGeneratorReceiver,
   isGlobalDate,
   isGlobalJson,
   isGlobalMath,
@@ -2653,40 +2653,37 @@ function lowerForOf(
   // boundary check for a typed `x`, the TypeError for a named function's own name).
   if (ts.isIdentifier(list)) {
     const span = nodeSpan(node, sourceFile);
-    const temp = nextBindTemp();
-    const elementType = forOfElementType(
-      dispatched.type,
-      peeled === undefined ? 'identity' : peeled.view,
-    );
-    const inner = bindings.child();
-    inner.set(temp, elementType);
-    const tempId: Identifier = { kind: 'identifier', type: elementType, span, name: temp };
+    const walk = forOfWalkBinding(dispatched.type, peeled, bindings, false);
+    const tempId: Identifier = {
+      kind: 'identifier',
+      type: walk.elementType,
+      span,
+      name: walk.temp,
+    };
     const assignment = identifierAssignment(
       list,
       () => tempId,
       sourceFile,
       checker,
-      inner,
+      walk.bodyScope,
       diagnostics,
     );
-    const body = lowerBody(node.statement, sourceFile, checker, inner, diagnostics);
+    const body = lowerBody(node.statement, sourceFile, checker, walk.bodyScope, diagnostics);
     if (assignment === null || !body) {
       return null;
     }
-    return {
-      kind: 'for-of-statement',
-      type: H_UNDEFINED,
+    return forOfWithTempBinding(
       span,
-      binding: temp,
-      declKind: 'const',
-      iterable: dispatched,
-      view: peeled === undefined ? 'identity' : peeled.view,
-      body: { ...body, statements: [assignmentStatement(assignment, span), ...body.statements] },
-      ...(label !== undefined && { label }),
-    };
+      walk,
+      dispatched,
+      peeled,
+      body,
+      [assignmentStatement(assignment, span)],
+      label,
+    );
   }
   const declaration = ts.isVariableDeclarationList(list) ? list.declarations[0] : undefined;
-  if (declaration === undefined || !ts.isIdentifier(declaration.name)) {
+  if (declaration === undefined) {
     diagnostics.push(
       lowerDiagnostic(
         node,
@@ -2698,24 +2695,57 @@ function lowerForOf(
     );
     return null;
   }
+  const listDeclKind: 'let' | 'const' = (list.flags & ts.NodeFlags.Const) !== 0 ? 'const' : 'let';
+  if (!ts.isIdentifier(declaration.name)) {
+    const span = nodeSpan(node, sourceFile);
+    const walk = forOfWalkBinding(dispatched.type, peeled, bindings, true);
+    const tempId: Identifier = {
+      kind: 'identifier',
+      type: walk.elementType,
+      span,
+      name: walk.temp,
+    };
+    const unpack = lowerBindingPattern(
+      declaration.name,
+      tempId,
+      listDeclKind,
+      declaration,
+      sourceFile,
+      checker,
+      walk.bodyScope,
+      diagnostics,
+    );
+    if (unpack === null) {
+      return null;
+    }
+    bindPatternNames(declaration.name, checker, walk.bodyScope);
+    const body = lowerBody(node.statement, sourceFile, checker, walk.bodyScope, diagnostics);
+    if (!body) {
+      return null;
+    }
+    return forOfWithTempBinding(
+      span,
+      walk,
+      dispatched,
+      peeled,
+      body,
+      unpack,
+      label,
+      loopNeedsPerIterationEnv(node, checker) ? true : undefined,
+    );
+  }
 
   const binding = declaration.name.text;
-  const elementType = forOfElementType(
-    dispatched.type,
-    peeled === undefined ? 'identity' : peeled.view,
-  );
+  const elementType = forOfLoopElementType(dispatched.type, peeled);
   // A header binding seeded dynamic (a direct `eval` in the body can write it) cannot hold the
   // loop's typed element: the loop walks a temporary, and the body opens by declaring the
   // binding Unknown from it, so the evaluated code may store anything there.
   if (elementType.kind !== 'unknown' && isDynamicBinding(declaration.name, checker, bindings)) {
     const span = nodeSpan(node, sourceFile);
-    const temp = nextBindTemp();
-    const outerScope = bindings.child();
-    outerScope.set(temp, elementType);
-    const inner = outerScope.child();
-    const hirName = inner.declare(binding, hUnknown(false));
+    const walk = forOfWalkBinding(dispatched.type, peeled, bindings, true);
+    const hirName = walk.bodyScope.declare(binding, hUnknown(false));
     hirNameOfDeclaration.set(declaration, hirName);
-    const body = lowerBody(node.statement, sourceFile, checker, inner, diagnostics);
+    const body = lowerBody(node.statement, sourceFile, checker, walk.bodyScope, diagnostics);
     if (!body) {
       return null;
     }
@@ -2725,20 +2755,18 @@ function lowerForOf(
       span,
       name: hirName,
       declKind: (list.flags & ts.NodeFlags.Const) !== 0 ? 'const' : 'let',
-      value: { kind: 'identifier', type: elementType, span, name: temp },
+      value: { kind: 'identifier', type: walk.elementType, span, name: walk.temp },
     };
-    return {
-      kind: 'for-of-statement',
-      type: H_UNDEFINED,
+    return forOfWithTempBinding(
       span,
-      binding: temp,
-      declKind: 'const',
-      iterable: dispatched,
-      view: peeled === undefined ? 'identity' : peeled.view,
-      body: { ...body, statements: [declared, ...body.statements] },
-      ...(label !== undefined && { label }),
-      ...(loopNeedsPerIterationEnv(node, checker) && { perIterationEnv: true as const }),
-    };
+      walk,
+      dispatched,
+      peeled,
+      body,
+      [declared],
+      label,
+      loopNeedsPerIterationEnv(node, checker) ? true : undefined,
+    );
   }
   // In scope for the body, and only for the body: a fresh binding each iteration is exactly what
   // `let`/`const` in a for-of header means.
@@ -2767,7 +2795,7 @@ function lowerForOf(
     binding: hirBinding,
     declKind: (list.flags & ts.NodeFlags.Const) !== 0 ? 'const' : 'let',
     iterable: dispatched,
-    view: peeled === undefined ? 'identity' : peeled.view,
+    view: forOfLoopView(peeled),
     body,
     ...(label !== undefined && { label }),
     ...(loopNeedsPerIterationEnv(node, checker) && { perIterationEnv: true as const }),
@@ -2862,6 +2890,57 @@ function wrapDynamicIterator(iterable: Expression): Expression {
     type: hIterator(iterable.type.kind === 'uint8array' ? H_NUMBER : hUnknown(false)),
     span: iterable.span,
     target: iterable,
+  };
+}
+
+function forOfLoopView(
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+): IteratorView {
+  return peeled === undefined ? 'identity' : peeled.view;
+}
+
+function forOfLoopElementType(
+  iterableType: HType,
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+): HType {
+  return forOfElementType(iterableType, forOfLoopView(peeled));
+}
+
+function forOfWalkBinding(
+  iterableType: HType,
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+  bindings: Scope,
+  isolatePatternBindings: boolean,
+): { temp: string; elementType: HType; bodyScope: Scope } {
+  const temp = nextBindTemp();
+  const elementType = forOfLoopElementType(iterableType, peeled);
+  const walkScope = bindings.child();
+  walkScope.set(temp, elementType);
+  const bodyScope = isolatePatternBindings ? walkScope.child() : walkScope;
+  return { temp, elementType, bodyScope };
+}
+
+function forOfWithTempBinding(
+  span: Span,
+  walk: ReturnType<typeof forOfWalkBinding>,
+  dispatched: Expression,
+  peeled: { view: Exclude<IteratorView, 'identity'>; inner: ts.Expression } | undefined,
+  body: Block,
+  header: readonly Statement[],
+  label: string | undefined,
+  perIterationEnv?: true,
+): Statement {
+  return {
+    kind: 'for-of-statement',
+    type: H_UNDEFINED,
+    span,
+    binding: walk.temp,
+    declKind: 'const',
+    iterable: dispatched,
+    view: forOfLoopView(peeled),
+    body: { ...body, statements: [...header, ...body.statements] },
+    ...(label !== undefined && { label }),
+    ...(perIterationEnv !== undefined && { perIterationEnv }),
   };
 }
 
@@ -3498,7 +3577,8 @@ function receiverTypeAt(obj: ts.Expression, checker: ts.TypeChecker, bindings: S
     !folds &&
     (targetIsDynamic(obj.expression, checker, bindings) ||
       frontendTypes.isFunctionValueMember(obj.expression, obj.name.text, checker) ||
-      frontendTypes.isUndeclaredMemberRead(obj, checker))
+      frontendTypes.isUndeclaredMemberRead(obj, checker) ||
+      frontendTypes.isOrdinaryObjectOverflowMember(obj, checker))
     ? hUnknown(false)
     : typeAt(obj, checker, bindings);
 }
@@ -3510,6 +3590,7 @@ function targetIsDynamic(target: ts.Expression, checker: ts.TypeChecker, binding
   return (
     frontendTypes.isFunctionMemberRead(target, checker) ||
     frontendTypes.isUndeclaredMemberRead(target, checker) ||
+    frontendTypes.isOrdinaryObjectOverflowMember(target, checker) ||
     frontendTypes.isDynamicShape(checker.getTypeAtLocation(target), checker) ||
     typeAt(target, checker, bindings).kind === 'unknown'
   );
@@ -4161,6 +4242,7 @@ function memberAssignment(
     targetIsDynamic(targetNode.expression, checker, bindings) ||
     frontendTypes.isFunctionValueMember(targetNode.expression, targetNode.name.text, checker) ||
     frontendTypes.isUndeclaredMemberRead(targetNode, checker) ||
+    frontendTypes.isOrdinaryObjectOverflowMember(targetNode, checker) ||
     (target.type.kind === 'array' && targetNode.name.text === 'length')
   ) {
     // A dynamic-shape write goes through the shape table (docs/VALUE.md §4.10). The compound and
@@ -5837,7 +5919,8 @@ function lowerExpression(
     !isMatchReceiver(node.expression, checker) &&
     (targetIsDynamic(node.expression, checker, bindings) ||
       frontendTypes.isFunctionValueMember(node.expression, node.name.text, checker) ||
-      frontendTypes.isUndeclaredMemberRead(node, checker))
+      frontendTypes.isUndeclaredMemberRead(node, checker) ||
+      frontendTypes.isOrdinaryObjectOverflowMember(node, checker))
   ) {
     return lowerDynamicRead(node, sourceFile, checker, bindings, diagnostics);
   }
@@ -5982,6 +6065,18 @@ function lowerExpression(
       return null;
     }
     return lengthRead(operand, nodeSpan(node, sourceFile));
+  }
+
+  if (ts.isPropertyAccessExpression(node)) {
+    const proto =
+      node.name.text === 'next' || node.name.text === 'return' || node.name.text === 'throw';
+    if (
+      proto &&
+      (typeAt(node.expression, checker, bindings).kind === 'iterator' ||
+        isIteratorProtocolGeneratorReceiver(node.expression, checker))
+    ) {
+      return lowerDynamicRead(node, sourceFile, checker, bindings, diagnostics);
+    }
   }
 
   if (ts.isArrayLiteralExpression(node)) {
@@ -6733,7 +6828,15 @@ function lowerExpression(
         span,
         value: '',
       };
-      return { kind: 'error-new', type: errorHType(errorCtor), span, ctor: errorCtor, arg };
+      const options = args[1];
+      return {
+        kind: 'error-new',
+        type: errorHType(errorCtor),
+        span,
+        ctor: errorCtor,
+        arg,
+        ...(options === undefined ? {} : { options }),
+      };
     }
     // `new Uint8Array(...)` / `new ArrayBuffer(n)`: one TYPED_OPS row each, padded to the row's
     // arity -- every constructor form reads an absent argument as `undefined` (plan.md T11.1).
@@ -7749,7 +7852,7 @@ function lowerExpression(
         // A boxed specialized iterator (`arr.keys()`) also has the names in its TypeScript
         // interface, but the runtime has no closing semantic for it yet, so the gate refuses the
         // two there and the lowering only ever sees them on a Generator.
-        if (iteratorMethod !== 'next' && !isGeneratorReceiver(obj, checker)) {
+        if (iteratorMethod !== 'next' && !isIteratorProtocolGeneratorReceiver(obj, checker)) {
           diagnostics.push(
             lowerDiagnostic(
               expr,
@@ -8155,7 +8258,9 @@ function lowerDynMethodCall(
   const functionMember = frontendTypes.isFunctionValueMember(obj, expr.name.text, checker);
   // `info.cb()` where `cb` was grown onto a fixed object: the overflow table holds it, and its
   // result is Unknown for the same reason (docs/VALUE.md §4.24).
-  const grown = frontendTypes.isUndeclaredMemberRead(expr, checker);
+  const grown =
+    frontendTypes.isUndeclaredMemberRead(expr, checker) ||
+    frontendTypes.isOrdinaryObjectOverflowMember(expr, checker);
   // `f.call(t, ...)` / `f.apply(t, list)` / `f.bind(t, ...)` on a plain function: the runtime
   // answers the three names on every closure, and the result -- what `f` returns, or the bound
   // function -- is read as Unknown.
@@ -12089,6 +12194,8 @@ function globalFunctionNode(
     case 'Number.isNaN':
     case 'ArrayBuffer.isView':
       return globalCallNode(name, args, H_BOOLEAN, span);
+    case 'Symbol':
+      return globalCallNode(name, args, hUnknown(false), span);
   }
 }
 

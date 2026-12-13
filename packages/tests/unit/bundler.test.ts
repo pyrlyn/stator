@@ -387,11 +387,11 @@ test('compile: a diagnostic in the bundle reports the original file and line', a
   assert.equal(result.ok, false);
   const [diagnostic] = result.diagnostics;
   assert.ok(diagnostic !== undefined, result.stderr);
-  assert.equal(diagnostic.code, 'STA1214');
+  assert.equal(diagnostic.code, 'STA1203');
   const file = join(root, 'node_modules/leftpad/index.js');
   assert.equal(diagnostic.file, file);
   assert.equal(diagnostic.line, 6);
-  assert.ok(result.stderr.includes(`${file}:6:1 STA1214`), result.stderr);
+  assert.ok(result.stderr.includes(`${file}:6:1 STA1203`), result.stderr);
 });
 
 test('compile: a diagnostic in a runtime helper says it has no source mapping', async () => {

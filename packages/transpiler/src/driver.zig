@@ -8,6 +8,7 @@ const project = @import("project.zig");
 const pool = @import("pool.zig");
 const emit = @import("emit.zig");
 const checker = @import("checker.zig");
+const output_plan = @import("output_plan.zig");
 const Symbol = binder.Symbol;
 const Program = project.Program;
 const SourceFile = project.SourceFile;
@@ -63,6 +64,7 @@ pub const EmitJob = struct {
     prog: *Program,
     files: []const *SourceFile,
     base: []const u8,
+    strict_root_dir: ?[]const u8 = null,
     out_dir: ?[]const u8,
     opts: emit.Options,
     outs: [][]const u8 = &.{},
@@ -84,17 +86,35 @@ fn emitOne(j: *EmitJob, _: usize, i: usize) void {
     };
 }
 
+pub fn outputPathFor(a: Allocator, j: *const EmitJob, f: *ast.File) []const u8 {
+    return outputOf(a, j, f);
+}
+
 /// Files in one directory would all retry `mkdir -p` on it, so directories are made once up front.
-/// A directory that cannot be made is reported through the writes that then fail.
-pub fn emitFiles(a: Allocator, j: *EmitJob) void {
-    j.outs = a.alloc([]const u8, j.files.len) catch oom();
+/// Output paths must already be validated; see `planEmit`.
+pub fn emitFiles(a: Allocator, j: *EmitJob, outs: []const []const u8) void {
+    j.outs = a.dupe([]const u8, outs) catch oom();
     var dirs: std.StringArrayHashMapUnmanaged(void) = .empty;
-    for (j.files, j.outs) |sf, *o| {
-        o.* = outputOf(a, j, sf.file);
-        if (fspath.dirname(o.*)) |d| dirs.put(a, d, {}) catch oom();
+    for (outs) |o| {
+        if (fspath.dirname(o)) |d| dirs.put(a, d, {}) catch oom();
     }
     for (dirs.keys()) |d| Io.Dir.cwd().createDirPath(j.io, d) catch {};
     pool.parallelFor(j.prog.tp, j.files.len, j, emitOne);
+}
+
+pub fn planEmit(a: Allocator, j: *const EmitJob) output_plan.Plan {
+    var sources: std.ArrayList(output_plan.PlanSource) = .empty;
+    for (j.files) |sf| {
+        sources.append(a, .{ .path = sf.file.path, .file = sf.file }) catch oom();
+    }
+    return output_plan.compute(a, .{
+        .io = j.io,
+        .base = j.base,
+        .strict_root_dir = j.strict_root_dir,
+        .out_dir = j.out_dir,
+        .jsx = j.opts.jsx,
+        .sources = sources.items,
+    });
 }
 
 pub fn emittable(a: Allocator, p: *Program, only_roots: bool) []const *SourceFile {
@@ -147,6 +167,11 @@ fn load(a: Allocator, fs: *project.FsCache, o: Options, roots: []const []const u
 
 /// Null, with nothing written, when a body left for later turned out to have a syntax error.
 fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
+    for (o.cfg.config_diags.items) |d| {
+        try w.print("error TS{d}: {s}\n", .{ d.code, d.msg });
+    }
+    var count: u32 = @intCast(o.cfg.config_diags.items.len);
+
     if (p.lib_dir == null and !(o.cfg.options.noLib orelse false)) {
         try w.writeAll("error: cannot find lib.d.ts; pass --lib-dir, set STATOR_TRANSPILER_LIB, or install typescript in the project\n");
         return 1;
@@ -154,7 +179,7 @@ fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
 
     // tsc reports a missing root as a config-level error and, like a syntax error, holds back
     // the semantic diagnostics while one exists.
-    var count: u32 = @intCast(p.missing_roots.items.len);
+    count +%= @intCast(p.missing_roots.items.len);
 
     var all: std.ArrayList(Printed) = .empty;
     for (p.files.items) |sf| {
@@ -178,6 +203,7 @@ fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
     for (p.missing_roots.items) |path| try w.print("error TS6053: File '{s}' not found.\n", .{path});
     std.mem.sort(Printed, all.items, {}, lessDiag);
     const cwd = try Io.Dir.cwd().realPathFileAlloc(io, ".", a);
+    defer a.free(cwd);
     var prev: ?Printed = null;
     for (all.items) |d| {
         if (prev) |q| if (q.file == d.file and q.start == d.start and q.code == d.code and std.mem.eql(u8, q.msg, d.msg)) continue;
@@ -189,17 +215,37 @@ fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
         try w.print("{s}({d},{d}): error TS{d}: {s}\n", .{ shown, lc.line, lc.col, d.code, d.msg });
     }
 
-    if (o.emit and !(o.cfg.options.noEmit orelse false)) {
+    const no_emit = o.cfg.options.noEmit orelse false;
+    const no_emit_on_error = o.cfg.options.noEmitOnError orelse false;
+    const want_emit = o.emit and !no_emit and o.cfg.config_diags.items.len == 0 and !(no_emit_on_error and count > 0);
+    if (want_emit) {
         // tsc writes every program file, including those only reached through imports.
         const files = emittable(a, p, false);
         var paths: std.ArrayList([]const u8) = .empty;
         for (files) |sf| paths.append(a, sf.file.path) catch oom();
         const base = o.cfg.options.rootDir orelse commonDir(a, paths.items);
-        var job = EmitJob{ .io = io, .prog = p, .files = files, .base = base, .out_dir = o.cfg.options.outDir, .opts = emitOptions(p) };
-        emitFiles(a, &job);
-        if (job.failed.load(.monotonic) > 0) {
-            try w.print("error: could not write {d} output file(s)\n", .{job.failed.load(.monotonic)});
-            return 1;
+        const job = EmitJob{
+            .io = io,
+            .prog = p,
+            .files = files,
+            .base = base,
+            .strict_root_dir = o.cfg.options.rootDir,
+            .out_dir = o.cfg.options.outDir,
+            .opts = emitOptions(p),
+        };
+        const plan = planEmit(a, &job);
+        for (plan.diags) |d| {
+            count += 1;
+            const shown = if (d.file) |f| fspath.relative(a, "/", null, cwd, f) catch f else "tsconfig.json";
+            try w.print("{s}({d},{d}): error TS{d}: {s}\n", .{ shown, d.line, d.col, d.code, d.msg });
+        }
+        if (plan.diags.len == 0) {
+            var mut = job;
+            emitFiles(a, &mut, plan.outs);
+            if (mut.failed.load(.monotonic) > 0) {
+                try w.print("error: could not write {d} output file(s)\n", .{mut.failed.load(.monotonic)});
+                return 1;
+            }
         }
     }
     return if (count > 0) 2 else 0;

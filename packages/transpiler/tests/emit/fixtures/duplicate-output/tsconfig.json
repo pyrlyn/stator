@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react",
+    "outDir": "dist",
+    "skipLibCheck": true,
+    "types": []
+  },
+  "files": ["foo.ts", "foo.tsx"]
+}

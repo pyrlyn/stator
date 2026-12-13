@@ -173,12 +173,15 @@ export class Emitter {
    * over to the heap environment: locals must survive a suspension, and a suspension pops the
    * C frame. `awaitStates` numbers each suspension point (await or yield), assigned while COUNTING
    * because the resume function's dispatch switch is emitted before the body whose labels it
-   * jumps to. The two flags are mutually exclusive in this landing. */
+   * jumps to. Both may be true for `async function*`. */
   inAsync: boolean = false;
   /** The module body is an async unit: named bindings stay in `globalMap`, temps go to the
    * heap environment. Distinct from `inAsync` on a function, which puts names in the env too. */
   moduleAsync: boolean = false;
   inGenerator: boolean = false;
+  get inAsyncGenerator(): boolean {
+    return this.inAsync && this.inGenerator;
+  }
   awaitStates: Map<AwaitExpr | YieldExpr, number> = new Map();
   /* Whether anything in the module suspended or promised. `main` drains the microtask queue only
    * then -- a program that never promises should not link the driver in at all. */
@@ -395,6 +398,7 @@ export class Emitter {
   declare emitExpression: (expr: Expression) => string;
   declare emitSyncUnit: (unit: FunctionUnit) => void;
   declare emitAsyncUnit: (unit: FunctionUnit) => void;
+  declare emitAsyncGeneratorUnit: (unit: FunctionUnit) => void;
   declare emitGeneratorUnit: (unit: FunctionUnit) => void;
   declare emitSuspendEntry: (unit: FunctionUnit, produce: string) => void;
   declare emitResumeOpen: (span: Span, unusedWhenEmpty: readonly string[]) => void;
@@ -403,6 +407,8 @@ export class Emitter {
   declare emitPark: (expr: AwaitExpr | YieldExpr, parkCall: string) => string;
   declare emitAsyncSettle: (fn: string, value: string, span: Span) => void;
   declare emitGeneratorSettle: (value: string, span: Span) => void;
+  declare emitAsyncGeneratorSettle: (value: string, span: Span) => void;
+  declare emitAsyncGeneratorThrowSettle: (value: string, span: Span) => void;
   declare emitParameterPrologue: (fn: FunctionExpr) => void;
   declare icSite: () => string;
   declare callLocation: (span: Span) => string;

@@ -6,7 +6,8 @@
  *
  * Every failure is a `BuildError` with a stable STA code, never a stack trace:
  * STA0016 (unreadable or not JSON), STA0017 (does not match the schema), STA0018 (`--config`
- * names a missing file). */
+ * names a missing file). Program-choosing keys (`cc`, `bundler`) in the file are trusted like
+ * `package.json` scripts; a project `.env` may not set them (docs/CONFIG.md, "Trust"). */
 
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

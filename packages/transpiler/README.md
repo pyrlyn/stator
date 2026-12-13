@@ -2,6 +2,8 @@
 
 A TypeScript compiler written in Zig.
 
+`noEmit` and `noEmitOnError` follow the [tsc contract](https://www.typescriptlang.org/tsconfig/noEmitOnError.html): the default is to emit despite type errors; with `noEmitOnError` set, diagnostics block all output. Before any file or directory is written, the build validates the full output plan (duplicate destinations, input overwrites, and explicit `rootDir` violations) and reports stable `TS5055` / `TS5056` / `TS6059` diagnostics.
+
 ```bash
 stator-transpiler check            # type-check the project
 stator-transpiler build            # type-check and emit JavaScript
@@ -42,6 +44,7 @@ All four report 11 errors. Native binaries: Stator Transpiler `0a38da8` built wi
 
 ```bash
 zig build test                      # unit tests
+bash tests/emit/run.sh              # emit plan / noEmitOnError fixtures (no registry publish)
 bash tests/differential.sh          # fixtures against the real tsc
 bash tests/ts7/sync.sh              # fetch TypeScript 7's tests at the pinned commit
 bash tests/ts7/sync.sh main         # move the pin to a newer commit

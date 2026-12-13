@@ -705,9 +705,13 @@ function expressionHasUnknown(expr: Expression): boolean {
     case 'get-iterator':
       return expressionHasUnknown(expr.target);
     case 'date-new':
-    case 'error-new':
     case 'json-stringify':
       return expressionHasUnknown(expr.arg);
+    case 'error-new':
+      return (
+        expressionHasUnknown(expr.arg) ||
+        (expr.options !== undefined && expressionHasUnknown(expr.options))
+      );
     // A namespace walk answers what its argument holds, so an Unknown ARGUMENT carries through --
     // except for `fromEntries`, whose result is a dynamic shape and therefore Unknown outright,
     // which the check at the top of this function has already answered.
