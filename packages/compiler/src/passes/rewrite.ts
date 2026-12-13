@@ -471,12 +471,23 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     }
 
     case 'date-new':
-    case 'error-new':
     case 'json-parse':
     case 'json-stringify':
     case 'promise-static': {
       const arg = sub(expr.arg);
       return arg === expr.arg ? expr : { ...expr, arg };
+    }
+    case 'error-new': {
+      const arg = sub(expr.arg);
+      const options = expr.options === undefined ? undefined : sub(expr.options);
+      if (arg === expr.arg && options === expr.options) {
+        return expr;
+      }
+      return {
+        ...expr,
+        arg,
+        ...(options === undefined ? {} : { options }),
+      };
     }
     case 'promise-construct': {
       const executor = sub(expr.executor);

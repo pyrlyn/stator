@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": false,
+    "allowJs": true,
+    "checkJs": false,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "outDir": ".",
+    "skipLibCheck": true,
+    "types": []
+  },
+  "files": ["app.js"]
+}

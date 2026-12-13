@@ -228,7 +228,7 @@ typedef enum { JSRT_HINT_DEFAULT, JSRT_HINT_NUMBER, JSRT_HINT_STRING } jsrt_hint
  * prototype's. The first call that answers a primitive wins; a method that is not callable is
  * skipped; when neither answers a primitive the result is Node's `TypeError: Cannot convert
  * object to primitive value`. A Date's default hint is `string` (§21.4.4.45). There is no
- * `Symbol.toPrimitive`: symbols are STA1212 (Phase 5), so no object can carry one.
+ * `Symbol.toPrimitive` on a symbol value is not modeled; symbols are primitive `__@` strings.
  *
  * User code runs here, so the answer may be an exception: it is left pending and the value is
  * `undefined`, which the caller must not use before checking jsrt_pending(). */
@@ -252,6 +252,10 @@ jsrt_value jsrt_global_is_nan(jsrt_value v);
 jsrt_value jsrt_global_is_finite(jsrt_value v);
 jsrt_value jsrt_number_is_finite(jsrt_value v);
 jsrt_value jsrt_number_is_nan(jsrt_value v);
+
+bool jsrt_is_symbol(jsrt_value v);
+jsrt_value jsrt_symbol_new(jsrt_value description);
+jsrt_value jsrt_symbol_to_string(jsrt_value sym);
 
 /* Builtin constructors and prototypes as values (jsrt_builtin_values.c, docs/VALUE.md §4.24). */
 jsrt_value jsrt_builtin_ctor(const char *name);
@@ -900,6 +904,7 @@ bool jsrt_instanceof_ctor(jsrt_value obj, jsrt_value ctor);
  * and the absence of a stack trace) are recorded. */
 #define JSRT_ERROR_SLOT_NAME 0u
 #define JSRT_ERROR_SLOT_MESSAGE 1u
+#define JSRT_ERROR_SLOT_CAUSE 2u
 
 extern const JSRTClass jsrt_class_error;
 extern const JSRTClass jsrt_class_type_error;
@@ -913,6 +918,7 @@ const JSRTClass *jsrt_error_class(const char *name);
 /* `new <cls>(message)`. `message` is already a value because the caller may have one that is not a
  * C string; jsrt_throw_error is the convenience for the runtime's own literal messages. */
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message);
+jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options);
 void jsrt_throw_error(const JSRTClass *cls, const char *message);
 /* Throws `ReferenceError: <name> is not defined` and answers undefined so an expression
  * position has a value; the caller checks jsrt_pending() and unwinds (plan.md §8 step 2a(c)). */
@@ -1067,6 +1073,7 @@ jsrt_value jsrt_iterator_match_all_new(jsrt_value str, jsrt_value matcher);
  * that error too: driving one needs a callback into compiled code per step, which is the
  * Phase-8 dynamic tier, not this dispatch (a statically-known one stays STA1214). */
 jsrt_value jsrt_get_iterator(jsrt_value value);
+jsrt_value jsrt_iterator_result(jsrt_value value, bool done);
 jsrt_value jsrt_iterator_next(jsrt_value it, jsrt_value sent);
 bool jsrt_iterator_step(jsrt_value it, jsrt_value *out);
 /* IteratorClose for `for...of` (plan.md §8 step 34): a `break`, `return` or `throw` out of the
@@ -1619,6 +1626,7 @@ static inline jsrt_value jsrt_method(jsrt_value obj, uint32_t slot) {
 jsrt_value jsrt_closure_new(jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv, JSRTEnv *env),
                             uint32_t arity, const char *name, JSRTEnv *env, bool has_receiver);
 
+
 /* Marks a fresh heap closure as a `function` that captures -- one `new` can build through
  * (`constructible`) -- and answers it. Nothing allocates between the two calls. */
 jsrt_value jsrt_closure_constructible(jsrt_value closure);
@@ -1900,6 +1908,38 @@ jsrt_value jsrt_generator_close(jsrt_value gen, jsrt_value value);
 jsrt_value jsrt_generator_throw(jsrt_value gen, jsrt_value value);
 static inline bool jsrt_is_generator(jsrt_value v) {
   return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_generator;
+}
+
+/* ---------------------------------------------------- async generators */
+
+typedef struct JSRTAsyncGenerator JSRTAsyncGenerator;
+typedef void (*JSRTAgResume)(JSRTAsyncGenerator *self, jsrt_value sent, bool err);
+
+struct JSRTAsyncGenerator {
+  const JSRTClass *cls;
+  JSRTEnv *env;
+  JSRTAgResume resume;
+  uint32_t state;
+  uint8_t inject;
+  bool awaiting;
+  jsrt_value queue;
+  uint8_t status;
+};
+
+extern const JSRTClass jsrt_class_async_generator;
+
+jsrt_value jsrt_async_generator_new(JSRTEnv *env, JSRTAgResume resume);
+void jsrt_ag_yield(JSRTAsyncGenerator *self, jsrt_value value);
+void jsrt_ag_await(JSRTAsyncGenerator *self, jsrt_value awaited);
+void jsrt_ag_body_return(JSRTAsyncGenerator *self, jsrt_value value);
+void jsrt_ag_body_throw(JSRTAsyncGenerator *self, jsrt_value reason);
+jsrt_value jsrt_ag_enqueue(jsrt_value gen, uint8_t mode, jsrt_value value);
+bool jsrt_generator_member(jsrt_value gen, const char *key, jsrt_value *out);
+jsrt_value jsrt_protocol_next(jsrt_value it, jsrt_value sent);
+jsrt_value jsrt_protocol_close(jsrt_value it, jsrt_value value);
+jsrt_value jsrt_protocol_throw(jsrt_value it, jsrt_value value);
+static inline bool jsrt_is_async_generator(jsrt_value v) {
+  return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_async_generator;
 }
 
 /* ------------------------------------------------------------- typeof */

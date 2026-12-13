@@ -50,6 +50,7 @@ int main(void) {
   show(JSRT_FALSE);
   show(JSRT_UNDEFINED);
   show(JSRT_NULL);
+  show(jsrt_symbol_new(str("id")));
 
   /* Objects, and the one that is not: a closure is callable, so it is "function". */
   show(jsrt_object_new(&P));

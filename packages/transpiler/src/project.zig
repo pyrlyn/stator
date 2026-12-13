@@ -48,6 +48,7 @@ pub const Options = struct {
     skipLibCheck: ?bool = null,
     skipDefaultLibCheck: ?bool = null,
     noEmit: ?bool = null,
+    noEmitOnError: ?bool = null,
     noLib: ?bool = null,
     verbatimModuleSyntax: ?bool = null,
     allowImportingTsExtensions: ?bool = null,
@@ -164,6 +165,12 @@ const plain_js_errors = [_]u32{
 
 pub const PathMapping = struct { pattern: []const u8, targets: []const []const u8 };
 
+pub const ConfigDiag = struct {
+    code: u32,
+    option: []const u8,
+    msg: []const u8,
+};
+
 pub const Config = struct {
     /// Directory of the tsconfig, or the scanned directory.
     root: []const u8,
@@ -174,6 +181,7 @@ pub const Config = struct {
     exclude: ?[]const []const u8 = null,
     paths: []const PathMapping = &.{},
     paths_base: []const u8 = "",
+    config_diags: std.ArrayList(ConfigDiag) = .empty,
 };
 
 pub const Ctx = struct {
@@ -290,7 +298,12 @@ fn applyOptions(a: Allocator, cfg: *Config, base: []const u8, co: json.ObjectMap
     inline for (info.field_names, info.field_types) |name, T| {
         if (co.get(name)) |v| {
             if (T == ?bool) {
-                if (v == .bool) @field(cfg.options, name) = v.bool;
+                if (v == .bool) {
+                    @field(cfg.options, name) = v.bool;
+                } else {
+                    const msg = std.fmt.allocPrint(a, "Compiler option '{s}' requires a value of type boolean.", .{name}) catch oom();
+                    cfg.config_diags.append(a, .{ .code = 5024, .option = name, .msg = msg }) catch oom();
+                }
             } else if (T == ?[]const u8) {
                 if (v == .string) {
                     const is_path = comptime (std.mem.eql(u8, name, "outDir") or std.mem.eql(u8, name, "rootDir") or std.mem.eql(u8, name, "baseUrl"));
