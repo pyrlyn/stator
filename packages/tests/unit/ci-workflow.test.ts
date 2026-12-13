@@ -37,6 +37,12 @@ test('ci.yml defines the full correctness gate job', () => {
   const workflow = workflowText();
   assert.match(workflow, /name: correctness gate/);
   assert.match(workflow, /scripts\/ci-correctness-gate\.ts/);
+  const gateBlock = workflow.slice(workflow.indexOf('correctness-gate:'));
+  assert.match(
+    gateBlock.slice(0, gateBlock.indexOf('revert-on-failure:')),
+    /- \*checkout/,
+    'correctness gate must checkout before running the script',
+  );
 });
 
 test('evaluateCorrectnessGate rejects skipped test jobs', () => {
