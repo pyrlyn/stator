@@ -644,6 +644,13 @@ fn gateIdentifier(g: *Gate, node: *Node) Result {
             api.notYetCode("STA1217", "using an extern function as a value is not yet supported (v0 has no C value representation for externs; docs/FFI.md section 6)", null);
     }
     if (eql(name, "outSlot") and extern_.isOutSlotCallee(g, node)) return accept;
+    if (api.identifierIs(node, "arguments") and isArgumentsPseudoReference(node)) {
+        if (!spellingShadowsArguments(g, symbol)) {
+            if (g.mode == .ts) return api.never("STA1105", "arguments pseudo-variable is not allowed in ts mode; use rest parameters instead");
+            if (argumentsBindingFunction(node)) |_| return accept;
+            return api.notYetCode("STA1202", "arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)", 5);
+        }
+    }
     if (isArgumentsObject(node, symbol)) {
         if (isGlobalReference(node)) return gateGlobalIdentifier(g, node, parent, name);
     } else if (symbol != null and !eql(name, "undefined") and !eql(name, "NaN") and !eql(name, "Infinity") and
@@ -661,10 +668,43 @@ fn gateIdentifier(g: *Gate, node: *Node) Result {
     return accept;
 }
 
+/// `call.arguments` names a TypeScript AST field, not the function-scoped pseudo-variable.
+fn isArgumentsPseudoReference(node: *const Node) bool {
+    const parent = node.parent orelse return true;
+    if (parent.data == .prop_access and parent.data.prop_access.name == node) return false;
+    return true;
+}
+
+fn spellingShadowsArguments(g: *Gate, symbol: ?*Symbol) bool {
+    const sym = symbol orelse return false;
+    const resolved = sym.resolve();
+    for (resolved.decls) |decl| {
+        switch (decl.data) {
+            .import_spec, .var_decl, .param => return true,
+            else => {},
+        }
+    }
+    if (api.isAlias(sym)) {
+        const aliased = g.aliased(sym) orelse return false;
+        for (aliased.resolve().decls) |decl| {
+            if (decl.data == .import_spec) return true;
+        }
+    }
+    return false;
+}
+
+fn argumentsBindingFunction(node: *const Node) ?*Node {
+    var cursor = node.parent;
+    while (cursor) |n| : (cursor = n.parent) {
+        if (api.isFunctionLike(n) and !api.isArrowFunction(n)) return n;
+    }
+    return null;
+}
+
 /// tsc answers `arguments` in a non-arrow function with a symbol that has no declarations, which
 /// reads as a global; stator-transpiler answers with none, so the scope walk is made here.
 fn isArgumentsObject(node: *const Node, symbol: ?*Symbol) bool {
-    if (symbol != null or !api.identifierIs(node, "arguments")) return false;
+    if (symbol != null or !api.identifierIs(node, "arguments") or !isArgumentsPseudoReference(node)) return false;
     var cursor = node.parent;
     while (cursor) |n| : (cursor = n.parent) {
         if (api.isFunctionLike(n) and !api.isArrowFunction(n)) return true;

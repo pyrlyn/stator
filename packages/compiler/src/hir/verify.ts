@@ -1462,6 +1462,31 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
+    case 'arguments-length': {
+      if (!hTypeEquals(expr.type, H_NUMBER)) {
+        problems.push({
+          kind: 'arguments-length',
+          span: expr.span,
+          code: 'STA4100',
+          message: `arguments.length must have type 'number', got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
+    case 'arguments-element': {
+      verifyExpression(expr.index, problems, bindings);
+      if (expr.type.kind !== 'unknown') {
+        problems.push({
+          kind: 'arguments-element',
+          span: expr.span,
+          code: 'STA4043',
+          message: `arguments[…] must have unknown type, got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
     case 'array-literal': {
       for (const element of expr.elements) {
         verifyExpression(element, problems, bindings);

@@ -394,6 +394,7 @@ pub fn isClassValueReceiver(l: *Lower, node: *Node) bool {
 }
 
 fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
+    if (try @import("arguments.zig").lowerArgumentsExpression(l, node, b)) |expr| return expr;
     if (members.namespaceMemberRead(l, node, b)) |member| return member;
     const x = node.data.prop_access;
     const name = members.propertyText(node);
@@ -495,6 +496,7 @@ fn lowerOutGet(l: *Lower, receiver: *Node, at: *Node, b: *Scope) E!?Expression {
 }
 
 fn lowerElementAccess(l: *Lower, node: *Node, b: *Scope) E!Expression {
+    if (try @import("arguments.zig").lowerArgumentsExpression(l, node, b)) |expr| return expr;
     const x = node.data.elem_access;
     const key = gt.elementStaticKey(l.g, x.index);
     if (key) |k| if (c.eql(k, "value")) if (try lowerOutGet(l, x.expr, node, b)) |read| return read;
