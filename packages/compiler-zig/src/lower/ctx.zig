@@ -39,6 +39,7 @@ pub const H_STRING = H.H_STRING;
 pub const H_BOOLEAN = H.H_BOOLEAN;
 pub const H_UNDEFINED = H.H_UNDEFINED;
 pub const H_REGEXP = H.H_REGEXP;
+pub const H_BIGINT = H.H_BIGINT;
 pub const hUnknown = H.hUnknown;
 pub const oom = api.oom;
 

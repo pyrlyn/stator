@@ -59,6 +59,7 @@ pub fn isNumericBinaryOperator(operator: BinaryOperator) bool {
 pub fn checkFunction(kind: nodes.HType) ?[]const u8 {
     return switch (kind) {
         .number => "jsrt_check_number",
+        .bigint => "jsrt_check_bigint",
         .string => "jsrt_check_string",
         .boolean => "jsrt_check_boolean",
         .uint8array => "jsrt_check_uint8array",

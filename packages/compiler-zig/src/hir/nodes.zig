@@ -72,6 +72,7 @@ fn FieldRead(comptime Field: type) type {
 }
 
 pub const NumberLiteral = struct { type: *const HType, span: Span, value: f64 };
+pub const BigIntLiteral = struct { type: *const HType, span: Span, text: []const u8 };
 pub const StringLiteral = struct { type: *const HType, span: Span, value: []const u8 };
 pub const BooleanLiteral = struct { type: *const HType, span: Span, value: bool };
 pub const NullLiteral = struct { type: *const HType, span: Span };
@@ -366,7 +367,7 @@ pub const StringStaticMethod = enum { fromCharCode };
 
 pub const StringStaticCall = StaticCall(StringStaticMethod);
 
-pub const GlobalCallResult = enum { number, boolean, regexp, array, unknown };
+pub const GlobalCallResult = enum { number, boolean, regexp, array, bigint, unknown };
 
 pub const GlobalCallInfo = struct { arity: u8, @"fn": []const u8, result: GlobalCallResult, throws: bool };
 
@@ -386,6 +387,7 @@ pub const GLOBAL_CALLS = keyof.table(GlobalCallInfo, .{
     .@"Array.from" = .{ .arity = 1, .@"fn" = "jsrt_array_from", .result = .array, .throws = true },
     .@"..." = .{ .arity = 1, .@"fn" = "jsrt_spread_operand", .result = .array, .throws = true },
     .Symbol = .{ .arity = 1, .@"fn" = "jsrt_symbol_new", .result = .unknown, .throws = false },
+    .BigInt = .{ .arity = 1, .@"fn" = "jsrt_bigint_from_number", .result = .bigint, .throws = true },
 });
 pub const GlobalCallName = @TypeOf(GLOBAL_CALLS).Key;
 
@@ -920,6 +922,16 @@ pub const NumberOperation = @TypeOf(NUMBER_OPS).Key;
 
 pub const NumberOp = ReceiverOp(NumberOperation);
 
+pub const BigIntOpInfo = struct { @"fn": []const u8 };
+
+pub const BIGINT_OPS = keyof.table(BigIntOpInfo, .{
+    .toString = .{ .@"fn" = "jsrt_bigint_to_string_radix" },
+    .neg = .{ .@"fn" = "jsrt_bigint_neg" },
+});
+pub const BigIntOperation = @TypeOf(BIGINT_OPS).Key;
+
+pub const BigIntOp = ReceiverOp(BigIntOperation);
+
 pub const DateOp = ReceiverOp(DateOperation);
 
 pub const DateStaticCall = StaticCall(DateStatic);
@@ -1040,6 +1052,7 @@ pub const Expression = union(enum) {
     typed_op: *const TypedOp,
     date_static: *const DateStaticCall,
     number_literal: *const NumberLiteral,
+    bigint_literal: *const BigIntLiteral,
     string_literal: *const StringLiteral,
     boolean_literal: *const BooleanLiteral,
     null_literal: *const NullLiteral,
@@ -1080,6 +1093,7 @@ pub const Expression = union(enum) {
     dyn_method_call: *const DynMethodCall,
     field_call: *const FieldCall,
     number_op: *const NumberOp,
+    bigint_op: *const BigIntOp,
     method_value: *const MethodValue,
     object_literal: *const ObjectLiteral,
     dyn_object_literal: *const DynObjectLiteral,

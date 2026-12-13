@@ -252,7 +252,7 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
             try claimSlots(e, &e.call_slots, x, 1 + x.args.len);
             for (x.args) |arg| try e.countExpression(arg);
         },
-        inline .method_call, .new_value, .promise_method, .array_op, .collection_op, .date_op, .number_op, .regexp_op, .string_op => |x| try e.countRooted(x, x.target, x.args),
+        inline .method_call, .new_value, .promise_method, .array_op, .collection_op, .date_op, .number_op, .bigint_op, .regexp_op, .string_op => |x| try e.countRooted(x, x.target, x.args),
         inline .dyn_method_call, .field_call => |x| {
             try claimSlots(e, &e.call_slots, x, 2 + x.args.len);
             try e.countExpression(x.target);
@@ -324,6 +324,7 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
             }
         },
         .number_literal,
+        .bigint_literal,
         .string_literal,
         .boolean_literal,
         .null_literal,

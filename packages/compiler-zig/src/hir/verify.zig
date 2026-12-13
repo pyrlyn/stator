@@ -22,6 +22,7 @@ const H_BOOLEAN = types.H_BOOLEAN;
 const H_NUMBER = types.H_NUMBER;
 const H_REGEXP = types.H_REGEXP;
 const H_STRING = types.H_STRING;
+const H_BIGINT = types.H_BIGINT;
 const H_UINT8ARRAY = types.H_UINT8ARRAY;
 const H_UNDEFINED = types.H_UNDEFINED;
 const Module = nodes.Module;
@@ -659,6 +660,7 @@ const Verifier = struct {
         }
         switch (expr) {
             .number_literal => try self.reportIf(!hTypeEquals(t, H_NUMBER), "number-literal", "STA4007", span, "number-literal must have type 'number', got '{s}'", .{t}),
+            .bigint_literal => try self.reportIf(!hTypeEquals(t, H_BIGINT), "bigint-literal", "STA4007", span, "bigint-literal must have type 'bigint', got '{s}'", .{t}),
             .string_literal => try self.reportIf(t.* != .string, "string-literal", "STA4008", span, "string-literal must have type 'string', got '{s}'", .{t}),
             .boolean_literal => try self.reportIf(!hTypeEquals(t, H_BOOLEAN), "boolean-literal", "STA4009", span, "boolean-literal must have type 'boolean', got '{s}'", .{t}),
             .null_literal => try self.reportIf(t.* != .null, "null-literal", "STA4022", span, "null-literal must have type 'null', got '{s}'", .{t}),
@@ -874,6 +876,12 @@ const Verifier = struct {
                 const target_type = node.target.getType();
                 try self.reportIf(target_type.* != .number or node.args.len != 1 or !hTypeEquals(t, H_STRING), "number-op", "STA4103", span, "{s} on '{s}' with {d} arguments, typed '{s}'", .{ @tagName(node.op), target_type, node.args.len, t });
             },
+            .bigint_op => |node| {
+                const target_type = node.target.getType();
+                const want: *const HType = if (node.op == .toString) H_STRING else H_BIGINT;
+                const arity: usize = if (node.op == .toString) 1 else 0;
+                try self.reportIf(target_type.* != .bigint or node.args.len != arity or !hTypeEquals(t, want), "bigint-op", "STA4103", span, "{s} on '{s}' with {d} arguments, typed '{s}'", .{ @tagName(node.op), target_type, node.args.len, t });
+            },
             .date_components => |node| {
                 var claim = self.check("date-components", "STA4092", span);
                 try claim.that(node.args.len == 7, "new Date takes 7 components, not {d}", .{node.args.len});
@@ -894,6 +902,7 @@ const Verifier = struct {
                     .number => hTypeEquals(t, H_NUMBER),
                     .boolean => hTypeEquals(t, H_BOOLEAN),
                     .regexp => hTypeEquals(t, H_REGEXP),
+                    .bigint => hTypeEquals(t, H_BIGINT),
                 };
                 const global = @tagName(node.name);
                 var claim = self.check("global-call", "STA4102", span);
@@ -967,6 +976,12 @@ const Verifier = struct {
     fn binaryOp(self: *Verifier, node: *const nodes.BinaryOp) Allocator.Error!void {
         const t = node.type;
         const span = node.span;
+        if ((node.operator == .@"+" or node.operator == .@"-") and
+            node.left.getType().* == .bigint and node.right.getType().* == .bigint)
+        {
+            try self.reportIf(!hTypeEquals(t, H_BIGINT), "binary-op", "STA4013", span, "bigint operator result must be bigint, got {s}", .{t});
+            return;
+        }
         switch (node.operator) {
             // `+` is absent because a string operand makes it concatenate.
             .@"-", .@"*", .@"/", .@"%", .@"**" => {
