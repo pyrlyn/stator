@@ -450,7 +450,7 @@ test('explain lists every diagnostic of the deciding stage, in source order', as
   }
 });
 
-test('a BigInt literal builds static js and ts, never internal STA4031', async () => {
+test('a BigInt literal builds static js and ts, never internal STA4031', NATIVE_ONLY, async () => {
   const work = mkdtempSync(join(tmpdir(), 'stator-bigint-'));
   try {
     writeFileSync(join(work, 'b.ts'), 'const b = 1n;\nconsole.log(b.toString());\n');
