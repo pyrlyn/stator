@@ -41,10 +41,10 @@ const SUPPORTED: Readonly<Record<string, string>> = {
   'rest-parameters': 'Rest parameters row in docs/SUBSET.md',
   'symbol-description': 'Symbol row in docs/SUBSET.md',
   'top-level-await': 'Top-level await row in docs/SUBSET.md',
+  BigInt: 'BigInt row in docs/SUBSET.md',
 };
 
 const NOT_YET: Readonly<Record<string, { readonly code: string; readonly row: string }>> = {
-  BigInt: { code: 'STA1213', row: 'BigInt row in docs/SUBSET.md' },
   'async-generators': {
     code: 'STA1201',
     row: 'Generator functions and yield row in docs/SUBSET.md',

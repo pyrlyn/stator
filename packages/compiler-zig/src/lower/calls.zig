@@ -90,6 +90,7 @@ fn globalFunctionNode(l: *Lower, name: []const u8, args: []const Expression, spa
         .parseInt, .parseFloat => H_NUMBER,
         .@"%ctor", .@"%proto", .@"%objectProto", .Symbol => c.hUnknown(false),
         .isNaN, .isFinite, .@"Number.isFinite", .@"Number.isNaN", .@"ArrayBuffer.isView" => H_BOOLEAN,
+        .BigInt => c.H_BIGINT,
         else => created,
     };
     return globalCallNode(l, row, args, t, span);
@@ -684,6 +685,16 @@ fn lowerMemberCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
             const p = try lowerReceiverCall(l, obj, node, b);
             if (p.target.getType().* == .number) {
                 return l.ex(.number_op, .{ .type = H_STRING, .span = p.span, .op = op, .target = p.target, .args = padToArity(l, p.args, 1, p.span) });
+            }
+        }
+    }
+    if (std.meta.stringToEnum(N.BigIntOperation, name)) |op| {
+        if (receiver_type.* == .bigint or receiver_type.* == .unknown) {
+            const p = try lowerReceiverCall(l, obj, node, b);
+            if (p.target.getType().* == .bigint) {
+                const arity: usize = if (op == .toString) 1 else 0;
+                const result: *const HType = if (op == .toString) H_STRING else c.H_BIGINT;
+                return l.ex(.bigint_op, .{ .type = result, .span = p.span, .op = op, .target = p.target, .args = padToArity(l, p.args, arity, p.span) });
             }
         }
     }

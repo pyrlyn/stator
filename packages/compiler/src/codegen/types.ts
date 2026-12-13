@@ -28,6 +28,7 @@ import type {
   NewExpr,
   NewValue,
   NumberOp,
+  BigIntOp,
   ObjectLiteral,
   ObjectStaticCall,
   PromiseConstruct,
@@ -85,6 +86,7 @@ export type CallSlotted =
   | DateNew
   | DateOp
   | NumberOp
+  | BigIntOp
   | DateStaticCall
   | GlobalCall
   | DynMethodCall

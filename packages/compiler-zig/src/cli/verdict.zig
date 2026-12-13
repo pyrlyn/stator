@@ -194,7 +194,7 @@ const Walk = struct {
         }
         if (hasUnknownType(expr.getType())) return true;
         return switch (expr) {
-            .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .reference_error, .type_error => false,
+            .number_literal, .bigint_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .reference_error, .type_error => false,
             inline .binary_op, .logical_op => |x| w.expression(x.left) or w.expression(x.right),
             .arguments_length => false,
             .arguments_element => |x| w.expression(x.index),
@@ -209,7 +209,7 @@ const Walk = struct {
             inline .console_log, .new, .regexp_op, .math_call, .date_components, .date_static, .global_call, .object_static, .typed_op, .string_static => |x| w.any(x.args),
             .function => |x| w.functionBody(x),
             .call => |x| w.expression(x.callee) or w.any(x.args),
-            inline .new_value, .method_call, .field_call, .collection_op, .array_op, .date_op, .number_op, .string_op, .promise_method => |x| w.expression(x.target) or w.any(x.args),
+            inline .new_value, .method_call, .field_call, .collection_op, .array_op, .date_op, .number_op, .bigint_op, .string_op, .promise_method => |x| w.expression(x.target) or w.any(x.args),
             .class_value, .interpret_global => false,
             .class_spawn => |x| blk: {
                 for (x.declaration.statics) |decl| {

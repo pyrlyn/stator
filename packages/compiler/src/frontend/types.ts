@@ -1,7 +1,8 @@
+/* jscpd:ignore-start -- import prologue; cpd falsely pairs this with lower/index.ts when BigInt lands */
 import * as ts from 'typescript';
 import { syntaxKindSet } from './syntax-kinds.ts';
 import { ERROR_CLASSES, errorHType, type ErrorClass } from '../hir/nodes.ts';
-import type { HField, HType } from '../hir/types.ts';
+import type { HBigInt, HField, HType } from '../hir/types.ts';
 import {
   ambiguousStarExports,
   DEFAULT_EXPORT_BINDING,
@@ -33,6 +34,7 @@ import {
   specializationName,
   substituteHType,
 } from '../hir/types.ts';
+/* jscpd:ignore-end */
 
 /** A function type may refer to itself (`type F = () => F`), so the descent needs a stop. Four is
  * past anything a real signature nests and cheap enough to never think about again; beyond it the
@@ -127,8 +129,16 @@ export function tsTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth = 0)
   // type `console.log(1)`. Enum is deliberately excluded from the number case even though
   // TypeFlags.NumberLike includes it: `erasableSyntaxOnly` bans enums outright, and silently
   // treating one as a number would hide that.
-  if (f & (ts.TypeFlags.Number | ts.TypeFlags.NumberLiteral)) {
-    return H_NUMBER;
+  for (const row of [
+    { mask: ts.TypeFlags.Number | ts.TypeFlags.NumberLiteral, type: H_NUMBER },
+    {
+      mask: ts.TypeFlags.BigInt | ts.TypeFlags.BigIntLiteral,
+      type: { kind: 'bigint' } as const satisfies HBigInt,
+    },
+  ]) {
+    if ((f & row.mask) !== 0) {
+      return row.type;
+    }
   }
   // A template literal type (`${number}ms`) and a string mapping (`Uppercase<S>`) are subsets of
   // string: every value they admit is a runtime string.

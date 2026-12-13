@@ -41,6 +41,8 @@ type Literal = number | string | boolean | null | undefined;
  * "not a literal". */
 function literalValue(expr: Expression): { readonly value: Literal } | undefined {
   switch (expr.kind) {
+    case 'bigint-literal':
+      return undefined;
     case 'number-literal':
     case 'string-literal':
     case 'boolean-literal':

@@ -384,6 +384,11 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
         if (hasSpread(args)) return g.notYet(g.fmt("a spread argument to Number.prototype.{s} is not yet supported", .{name}), 5);
         return if (args.len > 1) g.notYet(g.fmt("{s} with {d} arguments is not yet supported", .{ name, args.len }), 5) else accept;
     }
+    if (hirKind(g, receiver) == .bigint) {
+        if (enumHas(N.BigIntOperation, name) == null) return g.notYet(g.fmt("BigInt.prototype.{s} is not yet supported", .{name}), 5);
+        if (hasSpread(args)) return g.notYet(g.fmt("a spread argument to BigInt.prototype.{s} is not yet supported", .{name}), 5);
+        return if (args.len > 1) g.notYet(g.fmt("{s} with {d} arguments is not yet supported", .{ name, args.len }), 5) else accept;
+    }
     if (globals.isGlobalArray(g, receiver)) {
         if (!eql(name, "isArray")) return g.notYet(g.fmt("Array.{s} is not yet supported", .{name}), 5);
         if (hasSpread(args)) return g.notYet("a spread argument to Array.isArray is not yet supported", 5);

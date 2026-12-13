@@ -636,6 +636,7 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
     case 'collection-op':
     case 'date-op':
     case 'number-op':
+    case 'bigint-op':
     case 'regexp-op':
     case 'string-op':
       emitter.countRooted(expr, expr.target, expr.args);
@@ -736,6 +737,7 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       }
       break;
     case 'number-literal':
+    case 'bigint-literal':
     case 'string-literal':
     case 'boolean-literal':
     case 'null-literal':

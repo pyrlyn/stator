@@ -73,6 +73,7 @@ const unknown_explicit = H.hUnknown(false);
 fn convert(g: *Gate, t: *Type, depth: u32) *const HType {
     switch (t.data) {
         .number, .num_lit => return H.H_NUMBER,
+        .bigint, .big_lit => return H.H_BIGINT,
         .string, .str_lit, .tmpl, .strmap => return H.H_STRING,
         .enum_lit => |e| switch (e.value) {
             .str => return H.H_STRING,

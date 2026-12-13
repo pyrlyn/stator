@@ -43,6 +43,10 @@ bool jsrt_strict_equals(jsrt_value a, jsrt_value b) {
     return jsrt_string_equals(a, b);
   }
 
+  if (jsrt_is_bigint(a) && jsrt_is_bigint(b)) {
+    return jsrt_bigint_equals(a, b);
+  }
+
   /* Everything else is bit equality. */
   return a == b;
 }

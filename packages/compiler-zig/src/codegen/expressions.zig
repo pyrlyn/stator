@@ -155,6 +155,7 @@ pub fn freshClassObjectExpr(e: *Emitter, class_name: []const u8) Error![]const u
 pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
     switch (expr) {
         .number_literal => |x| return e.fmt("jsrt_number({s})", .{try literals.cDoubleLiteral(e.arena, x.value)}),
+        .bigint_literal => |x| return e.fmt("jsrt_bigint_from_literal(\"{s}\", {d})", .{ try literals.escapeCString(e.arena, x.text), x.text.len }),
         .string_literal => |x| return e.emitStringLiteral(x.value),
         .boolean_literal => |x| return e.fmt("jsrt_bool({s})", .{if (x.value) "true" else "false"}),
         .null_literal => return "JSRT_NULL",
@@ -427,6 +428,11 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         .number_op => |x| {
             var op = try sequenceTargetOperands(e, x, "number-op", false);
             const call = try e.fmt("{s}({s})", .{ nodes.NUMBER_OPS.get(x.op).@"fn", op.operands });
+            return e.finishOp(&op.parts, op.base, call, x.span, op.flushed, true);
+        },
+        .bigint_op => |x| {
+            var op = try sequenceTargetOperands(e, x, "bigint-op", false);
+            const call = try e.fmt("{s}({s})", .{ nodes.BIGINT_OPS.get(x.op).@"fn", op.operands });
             return e.finishOp(&op.parts, op.base, call, x.span, op.flushed, true);
         },
         .regexp_op => |x| {
@@ -1035,6 +1041,13 @@ pub fn emitBinaryOp(e: *Emitter, expr: *const nodes.BinaryOp) Error![]const u8 {
     if (expr.operator == .in) {
         try e.flushParts(&parts, expr.span);
         return assignChecked(e, expr.span, left, try e.fmt("jsrt_bool(jsrt_in({s}, {s}))", .{ left, right }));
+    }
+    if ((expr.operator == .@"+" or expr.operator == .@"-") and
+        expr.left.getType().* == .bigint and expr.right.getType().* == .bigint)
+    {
+        const function = if (expr.operator == .@"+") "jsrt_bigint_add" else "jsrt_bigint_sub";
+        try e.flushParts(&parts, expr.span);
+        return assignChecked(e, expr.span, left, try e.fmt("{s}({s}, {s})", .{ function, left, right }));
     }
     const converts = expr.operator != .@"," and expr.operator != .@"===" and expr.operator != .@"!==" and
         (hTypeConversionRunsUserCode(expr.left.getType()) or hTypeConversionRunsUserCode(expr.right.getType()));

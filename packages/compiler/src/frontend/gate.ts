@@ -8,7 +8,7 @@ import type {
   ErrorClass,
   RegExpOperation,
 } from '../hir/nodes.ts';
-import { COLLECTION_OPS, GLOBAL_CALLS, NUMBER_OPS } from '../hir/nodes.ts';
+import { BIGINT_OPS, COLLECTION_OPS, GLOBAL_CALLS, NUMBER_OPS } from '../hir/nodes.ts';
 import type { GlobalCallName } from '../hir/nodes.ts';
 import type { HType } from '../hir/types.ts';
 import { accessorName, hTypeName, objectFieldsPrefix } from '../hir/types.ts';
@@ -376,17 +376,6 @@ function gateConstruct(
   onNode: boolean,
 ): GateResult {
   const kind = node.kind;
-
-  // Before the token skip below: a BigInt literal IS a token, and skipping it handed `1n` to the
-  // lowering, which can only answer STA4031 (plan.md §9 Task 6.25).
-  if (isBigIntUse(node, typeChecker)) {
-    return {
-      kind: 'not-yet',
-      code: 'STA1213',
-      message: 'BigInt is not yet supported; planned for Phase 5',
-      phase: 5,
-    };
-  }
 
   // Tokens carry no independent meaning: an operator token, keyword, or punctuation is only ever
   // reached as a child of a construct this function already ruled on. Gating them separately
@@ -922,31 +911,6 @@ function refuseGenericValue(): GateResult {
       'its type tuple, so no monomorphic specialization can be chosen',
     5,
   );
-}
-
-/** A BigInt literal, or a value whose type may be a bigint (plan.md §9 Task 6.25).
- *
- * A name is judged by its DECLARED type, not the narrowed one: `typeof u === 'bigint'` narrows an
- * `unknown` to bigint in a branch no compiled program can enter, because every way to make a
- * bigint is refused here (node:assert's `inspect` has exactly that branch). A declaration's own
- * name is not a value read; its uses are. */
-function isBigIntUse(node: ts.Node, checker: ts.TypeChecker): boolean {
-  if (ts.isBigIntLiteral(node)) {
-    return true;
-  }
-  if (!ts.isExpression(node) || ts.getNameOfDeclaration(node.parent as ts.Declaration) === node) {
-    return false;
-  }
-  const named = ts.isIdentifier(node)
-    ? node
-    : ts.isPropertyAccessExpression(node)
-      ? node.name
-      : undefined;
-  const symbol = named === undefined ? undefined : checker.getSymbolAtLocation(named);
-  const type =
-    symbol === undefined ? checker.getTypeAtLocation(node) : checker.getTypeOfSymbol(symbol);
-  const parts = type.isUnion() ? type.types : [type];
-  return parts.some((part) => (part.flags & ts.TypeFlags.BigIntLike) !== 0);
 }
 
 function symbolNotYet(): GateResult {
@@ -3209,6 +3173,24 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       }
       if (call.arguments.some((a) => ts.isSpreadElement(a))) {
         return notYet(`a spread argument to Number.prototype.${method} is not yet supported`, 5);
+      }
+      return call.arguments.length > 1
+        ? notYet(
+            `${method} with ${String(call.arguments.length)} arguments is not yet supported`,
+            5,
+          )
+        : { kind: 'accept' };
+    }
+    if (
+      frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(callee.expression), typeChecker)
+        .kind === 'bigint'
+    ) {
+      const method = callee.name.text;
+      if (!Object.hasOwn(BIGINT_OPS, method)) {
+        return notYet(`BigInt.prototype.${method} is not yet supported`, 5);
+      }
+      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
+        return notYet(`a spread argument to BigInt.prototype.${method} is not yet supported`, 5);
       }
       return call.arguments.length > 1
         ? notYet(
@@ -6251,6 +6233,17 @@ function gateMemberAccess(
       return calleeOnlyMember(access, 'a Number method');
     }
     return notYet(`Number.prototype.${member} is not yet supported`, 5);
+  }
+
+  if (
+    frontendTypes.tsTypeToHType(checker.getTypeAtLocation(access.expression), checker).kind ===
+    'bigint'
+  ) {
+    const member = access.name.text;
+    if (Object.hasOwn(BIGINT_OPS, member)) {
+      return calleeOnlyMember(access, 'a BigInt method');
+    }
+    return notYet(`BigInt.prototype.${member} is not yet supported`, 5);
   }
 
   // A Date.prototype method exists only as a callee, the rule every builtin receiver follows.

@@ -582,6 +582,7 @@ function expressionHasUnknown(expr: Expression): boolean {
   }
   switch (expr.kind) {
     case 'number-literal':
+    case 'bigint-literal':
     case 'string-literal':
     case 'boolean-literal':
     case 'null-literal':
@@ -739,6 +740,7 @@ function expressionHasUnknown(expr: Expression): boolean {
     case 'array-op':
     case 'date-op':
     case 'number-op':
+    case 'bigint-op':
     case 'string-op':
       return expressionHasUnknown(expr.target) || expr.args.some(expressionHasUnknown);
     case 'iterator-next':

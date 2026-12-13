@@ -57,6 +57,7 @@ pub const ViewClass = struct {
 
 pub const HType = union(enum) {
     number,
+    bigint,
     string,
     boolean,
     undefined,
@@ -78,7 +79,7 @@ pub const HType = union(enum) {
 
 /// The payload-free kinds, each a static singleton. Built from the list so the `H_*` names stay
 /// plain aliases of it.
-const Leaf = enum { number, string, boolean, undefined, null, regexp, date, arraybuffer };
+const Leaf = enum { number, bigint, string, boolean, undefined, null, regexp, date, arraybuffer };
 pub const leaf = leaves: {
     var all: std.enums.EnumFieldStruct(Leaf, *const HType, null) = undefined;
     for (std.meta.fieldNames(Leaf)) |name| @field(all, name) = &@unionInit(HType, name, {});
@@ -86,6 +87,7 @@ pub const leaf = leaves: {
 };
 
 pub const H_NUMBER = leaf.number;
+pub const H_BIGINT = leaf.bigint;
 pub const H_STRING = leaf.string;
 pub const H_BOOLEAN = leaf.boolean;
 pub const H_UNDEFINED = leaf.undefined;
@@ -248,7 +250,7 @@ pub fn hTypeEquals(a: *const HType, b: *const HType) bool {
             }
             return hTypeEquals(x.ret, y.ret);
         },
-        .number, .string, .boolean, .undefined, .null, .regexp, .date, .arraybuffer => true,
+        .number, .bigint, .string, .boolean, .undefined, .null, .regexp, .date, .arraybuffer => true,
     };
 }
 
@@ -320,6 +322,7 @@ pub fn hTypeConversionRunsUserCode(t: *const HType) bool {
         // A subclass may declare its own `toString` (Node's `Buffer` does).
         .uint8array => |u| u.subclass != null,
         .number,
+        .bigint,
         .string,
         .boolean,
         .undefined,
@@ -397,7 +400,7 @@ pub fn hTypeName(arena: Allocator, t: *const HType) Allocator.Error![]const u8 {
         .date => "Date",
         .uint8array => |u| viewName(u) orelse "Uint8Array",
         .arraybuffer => "ArrayBuffer",
-        .number, .string, .boolean, .undefined, .null, .unknown => @tagName(t.*),
+        .number, .bigint, .string, .boolean, .undefined, .null, .unknown => @tagName(t.*),
     };
 }
 

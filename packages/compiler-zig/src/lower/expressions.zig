@@ -310,8 +310,12 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
     switch (node.data) {
         .prefix => |x| if (x.op == .minus and x.expr.data == .numeric_lit) {
             return l.ex(.number_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = -(gt.parseNumber(x.expr.data.numeric_lit) orelse std.math.nan(f64)) });
+        } else if (x.op == .minus and x.expr.data == .bigint_lit) {
+            const text = negateBigIntLiteral(l, x.expr.data.bigint_lit);
+            return l.ex(.bigint_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .text = text });
         } else return lowerPrefix(l, node, b),
         .numeric_lit => |text| return l.ex(.number_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = gt.parseNumber(text) orelse std.math.nan(f64) }),
+        .bigint_lit => |text| return l.ex(.bigint_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .text = text }),
         .string_lit, .no_subst_template => |text| return l.ex(.string_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = text }),
         .regex_lit => |text| {
             const end = std.mem.lastIndexOfScalar(u8, text, '/') orelse 0;
@@ -364,10 +368,22 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
     return l.internal(node, "STA4031", l.fmt("unexpected expression kind: {t}", .{node.data}));
 }
 
+fn negateBigIntLiteral(l: *Lower, text: []const u8) []const u8 {
+    const magnitude = if (std.mem.endsWith(u8, text, "n")) text[0 .. text.len - 1] else text;
+    const negated: []const u8 = if (std.mem.startsWith(u8, magnitude, "-"))
+        magnitude[1..]
+    else
+        std.fmt.allocPrint(l.a, "-{s}", .{magnitude}) catch c.oom();
+    return std.fmt.allocPrint(l.a, "{s}n", .{negated}) catch c.oom();
+}
+
 fn lowerPrefix(l: *Lower, node: *Node, b: *Scope) E!Expression {
     const x = node.data.prefix;
     const operator = unaryOperator(x.op) orelse return l.internal(node, "STA4036", l.fmt("unsupported unary operator: {t}", .{x.op}));
     const operand = try lowerExpression(l, x.expr, b);
+    if (operator == .@"-" and operand.getType().* == .bigint) {
+        return l.ex(.bigint_op, .{ .type = typeAt(l, node, b), .span = l.span(node), .op = .neg, .target = operand, .args = &.{} });
+    }
     return l.ex(.unary_op, .{ .type = typeAt(l, node, b), .span = l.span(node), .operator = operator, .operand = operand });
 }
 
@@ -608,6 +624,9 @@ fn lowerBinary(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (logical) |op| return l.ex(.logical_op, .{ .type = t, .span = span, .operator = op, .left = left, .right = right });
     const op = operator.?;
     if (op == .@",") return l.ex(.binary_op, .{ .type = right.getType(), .span = span, .operator = op, .left = left, .right = right });
+    if ((op == .@"+" or op == .@"-") and left.getType().* == .bigint and right.getType().* == .bigint) {
+        return l.ex(.binary_op, .{ .type = t, .span = span, .operator = op, .left = left, .right = right });
+    }
     if (op == .@"+") {
         return c.arithmeticBinOp(l, op, calls.userConversion(l, x.left, left, "valueOf", b), calls.userConversion(l, x.right, right, "valueOf", b), span, t);
     }

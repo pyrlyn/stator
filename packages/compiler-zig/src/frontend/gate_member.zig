@@ -215,6 +215,10 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         if (std.meta.stringToEnum(N.NumberOperation, name) != null) return globals.calleeOnlyMember(g, access, "a Number method");
         return g.notYet(g.fmt("Number.prototype.{s} is not yet supported", .{name}), 5);
     }
+    if (hir(g, receiver).* == .bigint) {
+        if (std.meta.stringToEnum(N.BigIntOperation, name) != null) return globals.calleeOnlyMember(g, access, "a BigInt method");
+        return g.notYet(g.fmt("BigInt.prototype.{s} is not yet supported", .{name}), 5);
+    }
     if (globals.isDateReceiver(g, receiver)) {
         if (std.meta.stringToEnum(N.DateOperation, name) != null) return globals.calleeOnlyMember(g, access, "a Date method");
         return core.dateNotYet(g, g.fmt("Date.prototype.{s}", .{name}), null);

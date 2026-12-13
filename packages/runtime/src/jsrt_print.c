@@ -2334,6 +2334,8 @@ jsrt_value jsrt_builtin_to_string(jsrt_value v) {
   } else if (jsrt_is_date(v)) {
     /* `Date.prototype.toString` form (§21.4.4.41); "Invalid Date" for a non-finite time value. */
     return jsrt_date_to_string(v);
+  } else if (jsrt_is_bigint(v)) {
+    return jsrt_bigint_to_string_radix(v, JSRT_UNDEFINED);
   } else if (jsrt_is_error(v)) {
     /* `Error.prototype.toString`: `name: message` with the empty-side rules (§20.5.3.4). */
     return jsrt_error_to_string(v);

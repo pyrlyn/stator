@@ -73,6 +73,7 @@ export const NUMERIC_BINARY_OPERATORS: readonly BinaryOp['operator'][] = [
  * the tag. A missing entry reaching here is therefore a gate/emitter disagreement, and throws. */
 export const CHECK_FUNCTIONS: Readonly<Record<string, string | undefined>> = {
   number: 'jsrt_check_number',
+  bigint: 'jsrt_check_bigint',
   string: 'jsrt_check_string',
   boolean: 'jsrt_check_boolean',
   uint8array: 'jsrt_check_uint8array',

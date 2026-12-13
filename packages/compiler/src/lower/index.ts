@@ -163,6 +163,7 @@ import type {
 import {
   ARRAY_OPS,
   CONSOLE_METHODS,
+  BIGINT_OPS,
   DATE_OPS,
   NUMBER_OPS,
   DATE_STATICS,
@@ -209,6 +210,7 @@ import {
   hTypeEquals,
   hTypeHasUnknown,
   hTypeName,
+  H_BIGINT,
   type HType,
   hUnknown,
   objectFieldsPrefix,
@@ -5708,6 +5710,22 @@ function lowerExpression(
     };
   }
 
+  if (
+    ts.isPrefixUnaryExpression(node) &&
+    node.operator === ts.SyntaxKind.MinusToken &&
+    ts.isBigIntLiteral(node.operand)
+  ) {
+    const text = node.operand.text;
+    const magnitude = text.endsWith('n') ? text.slice(0, -1) : text;
+    const negated = magnitude.startsWith('-') ? magnitude.slice(1) : `-${magnitude}`;
+    return {
+      kind: 'bigint-literal',
+      type: typeAt(node, checker, bindings),
+      span: nodeSpan(node, sourceFile),
+      text: negated.endsWith('n') ? negated : `${negated}n`,
+    };
+  }
+
   // Number literal
   if (ts.isNumericLiteral(node)) {
     const value = parseFloat(node.text);
@@ -5717,6 +5735,15 @@ function lowerExpression(
       type,
       span: nodeSpan(node, sourceFile),
       value,
+    };
+  }
+
+  if (ts.isBigIntLiteral(node)) {
+    return {
+      kind: 'bigint-literal',
+      type: typeAt(node, checker, bindings),
+      span: nodeSpan(node, sourceFile),
+      text: node.text,
     };
   }
 
@@ -7431,6 +7458,12 @@ function lowerExpression(
       // whole expression from the declared Unknown while the right lowers through the narrowing.
       return { kind: 'binary-op', type: right.type, span, operator, left, right };
     }
+    if (operator === '+' && left.type.kind === 'bigint' && right.type.kind === 'bigint') {
+      return { kind: 'binary-op', type, span, operator, left, right };
+    }
+    if (operator === '-' && left.type.kind === 'bigint' && right.type.kind === 'bigint') {
+      return { kind: 'binary-op', type, span, operator: '-', left, right };
+    }
     if (operator === '+') {
       // `+` asks each operand's `valueOf` first (§13.15.3 step 1.a, hint default).
       return arithmeticBinOp(
@@ -7469,10 +7502,22 @@ function lowerExpression(
       return null;
     }
 
+    const span = nodeSpan(node, sourceFile);
+    if (operator === '-' && operand.type.kind === 'bigint') {
+      return {
+        kind: 'bigint-op',
+        type: typeAt(node, checker, bindings),
+        span,
+        op: 'neg',
+        target: operand,
+        args: [],
+      };
+    }
+
     const unaryOp: UnaryOp = {
       kind: 'unary-op',
       type: typeAt(node, checker, bindings),
-      span: nodeSpan(node, sourceFile),
+      span,
       operator,
       operand,
     };
@@ -7824,15 +7869,24 @@ function lowerExpression(
 
       // `n.toString(radix)` and `n.toFixed(digits)` (plan-notes 310): the one argument padded
       // with `undefined`, which the runtime reads as the spec's default.
-      if (receiverType.kind === 'number' && Object.hasOwn(NUMBER_OPS, propName)) {
+      if (
+        (receiverType.kind === 'number' && Object.hasOwn(NUMBER_OPS, propName)) ||
+        (receiverType.kind === 'bigint' && Object.hasOwn(BIGINT_OPS, propName))
+      ) {
         const prologue = receiverPrologue();
         if (prologue === null) {
           return null;
         }
         const { target, span } = prologue;
-        const op = propName as NumberOperation;
-        const args = padToArity(prologue.args, 1, span);
-        return { kind: 'number-op', type: H_STRING, span, op, target, args };
+        if (receiverType.kind === 'number') {
+          const op = propName as NumberOperation;
+          const args = padToArity(prologue.args, 1, span);
+          return { kind: 'number-op', type: H_STRING, span, op, target, args };
+        }
+        const op = propName as keyof typeof BIGINT_OPS;
+        const args = padToArity(prologue.args, op === 'toString' ? 1 : 0, span);
+        const resultType = op === 'toString' ? H_STRING : H_BIGINT;
+        return { kind: 'bigint-op', type: resultType, span, op, target, args };
       }
 
       // The landed `Date.prototype` surface, on the string ops' padding discipline and for the
@@ -12344,6 +12398,8 @@ function globalFunctionNode(
       );
     case 'RegExp':
       return globalCallNode(name, args, H_REGEXP, span);
+    case 'BigInt':
+      return globalCallNode(name, args, H_BIGINT, span);
     case 'parseInt':
     case 'parseFloat':
       return globalCallNode(name, args, H_NUMBER, span);

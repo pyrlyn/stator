@@ -1166,6 +1166,19 @@ static inline bool jsrt_is_date(jsrt_value v) {
   return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_date;
 }
 
+typedef struct JSRTBigInt JSRTBigInt;
+typedef struct JSRTEnv JSRTEnv;
+extern const JSRTClass jsrt_class_bigint;
+bool jsrt_is_bigint(jsrt_value v);
+jsrt_value jsrt_bigint_from_literal(const char *text, size_t len);
+jsrt_value jsrt_bigint_from_number(jsrt_value v);
+jsrt_value jsrt_bigint_from_value(uint32_t argc, const jsrt_value *argv, JSRTEnv *env);
+jsrt_value jsrt_bigint_add(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_sub(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_neg(jsrt_value v);
+bool jsrt_bigint_equals(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_to_string_radix(jsrt_value v, jsrt_value radix);
+
 /* Construction. `jsrt_date_new` TimeClips its argument (§21.4.1.31): a value outside +-8.64e15 is
  * an Invalid Date, not a clamped one. `jsrt_date_from_value` is `new Date(x)` for a non-number x --
  * a string goes through the ISO parser, a Date copies its time value, anything else ToNumber. */

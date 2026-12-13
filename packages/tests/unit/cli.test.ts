@@ -450,10 +450,10 @@ test('explain lists every diagnostic of the deciding stage, in source order', as
   }
 });
 
-test('a BigInt literal is not-yet STA1213, never internal STA4031', async () => {
+test('a BigInt literal builds static js and ts, never internal STA4031', NATIVE_ONLY, async () => {
   const work = mkdtempSync(join(tmpdir(), 'stator-bigint-'));
   try {
-    writeFileSync(join(work, 'b.ts'), 'const b = 1n;\n');
+    writeFileSync(join(work, 'b.ts'), 'const b = 1n;\nconsole.log(b.toString());\n');
     writeFileSync(join(work, 'b.js'), 'console.log(1n === 1n);\n');
     const [ts, js] = await Promise.all([
       stator('explain', join(work, 'b.ts'), '--json'),
@@ -462,12 +462,13 @@ test('a BigInt literal is not-yet STA1213, never internal STA4031', async () => 
     assert.equal(ts.status, 0, ts.stderr);
     const report: unknown = JSON.parse(ts.stdout);
     assert.ok(typeof report === 'object' && report !== null);
-    assert.deepEqual(
-      { ...report, diagnostics: undefined },
-      { verdict: 'not-yet', code: 'STA1213', diagnostics: undefined },
+    assert.equal(
+      typeof report === 'object' && report !== null && 'verdict' in report
+        ? (report as { verdict: string }).verdict
+        : undefined,
+      'static',
     );
-    assert.notEqual(js.status, 0);
-    assert.match(js.stderr, /STA1213/);
+    assert.equal(js.status, 0, js.stderr);
     assert.doesNotMatch(js.stderr, /STA4031/);
   } finally {
     rmSync(work, { recursive: true, force: true });

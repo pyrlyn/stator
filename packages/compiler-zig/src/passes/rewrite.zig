@@ -394,7 +394,7 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
     switch (expr) {
         // No child expressions: a literal is a value, a regexp carries text, and a reference or
         // type error carries a name because there is no binding to point at.
-        inline .regexp_literal, .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .reference_error, .type_error, .optional_base, .class_value, .interpret_global, .out_new => |node| {
+        inline .regexp_literal, .number_literal, .bigint_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .reference_error, .type_error, .optional_base, .class_value, .interpret_global, .out_new => |node| {
             comptime assertWalksAll(@typeInfo(@TypeOf(node)).pointer.child, .{});
             return expr;
         },
@@ -426,7 +426,7 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
         inline .array_literal => |node, tag| return rewriteVariant(expr, tag, node, .{.elements}, r),
         inline .index_access => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .index }, r),
         inline .new, .console_log, .date_components, .date_static, .global_call, .math_call, .object_static, .string_static, .typed_op, .extern_call => |node, tag| return rewriteVariant(expr, tag, node, .{.args}, r),
-        inline .new_value, .array_op, .method_call, .dyn_method_call, .field_call, .number_op, .collection_op, .date_op, .regexp_op, .string_op, .promise_method => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .args }, r),
+        inline .new_value, .array_op, .method_call, .dyn_method_call, .field_call, .number_op, .bigint_op, .collection_op, .date_op, .regexp_op, .string_op, .promise_method => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .args }, r),
         inline .instanceof_value => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .ctor }, r),
         inline .instanceof, .field_access, .match_read, .regexp_read, .get_iterator, .dyn_field_access, .accessor_place, .method_value => |node, tag| return rewriteVariant(expr, tag, node, .{.target}, r),
         inline .iterator_next => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .sent }, r),

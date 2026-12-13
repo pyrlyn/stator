@@ -329,6 +329,7 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     }
     case 'regexp-literal':
     case 'number-literal':
+    case 'bigint-literal':
     case 'string-literal':
     case 'boolean-literal':
     case 'null-literal':
@@ -440,6 +441,7 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'dyn-method-call':
     case 'field-call':
     case 'number-op':
+    case 'bigint-op':
     case 'collection-op':
     case 'date-op':
     case 'regexp-op':
