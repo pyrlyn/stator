@@ -72,7 +72,7 @@ diagnostic at all.
     "code": "STA1201",
     "class": "not-yet",
     "mode": "ts",
-    "message": "generators are not yet supported; planned for Phase 5 (the iterator protocol)",
+    "message": "generator methods and for await are not yet supported; planned for Phase 5 (the iterator protocol)",
     "phase": 5
   }
 ]
@@ -181,7 +181,7 @@ These are language features on the roadmap. The message names the phase that wil
 
 | Code | Mode(s) | Class | Message template | Phase | Notes |
 |---|---|---|---|---|---|
-| STA1201 | both | not-yet | generators are not yet supported; planned for Phase 5 (the iterator protocol) | 5 | `function*` declarations and unnamed expressions landed with step 8 (plan-notes 152). The code now names the residue: generator methods, async generators, and `for await`. `yield*` is STA1214. User-iterable `for-of` landed (plan-notes 154) |
+| STA1201 | both | not-yet | generator methods and for await are not yet supported; planned for Phase 5 (the iterator protocol) | 5 | `function*` declarations and unnamed expressions landed with step 8 (plan-notes 152). The code now names the residue: generator methods, async generators, and `for await`. `yield*` is STA1214. User-iterable `for-of` landed (plan-notes 154) |
 | STA1202 | js | not-yet | arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal) | 5 | In js mode, `arguments` accesses require shape tables and runtime support. ts mode rejects it permanently (STA1105) |
 | STA1203 | js | not-yet | Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier) | 8 | Metaprogramming via proxies deferred to Phase-8 dynamic semantics |
 | STA1204 | js | not-yet | prototype mutation is not yet supported in js mode; planned for Phase 8 (dynamic tier) | 8 | Shape-based optimizations and dynamic shape tables for prototype chains require Phase-8 support |

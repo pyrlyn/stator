@@ -3390,7 +3390,10 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         // yet -- so only a generator receiver is admitted (Phase 5 step 8).
         // TODO: not supported — `return`/`throw` on a specialized iterator (needs a raisable
         // TypeError; jsrt_throw feeds generated code only).
-        if (callee.name.text !== 'next' && !isGeneratorReceiver(callee.expression, typeChecker)) {
+        if (
+          callee.name.text !== 'next' &&
+          !isIteratorProtocolGeneratorReceiver(callee.expression, typeChecker)
+        ) {
           return notYet(
             `Iterator.${callee.name.text} on a specialized iterator is not yet supported`,
             5,
@@ -3671,15 +3674,6 @@ function gateFunction(
   }
   // A generator's asterisk is checked here as well as at YieldExpression, because a generator
   // with no `yield` in it is still a generator and still returns an iterator.
-  if (
-    !ts.isArrowFunction(fn) &&
-    fn.asteriskToken !== undefined &&
-    fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true
-  ) {
-    // Async generators need both machines at once. Ordinary `function*` falls through to the
-    // named-expression / nested-declaration checks below, then accepts.
-    return generatorNotYet();
-  }
   // A generic is compiled by MONOMORPHIZATION: one specialization per concrete type tuple a call
   // asks for (Task 3.4). That needs a home to specialize under — a named, hoisted declaration the
   // lowering can lower again with a substitution in scope, or a `const` at module scope holding
@@ -3738,13 +3732,14 @@ function gateFunction(
   return { kind: 'accept' };
 }
 
-/** Shared by the generator spellings this landing did not take: generator methods, async
- * generators, and `for await`. `function*` declarations and unnamed expressions compile. */
+/** Shared by the generator spellings this landing did not take: generator methods and
+ * `for await`. `function*`, `async function*`, and unnamed expressions of either compile. */
 function generatorNotYet(): GateResult {
   return {
     kind: 'not-yet',
     code: 'STA1201',
-    message: 'generators are not yet supported; planned for Phase 5 (the iterator protocol)',
+    message:
+      'generator methods and for await are not yet supported; planned for Phase 5 (the iterator protocol)',
     phase: 5,
   };
 }
@@ -3957,12 +3952,21 @@ export function isMatchReceiver(expression: ts.Expression, checker: ts.TypeCheck
  * program's own sources is not the declaration-file interface and answers false — the
  * isMatchReceiver test. */
 export function isGeneratorReceiver(expression: ts.Expression, checker: ts.TypeChecker): boolean {
-  const symbol = checker.getTypeAtLocation(expression).getSymbol();
-  if (symbol?.getName() !== 'Generator') {
-    return false;
-  }
-  const declarations = symbol.getDeclarations() ?? [];
-  return declarations.length > 0 && declarations.every((d) => d.getSourceFile().isDeclarationFile);
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'Generator');
+}
+
+export function isAsyncGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'AsyncGenerator');
+}
+
+export function isIteratorProtocolGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return isGeneratorReceiver(expression, checker) || isAsyncGeneratorReceiver(expression, checker);
 }
 
 /** A `var` binding: neither `let` nor `const` on the enclosing list.
@@ -6373,9 +6377,16 @@ function gateMemberAccess(
     // bound-closure work of step 12(e).
     // TODO: not supported — iterator methods as values (needs a bound-closure representation,
     // plan.md §8 step 12(e)).
-    return ts.isCallExpression(access.parent) &&
-      access.parent.expression === access &&
-      (access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw')
+    const proto =
+      access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw';
+    if (
+      proto &&
+      isIteratorProtocolGeneratorReceiver(access.expression, checker) &&
+      !ts.isCallExpression(access.parent)
+    ) {
+      return { kind: 'accept' };
+    }
+    return ts.isCallExpression(access.parent) && access.parent.expression === access && proto
       ? { kind: 'accept' }
       : notYet(`Iterator.${access.name.text} as a value is not yet supported`, 5);
   }
