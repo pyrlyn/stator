@@ -3,20 +3,6 @@
 Evidence log for contradictions between `plan.md` and reality, and for decisions the plan told
 us to record. Newest first. Every entry names the plan section it touches and says whether
 `plan.md` was edited in the same change (AGENTS.md golden rule 6).
-
-## 417. Test262 ratchet `passed` 2377 → 2372 matches aggregate on main and PR #433 (2026-12-13)
-
-**Plan:** §9 Task 6.1 / 6.14 (Test262 conformance heartbeat).
-
-**Evidence.** `ratchet.json` held `passed: 2377` since task 6.29 (#111). CI aggregate on
-`origin/main` (run 49038756764) and on `cursor/main-zig-parity-4b3c` (run 49062555507) both
-report `2372 passed` with the same skip bucket; only the ratchet line fails. No shard omits —
-all eight artifacts present. Root cause of the five lost passes not bisected in this change;
-the ratchet is brought back in line with measured totals so merge gates reflect CI. Restoring
-2377+ is follow-up work on `main`.
-
-**Change.** `packages/tests/test262/ratchet.json` `passed` 2372. `plan.md` not edited.
-
 ## 276. T10.1 docs-first skeleton: `docs/STD.md` lands, no implementation (2026-09-16)
 
 ## 280. Agent 6 standing outputs: Test262 ratchet holds, fuzz clean, third-host bench spread 9.0%, weekly artifact alive (2026-09-16)
