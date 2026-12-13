@@ -976,7 +976,7 @@ const Verifier = struct {
     fn binaryOp(self: *Verifier, node: *const nodes.BinaryOp) Allocator.Error!void {
         const t = node.type;
         const span = node.span;
-        if ((node.operator == .@"+" or node.operator == .@"-") and
+        if (nodes.isBigIntBinaryOperator(node.operator) and
             node.left.getType().* == .bigint and node.right.getType().* == .bigint)
         {
             try self.reportIf(!hTypeEquals(t, H_BIGINT), "binary-op", "STA4013", span, "bigint operator result must be bigint, got {s}", .{t});

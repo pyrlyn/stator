@@ -164,6 +164,7 @@ import {
   ARRAY_OPS,
   CONSOLE_METHODS,
   BIGINT_OPS,
+  isBigIntBinaryOperator,
   DATE_OPS,
   NUMBER_OPS,
   DATE_STATICS,
@@ -7458,11 +7459,12 @@ function lowerExpression(
       // whole expression from the declared Unknown while the right lowers through the narrowing.
       return { kind: 'binary-op', type: right.type, span, operator, left, right };
     }
-    if (operator === '+' && left.type.kind === 'bigint' && right.type.kind === 'bigint') {
+    if (
+      isBigIntBinaryOperator(operator) &&
+      left.type.kind === 'bigint' &&
+      right.type.kind === 'bigint'
+    ) {
       return { kind: 'binary-op', type, span, operator, left, right };
-    }
-    if (operator === '-' && left.type.kind === 'bigint' && right.type.kind === 'bigint') {
-      return { kind: 'binary-op', type, span, operator: '-', left, right };
     }
     if (operator === '+') {
       // `+` asks each operand's `valueOf` first (§13.15.3 step 1.a, hint default).

@@ -1191,6 +1191,12 @@ jsrt_value jsrt_bigint_from_number(jsrt_value v);
 jsrt_value jsrt_bigint_from_value(uint32_t argc, const jsrt_value *argv, JSRTEnv *env);
 jsrt_value jsrt_bigint_add(jsrt_value a, jsrt_value b);
 jsrt_value jsrt_bigint_sub(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_mul(jsrt_value a, jsrt_value b);
+/* `/` and `%` throw RangeError `Division by zero`; `**` throws on a negative exponent and on a
+ * result past V8's 2^30-bit limit, as Node does. */
+jsrt_value jsrt_bigint_div(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_mod(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_pow(jsrt_value a, jsrt_value b);
 jsrt_value jsrt_bigint_neg(jsrt_value v);
 bool jsrt_bigint_equals(jsrt_value a, jsrt_value b);
 jsrt_value jsrt_bigint_to_string_radix(jsrt_value v, jsrt_value radix);

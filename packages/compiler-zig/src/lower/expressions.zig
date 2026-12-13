@@ -624,7 +624,7 @@ fn lowerBinary(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (logical) |op| return l.ex(.logical_op, .{ .type = t, .span = span, .operator = op, .left = left, .right = right });
     const op = operator.?;
     if (op == .@",") return l.ex(.binary_op, .{ .type = right.getType(), .span = span, .operator = op, .left = left, .right = right });
-    if ((op == .@"+" or op == .@"-") and left.getType().* == .bigint and right.getType().* == .bigint) {
+    if (N.isBigIntBinaryOperator(op) and left.getType().* == .bigint and right.getType().* == .bigint) {
         return l.ex(.binary_op, .{ .type = t, .span = span, .operator = op, .left = left, .right = right });
     }
     if (op == .@"+") {

@@ -35,6 +35,7 @@ import type {
 import {
   ARRAY_OPS,
   COLLECTION_OPS,
+  isBigIntBinaryOperator,
   CONSOLE_METHODS,
   consoleEntryPoint,
   DATE_OPS,
@@ -1082,7 +1083,7 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       const op = binOp.operator;
 
       if (
-        (op === '+' || op === '-') &&
+        isBigIntBinaryOperator(op) &&
         binOp.left.type.kind === 'bigint' &&
         binOp.right.type.kind === 'bigint'
       ) {

@@ -1189,6 +1189,10 @@ static bool inspect_heap(JSRTBuf *out, jsrt_value v, int recurse, size_t indent)
   }
   if (jsrt_is_date(v)) {
     inspect_date(out, v);
+  } else if (jsrt_is_bigint(v)) {
+    /* util.inspect writes a BigInt as its literal, `-2n`, at top level and nested alike. */
+    append_string(out, (const JSString *)jsrt_ptr(jsrt_bigint_to_string_radix(v, JSRT_UNDEFINED)));
+    jsrt_buf_putc(out, 'n');
   } else if (jsrt_is_regexp(v)) {
     inspect_regexp(out, v);
   } else if (jsrt_is_promise(v)) {
