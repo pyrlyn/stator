@@ -1056,6 +1056,21 @@ function createProgramUncached(
       diagnostics.push(early);
       parseDiagnostics.push(early);
     }
+    for (const { branch, what } of branchDeclarations(file)) {
+      const { line, character } = file.getLineAndCharacterOfPosition(branch.getStart(file));
+      const early = diagnosticFromFile(
+        file.fileName,
+        line + 1,
+        character + 1,
+        'STA0012',
+        'error',
+        mode,
+        what + ' declarations can only be declared inside a block.',
+        { start: branch.getStart(file), length: Math.max(branch.getWidth(file), 1) },
+      );
+      diagnostics.push(early);
+      parseDiagnostics.push(early);
+    }
   }
 
   if (mode === 'js') {
@@ -1063,6 +1078,73 @@ function createProgramUncached(
   }
 
   return { program, diagnostics, parseDiagnostics, runtimeDynamicSymbols };
+}
+
+/** The file writes import or export syntax. A file without it is a script that is sloppy until a
+ * directive says otherwise, even though the program treats every file as a module for resolution. */
+function hasModuleSyntax(file: ts.SourceFile): boolean {
+  return file.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) ||
+      ts.isExportDeclaration(statement) ||
+      ts.isExportAssignment(statement) ||
+      ts.isImportEqualsDeclaration(statement) ||
+      (ts.canHaveModifiers(statement) &&
+        ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) === true),
+  );
+}
+
+/** True when node sits in strict code: a module, a class body, or a scope whose directive
+ * prologue says "use strict". */
+function inStrictCode(node: ts.Node): boolean {
+  for (let scope: ts.Node | undefined = node; scope !== undefined; scope = scope.parent) {
+    if (ts.isClassLike(scope)) return true;
+    if (ts.isSourceFile(scope) && hasModuleSyntax(scope)) return true;
+    const statements = ts.isSourceFile(scope)
+      ? scope.statements
+      : ts.isFunctionLike(scope) &&
+          'body' in scope &&
+          scope.body !== undefined &&
+          ts.isBlock(scope.body)
+        ? scope.body.statements
+        : undefined;
+    for (const statement of statements ?? []) {
+      if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+      if (statement.expression.text === 'use strict') return true;
+    }
+  }
+  return false;
+}
+
+/** A declaration written directly as the branch of an `if`, which the grammar forbids: a class,
+ * a generator or async function anywhere, and a plain function in strict code (sloppy code keeps
+ * it as the Annex B web-compat form). TypeScript parses all of these without a diagnostic, and
+ * the compiled program would run what Node refuses with a SyntaxError (test262
+ * if-stmt-else-cls, -gen, -async-fun, -fun-strict, -decl-strict). */
+function branchDeclarations(
+  file: ts.SourceFile,
+): readonly { readonly branch: ts.Statement; readonly what: string }[] {
+  const found: { branch: ts.Statement; what: string }[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isIfStatement(node)) {
+      for (const branch of [node.thenStatement, node.elseStatement]) {
+        if (branch === undefined) continue;
+        if (ts.isClassDeclaration(branch)) {
+          found.push({ branch, what: "'class'" });
+        } else if (ts.isFunctionDeclaration(branch)) {
+          const isAsync = ts
+            .getModifiers(branch)
+            ?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
+          if (branch.asteriskToken !== undefined) found.push({ branch, what: "'generator'" });
+          else if (isAsync === true) found.push({ branch, what: "'async function'" });
+          else if (inStrictCode(branch)) found.push({ branch, what: "'function'" });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
 }
 
 /** Checker codes in the vendor module that stay reported: where the checker sees one, Node
