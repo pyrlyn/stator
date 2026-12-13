@@ -13,13 +13,11 @@ bool jsrt_is_symbol(jsrt_value v) {
   if (!jsrt_is(v, JSRT_TAG_STRING)) {
     return false;
   }
-  char *key = jsrt_shape_key_ephemeral(v);
-  if (key == NULL) {
-    return false;
-  }
-  const bool answer = strncmp(key, "__@", 3) == 0;
-  free(key);
-  return answer;
+  /* Read the first three code units in place: a symbol is a string that starts with "__@". Going
+   * through a UTF-8 shape key would abort on a string holding U+0000 (STA2005), and every typeof
+   * or print of a plain string asks this question. */
+  const JSString *str = (const JSString *)jsrt_ptr(v);
+  return str->length >= 3 && str->data[0] == '_' && str->data[1] == '_' && str->data[2] == '@';
 }
 
 static const char *symbol_description(const char *payload) {
