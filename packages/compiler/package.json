@@ -19,9 +19,6 @@
     "./api": "./src/api.ts",
     "./package.json": "./package.json"
   },
-  "engines": {
-    "node": ">=24"
-  },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
@@ -33,5 +30,8 @@
     "react": "19.3.1",
     "typebox": "1.4.7",
     "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

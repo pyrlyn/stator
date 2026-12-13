@@ -2,7 +2,15 @@
  * install the tarball outside the workspace, and exercise the CLI and `statorc/api`. Does not
  * publish to a registry. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { arch, platform, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +41,10 @@ function requirePath(path: string, hint: string): void {
 function stageBundles(): void {
   requirePath(join(RUNTIME, 'build', 'libjsrt.a'), 'run pnpm run runtime first');
   requirePath(join(STD, 'build', 'libjsrt_std.a'), 'run pnpm run runtime first');
-  requirePath(join(REPO, 'packages', 'engine', 'build', 'lib', 'libjsrt_interp.a'), 'run pnpm run runtime first');
+  requirePath(
+    join(REPO, 'packages', 'engine', 'build', 'lib', 'libjsrt_interp.a'),
+    'run pnpm run runtime first',
+  );
 
   for (const name of STAGE_NAMES) {
     const dest = join(COMPILER_PKG, name);
@@ -96,12 +107,19 @@ function packTarball(): string {
 function smokeInstalled(tarball: string): void {
   const project = mkdtempSync(join(tmpdir(), 'statorc-pack-smoke-'));
   try {
-    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'smoke', type: 'module', private: true }));
+    writeFileSync(
+      join(project, 'package.json'),
+      JSON.stringify({ name: 'smoke', type: 'module', private: true }),
+    );
     run('npm', ['install', '--no-save', tarball], project);
     run('npx', ['--yes', 'stator', '--help'], project);
     const apiProbe = spawnSync(
       process.execPath,
-      ['--input-type=module', '-e', "import('statorc/api').then(m => console.log(typeof m.compile))"],
+      [
+        '--input-type=module',
+        '-e',
+        "import('statorc/api').then(m => console.log(typeof m.compile))",
+      ],
       { cwd: project, encoding: 'utf8' },
     );
     if (apiProbe.status !== 0 || apiProbe.stdout.trim() !== 'function') {
