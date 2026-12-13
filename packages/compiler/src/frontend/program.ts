@@ -1056,7 +1056,12 @@ function createProgramUncached(
       diagnostics.push(early);
       parseDiagnostics.push(early);
     }
-    for (const { branch, what } of branchDeclarations(file)) {
+    const branchDecls = branchDeclarations(file);
+    for (let i = 0; i < branchDecls.length; i++) {
+      const decl = branchDecls[i];
+      if (decl === undefined) continue;
+      const branch = decl.branch;
+      const what = decl.what;
       const { line, character } = file.getLineAndCharacterOfPosition(branch.getStart(file));
       const early = diagnosticFromFile(
         file.fileName,
@@ -1080,18 +1085,42 @@ function createProgramUncached(
   return { program, diagnostics, parseDiagnostics, runtimeDynamicSymbols };
 }
 
+function hasModifierKind(node: ts.Node, kind: ts.SyntaxKind): boolean {
+  if (!ts.canHaveModifiers(node)) return false;
+  const modifiers = ts.getModifiers(node);
+  if (modifiers === undefined) return false;
+  for (let i = 0; i < modifiers.length; i++) {
+    const modifier = modifiers[i];
+    if (modifier !== undefined && modifier.kind === kind) return true;
+  }
+  return false;
+}
+
+function hasExportModifier(node: ts.Node): boolean {
+  return hasModifierKind(node, ts.SyntaxKind.ExportKeyword);
+}
+
+function hasAsyncModifier(node: ts.Node): boolean {
+  return hasModifierKind(node, ts.SyntaxKind.AsyncKeyword);
+}
+
 /** The file writes import or export syntax. A file without it is a script that is sloppy until a
  * directive says otherwise, even though the program treats every file as a module for resolution. */
 function hasModuleSyntax(file: ts.SourceFile): boolean {
-  return file.statements.some(
-    (statement) =>
+  for (let i = 0; i < file.statements.length; i++) {
+    const statement = file.statements[i];
+    if (statement === undefined) continue;
+    if (
       ts.isImportDeclaration(statement) ||
       ts.isExportDeclaration(statement) ||
       ts.isExportAssignment(statement) ||
-      ts.isImportEqualsDeclaration(statement) ||
-      (ts.canHaveModifiers(statement) &&
-        ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) === true),
-  );
+      ts.isImportEqualsDeclaration(statement)
+    ) {
+      return true;
+    }
+    if (hasExportModifier(statement)) return true;
+  }
+  return false;
 }
 
 /** True when node sits in strict code: a module, a class body, or a scope whose directive
@@ -1108,7 +1137,10 @@ function inStrictCode(node: ts.Node): boolean {
           ts.isBlock(scope.body)
         ? scope.body.statements
         : undefined;
-    for (const statement of statements ?? []) {
+    if (statements === undefined) continue;
+    for (let i = 0; i < statements.length; i++) {
+      const statement = statements[i];
+      if (statement === undefined) continue;
       if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
       if (statement.expression.text === 'use strict') return true;
     }
@@ -1127,21 +1159,28 @@ function branchDeclarations(
   const found: { branch: ts.Statement; what: string }[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isIfStatement(node)) {
-      for (const branch of [node.thenStatement, node.elseStatement]) {
+      const branches: readonly (ts.Statement | undefined)[] = [
+        node.thenStatement,
+        node.elseStatement,
+      ];
+      for (let i = 0; i < branches.length; i++) {
+        const branch = branches[i];
         if (branch === undefined) continue;
         if (ts.isClassDeclaration(branch)) {
           found.push({ branch, what: "'class'" });
         } else if (ts.isFunctionDeclaration(branch)) {
-          const isAsync = ts
-            .getModifiers(branch)
-            ?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
+          const isAsync = hasAsyncModifier(branch);
           if (branch.asteriskToken !== undefined) found.push({ branch, what: "'generator'" });
-          else if (isAsync === true) found.push({ branch, what: "'async function'" });
+          else if (isAsync) found.push({ branch, what: "'async function'" });
           else if (inStrictCode(branch)) found.push({ branch, what: "'function'" });
         }
       }
     }
-    ts.forEachChild(node, visit);
+    const children = node.getChildren(file);
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child !== undefined) visit(child);
+    }
   };
   visit(file);
   return found;
