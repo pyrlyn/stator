@@ -134,6 +134,10 @@ pub const TemplateLiteral = struct {
 pub const StringLength = struct { type: *const HType, span: Span, operand: Expression };
 pub const ArrayLength = struct { type: *const HType, span: Span, operand: Expression };
 pub const FunctionLength = struct { type: *const HType, span: Span, operand: Expression };
+
+pub const ArgumentsLength = struct { type: *const HType, span: Span, argv_user_base: u32 };
+
+pub const ArgumentsElement = struct { type: *const HType, span: Span, index: Expression, argv_user_base: u32 };
 pub const ArrayLiteral = struct { type: *const HType, span: Span, elements: []const Expression };
 
 pub const IndexAccess = struct { type: *const HType, span: Span, target: Expression, index: Expression };
@@ -1029,6 +1033,8 @@ pub const Expression = union(enum) {
     string_length: *const StringLength,
     array_length: *const ArrayLength,
     function_length: *const FunctionLength,
+    arguments_length: *const ArgumentsLength,
+    arguments_element: *const ArgumentsElement,
     array_literal: *const ArrayLiteral,
     array_op: *const ArrayOp,
     json_stringify: *const JsonStringify,

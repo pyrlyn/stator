@@ -1462,6 +1462,31 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
+    case 'arguments-length': {
+      if (!hTypeEquals(expr.type, H_NUMBER)) {
+        problems.push({
+          kind: 'arguments-length',
+          span: expr.span,
+          code: 'STA4100',
+          message: `arguments.length must have type 'number', got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
+    case 'arguments-element': {
+      verifyExpression(expr.index, problems, bindings);
+      if (expr.type.kind !== 'unknown') {
+        problems.push({
+          kind: 'arguments-element',
+          span: expr.span,
+          code: 'STA4043',
+          message: `arguments[…] must have unknown type, got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
     case 'array-literal': {
       for (const element of expr.elements) {
         verifyExpression(element, problems, bindings);
@@ -2670,14 +2695,21 @@ const COLLECTION_ARITY: Readonly<Record<'map' | 'set', Readonly<Record<string, n
  * `unknown` pins nothing -- `fromEntries` builds a dynamic shape, which every read must check. */
 const OBJECT_STATIC_SHAPES = {
   assign: { arity: 2, result: 'unknown' },
+  create: { arity: 2, result: 'unknown' },
+  defineProperties: { arity: 2, result: 'unknown' },
+  defineProperty: { arity: 3, result: 'unknown' },
   entries: { arity: 1, result: 'array' },
   forInKeys: { arity: 1, result: 'strings' },
   freeze: { arity: 1, result: 'unknown' },
   fromEntries: { arity: 1, result: 'unknown' },
+  getOwnPropertyDescriptor: { arity: 2, result: 'unknown' },
+  getOwnPropertyDescriptors: { arity: 1, result: 'unknown' },
   getOwnPropertyNames: { arity: 1, result: 'strings' },
+  getPrototypeOf: { arity: 1, result: 'unknown' },
   hasOwn: { arity: 2, result: 'boolean' },
   isFrozen: { arity: 1, result: 'boolean' },
   keys: { arity: 1, result: 'strings' },
+  setPrototypeOf: { arity: 2, result: 'unknown' },
   values: { arity: 1, result: 'array' },
 } as const satisfies Record<
   ObjectStaticMethod,

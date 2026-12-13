@@ -1350,6 +1350,29 @@ function gateIdentifier(
   // agree or the invariant above is broken again in the other direction.
   // `NaN` and `Infinity` join `undefined` in the by-name exemption: the lowering answers each
   // with a number literal, and cDoubleLiteral already spells both in C.
+  if (node.text === 'arguments' && isArgumentsPseudoReference(node)) {
+    const shadows = spellingShadowsArguments(symbol, typeChecker);
+    if (!shadows) {
+      if (mode === 'ts') {
+        return {
+          kind: 'never',
+          code: 'STA1105',
+          message:
+            'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
+        };
+      }
+      if (argumentsBindingFunction(node) !== undefined) {
+        return { kind: 'accept' };
+      }
+      return {
+        kind: 'not-yet',
+        code: 'STA1202',
+        message:
+          'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
+        phase: 5,
+      };
+    }
+  }
   if (
     symbol !== undefined &&
     node.text !== 'undefined' &&
@@ -1705,6 +1728,64 @@ function isGlobalReference(node: ts.Identifier): boolean {
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
   for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
     if (ts.isFunctionLike(n)) {
+      return n;
+    }
+  }
+  return undefined;
+}
+
+/** `call.arguments` names a TypeScript AST field, not the function-scoped pseudo-variable. */
+function isArgumentsPseudoReference(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (
+    (ts.isPropertyAccessExpression(parent) || ts.isPropertyAccessChain(parent)) &&
+    parent.name === node
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** An import, parameter, or local that reuses the name `arguments`, not the function pseudo. */
+function spellingShadowsArguments(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): boolean {
+  if (symbol === undefined) {
+    return false;
+  }
+  if (
+    symbol.declarations?.some(
+      (decl) =>
+        ts.isImportSpecifier(decl) || ts.isVariableDeclaration(decl) || ts.isParameter(decl),
+    )
+  ) {
+    return true;
+  }
+  if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+    const aliased = checker.getAliasedSymbol(symbol);
+    return aliased.declarations?.some((decl) => ts.isImportSpecifier(decl)) ?? false;
+  }
+  return false;
+}
+
+/** The nearest non-arrow function enclosing `node`, if any. */
+function argumentsBindingFunction(
+  node: ts.Node,
+):
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration
+  | ts.ConstructorDeclaration
+  | ts.GetAccessorDeclaration
+  | ts.SetAccessorDeclaration
+  | ts.FunctionExpression
+  | undefined {
+  for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
+    if (
+      ts.isFunctionDeclaration(n) ||
+      ts.isMethodDeclaration(n) ||
+      ts.isConstructorDeclaration(n) ||
+      ts.isGetAccessorDeclaration(n) ||
+      ts.isSetAccessorDeclaration(n) ||
+      ts.isFunctionExpression(n)
+    ) {
       return n;
     }
   }
@@ -2977,23 +3058,76 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         return notYet(`Object.${method} is not yet supported`, OBJECT_STATIC_OWNER[method] ?? 5);
       }
       const shape = OBJECT_STATICS[method as keyof typeof OBJECT_STATICS];
-      const [argument, second] = call.arguments;
+      const [argument, second, third] = call.arguments;
+      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
+        return notYet('a spread argument to an Object method is not yet supported', 5);
+      }
+      if (method === 'create') {
+        if (
+          argument === undefined ||
+          call.arguments.length < 1 ||
+          call.arguments.length > shape.arity
+        ) {
+          return notYet(`Object.create with ${String(call.arguments.length)} arguments`, 5);
+        }
+        if (!acceptsObjectArgument('proto', argument, typeChecker)) {
+          return notYet('Object.create prototype argument', 5);
+        }
+        if (
+          second !== undefined &&
+          !acceptsObjectArgument('shaped', second, typeChecker) &&
+          frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(second), typeChecker).kind !==
+            'unknown'
+        ) {
+          return notYet('Object.create properties argument', 5);
+        }
+        return { kind: 'accept' };
+      }
+      if (method === 'defineProperty') {
+        if (
+          call.arguments.length !== shape.arity ||
+          argument === undefined ||
+          third === undefined
+        ) {
+          return notYet(`Object.defineProperty with ${String(call.arguments.length)} arguments`, 5);
+        }
+        const unknownReflectTarget =
+          frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown';
+        if (!unknownReflectTarget && !acceptsObjectArgument('shaped', argument, typeChecker)) {
+          return notYet(`Object.${method} on this argument type is not yet supported`, 5);
+        }
+        if (second === undefined || !isStringReceiver(second, typeChecker)) {
+          return notYet(`Object.${method} with a key that is not a string is not yet supported`, 5);
+        }
+        return acceptsObjectArgument('shaped', third, typeChecker)
+          ? { kind: 'accept' }
+          : notYet(`Object.${method} descriptor argument`, 5);
+      }
       if (call.arguments.length !== shape.arity || argument === undefined) {
         return notYet(
           `Object.${method} with other than ${String(shape.arity)} arguments is not yet supported`,
           5,
         );
       }
-      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
-        return notYet('a spread argument to an Object method is not yet supported', 5);
-      }
-      // `Object.keys(u)` on an Unknown value: the runtime entry is total over every value
-      // (ToObject's TypeError for null/undefined, [] for a keyless builtin or primitive).
       const unknownKeys =
         method === 'keys' &&
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
           'unknown';
-      if (!unknownKeys && !acceptsObjectArgument(shape.receiver, argument, typeChecker)) {
+      const unknownReflectTarget =
+        (method === 'defineProperties' ||
+          method === 'getOwnPropertyDescriptor' ||
+          method === 'getOwnPropertyDescriptors' ||
+          method === 'getOwnPropertyNames' ||
+          method === 'getPrototypeOf' ||
+          method === 'setPrototypeOf') &&
+        frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown';
+      if (
+        !unknownKeys &&
+        !unknownReflectTarget &&
+        !acceptsObjectArgument(shape.receiver, argument, typeChecker)
+      ) {
         return notYet(`Object.${method} on this argument type is not yet supported`, 5);
       }
       if (shape.second === 'none') {
@@ -3002,12 +3136,15 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       if (second === undefined) {
         return notYet(`Object.${method} without a second argument is not yet supported`, 5);
       }
-      // The key is a runtime string: a symbol or a number reads a property neither layout holds,
-      // and converting one is the ToPropertyKey the object model owns.
       if (shape.second === 'key') {
         return isStringReceiver(second, typeChecker)
           ? { kind: 'accept' }
           : notYet(`Object.${method} with a key that is not a string is not yet supported`, 5);
+      }
+      if (shape.second === 'proto') {
+        return acceptsObjectArgument('proto', second, typeChecker)
+          ? { kind: 'accept' }
+          : notYet(`Object.${method} prototype argument`, 5);
       }
       return acceptsObjectArgument('shaped', second, typeChecker)
         ? { kind: 'accept' }
@@ -6926,13 +7063,21 @@ export function errorCtorName(
  * `shaped` by accident: a fixed shape enumerates fine but cannot be WRITTEN to, which is the whole
  * difference between reading a shape and growing one. */
 function acceptsObjectArgument(
-  want: 'dynamic' | 'pairs' | 'shaped',
+  want: 'dynamic' | 'pairs' | 'proto' | 'shaped',
   argument: ts.Expression,
   checker: ts.TypeChecker,
 ): boolean {
   const type = checker.getTypeAtLocation(argument);
   if (want === 'pairs') {
     return frontendTypes.tsTypeToHType(type, checker).kind === 'array';
+  }
+  if (want === 'proto') {
+    const htype = frontendTypes.tsTypeToHType(type, checker);
+    return (
+      htype.kind === 'null' ||
+      htype.kind === 'object' ||
+      frontendTypes.isDynamicShape(type, checker)
+    );
   }
   if (want === 'dynamic') {
     return frontendTypes.isDynamicShape(type, checker);
@@ -6945,20 +7090,27 @@ function acceptsObjectArgument(
 
 export const OBJECT_STATICS = {
   assign: { arity: 2, receiver: 'dynamic', second: 'shaped' },
+  create: { arity: 2, receiver: 'proto', second: 'shaped' },
+  defineProperties: { arity: 2, receiver: 'shaped', second: 'shaped' },
+  defineProperty: { arity: 3, receiver: 'shaped', second: 'key' },
   entries: { arity: 1, receiver: 'shaped', second: 'none' },
   freeze: { arity: 1, receiver: 'shaped', second: 'none' },
   fromEntries: { arity: 1, receiver: 'pairs', second: 'none' },
+  getOwnPropertyDescriptor: { arity: 2, receiver: 'shaped', second: 'key' },
+  getOwnPropertyDescriptors: { arity: 1, receiver: 'shaped', second: 'none' },
   getOwnPropertyNames: { arity: 1, receiver: 'shaped', second: 'none' },
+  getPrototypeOf: { arity: 1, receiver: 'shaped', second: 'none' },
   hasOwn: { arity: 2, receiver: 'shaped', second: 'key' },
   isFrozen: { arity: 1, receiver: 'shaped', second: 'none' },
   keys: { arity: 1, receiver: 'shaped', second: 'none' },
+  setPrototypeOf: { arity: 2, receiver: 'shaped', second: 'proto' },
   values: { arity: 1, receiver: 'shaped', second: 'none' },
 } as const satisfies Record<
   string,
   {
     readonly arity: number;
-    readonly receiver: 'dynamic' | 'pairs' | 'shaped';
-    readonly second: 'key' | 'none' | 'shaped';
+    readonly receiver: 'dynamic' | 'pairs' | 'proto' | 'shaped';
+    readonly second: 'key' | 'none' | 'proto' | 'shaped';
   }
 >;
 
@@ -6971,15 +7123,8 @@ export const OBJECT_STATICS = {
  * A name in neither list is one `lib.es5.d.ts` declares and nothing here models yet, and member
  * growth lands with the language surface, so Phase 5 is the honest default. */
 const OBJECT_STATIC_OWNER: Readonly<Record<string, number>> = {
-  create: 8,
-  defineProperties: 8,
-  defineProperty: 8,
-  getOwnPropertyDescriptor: 8,
-  getOwnPropertyDescriptors: 8,
-  getPrototypeOf: 8,
   seal: 5,
   isSealed: 5,
-  setPrototypeOf: 8,
 };
 
 /** The `Promise` namespace calls that lower as `promise-static`. `all` additionally requires an

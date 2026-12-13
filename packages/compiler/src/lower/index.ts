@@ -357,6 +357,60 @@ export function lowerSourceFile(
  * the merged program an async module (Phase 5 step 9). */
 let functionNesting = 0;
 
+/** Where caller arguments start in `argv` for the innermost function being lowered (0, or 1 when a
+ * receiver parameter is present). */
+const argumentsArgvBaseStack: number[] = [];
+
+function peekArgumentsArgvBase(): number | undefined {
+  return argumentsArgvBaseStack.at(-1);
+}
+
+/** The `arguments` pseudo-variable in a non-arrow function, before dynamic-member arms lower its
+ * identifier and miss that it is not a binding. */
+function lowerArgumentsExpression(
+  node: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  bindings: Scope,
+  diagnostics: Diagnostic[],
+): Expression | null | undefined {
+  if (!ts.isIdentifier(node.expression) || node.expression.text !== 'arguments') {
+    return undefined;
+  }
+  const argvUserBase = peekArgumentsArgvBase();
+  if (argvUserBase === undefined) {
+    return undefined;
+  }
+  if (ts.isPropertyAccessExpression(node) && node.name.text === 'length') {
+    return {
+      kind: 'arguments-length',
+      type: H_NUMBER,
+      span: nodeSpan(node, sourceFile),
+      argvUserBase,
+    };
+  }
+  if (ts.isElementAccessExpression(node)) {
+    const index = lowerExpression(
+      node.argumentExpression,
+      sourceFile,
+      checker,
+      bindings,
+      diagnostics,
+    );
+    if (index === null) {
+      return null;
+    }
+    return {
+      kind: 'arguments-element',
+      type: hUnknown(false),
+      span: nodeSpan(node, sourceFile),
+      index,
+      argvUserBase,
+    };
+  }
+  return undefined;
+}
+
 /** The operators that coerce both operands through ToNumber (docs/NUMERIC.md §6.3): `-`
  * `*` `/` `%` and `**`. `+` concatenates on strings and the relational, equality and bitwise
  * operators dispatch at runtime — none of them is a coercion, so none of them comes here. */
@@ -5892,6 +5946,19 @@ function lowerExpression(
     }
   }
 
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+    const argumentsExpr = lowerArgumentsExpression(
+      node,
+      sourceFile,
+      checker,
+      bindings,
+      diagnostics,
+    );
+    if (argumentsExpr !== undefined) {
+      return argumentsExpr;
+    }
+  }
+
   // `u.length`, `u.buffer`, `b.byteLength` and their siblings: the TYPED_OPS `get` rows. Keyed on
   // the BINDING's type, not the checker's, so a receiver widened to Unknown keeps the dynamic read
   // (which answers the same properties through `jsrt_typed_get_prop`). Ahead of the dynamic-shape
@@ -7503,15 +7570,30 @@ function lowerExpression(
         if (prologue === null) {
           return null;
         }
-        const { args, span } = prologue;
+        let { args, span } = prologue;
         const method = propName as ObjectStaticMethod;
+        if (method === 'create') {
+          while (args.length < OBJECT_STATICS.create.arity) {
+            args.push({ kind: 'undefined-literal', type: H_UNDEFINED, span });
+          }
+        }
         const checkerType = typeAt(node, checker, bindings);
         let type: HType;
         if (method === 'keys' || method === 'getOwnPropertyNames') {
           type = { kind: 'array', element: H_STRING };
         } else if (method === 'hasOwn' || method === 'isFrozen') {
           type = H_BOOLEAN;
-        } else if (method === 'fromEntries' || method === 'assign') {
+        } else if (
+          method === 'fromEntries' ||
+          method === 'assign' ||
+          method === 'create' ||
+          method === 'defineProperty' ||
+          method === 'defineProperties' ||
+          method === 'getOwnPropertyDescriptor' ||
+          method === 'getOwnPropertyDescriptors' ||
+          method === 'getPrototypeOf' ||
+          method === 'setPrototypeOf'
+        ) {
           type = hUnknown(false);
         } else if (method === 'freeze') {
           type = args[0]?.type ?? checkerType;
@@ -9207,12 +9289,19 @@ function lowerFunction(
       }
       unpacked.push(...parts);
     }
-    const body = lowerFunctionBody(node.body, sourceFile, checker, inner, diagnostics);
-    if (body === null) {
-      return null;
+    const argvUserBase = params.length > 0 && params[0]?.name === RECEIVER ? 1 : 0;
+    argumentsArgvBaseStack.push(argvUserBase);
+    let bodyWithParams: Block;
+    try {
+      const body = lowerFunctionBody(node.body, sourceFile, checker, inner, diagnostics);
+      if (body === null) {
+        return null;
+      }
+      bodyWithParams =
+        unpacked.length === 0 ? body : { ...body, statements: [...unpacked, ...body.statements] };
+    } finally {
+      argumentsArgvBaseStack.pop();
     }
-    const bodyWithParams =
-      unpacked.length === 0 ? body : { ...body, statements: [...unpacked, ...body.statements] };
 
     const info = capturesFor(sourceFile, checker).get(node);
     // Without a receiver the checker's own type is the answer. With one, the emitted function has a

@@ -170,6 +170,8 @@ const Walk = struct {
         return switch (expr) {
             .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .reference_error, .type_error => false,
             inline .binary_op, .logical_op => |x| w.expression(x.left) or w.expression(x.right),
+            .arguments_length => false,
+            .arguments_element => |x| w.expression(x.index),
             inline .unary_op, .string_length, .array_length, .function_length => |x| w.expression(x.operand),
             .conditional => |x| w.expression(x.condition) or w.expression(x.consequent) or w.expression(x.alternate),
             .optional_chain => |x| w.expression(x.base) or w.expression(x.consequent),
