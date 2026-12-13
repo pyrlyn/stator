@@ -27,6 +27,32 @@ pub const ExternCallReport = struct { name: []const u8, line: u32 };
 const Names = std.StringHashMapUnmanaged(void);
 
 /// Slot-bound names: an out-slot reads `unknown` without touching the dynamic representation, and
+/// `new Map([['k', v], …])`: entry tuples have no HIR kind, so the outer literal's element type
+/// is Unknown even when every entry is static.
+fn literalMapCtorIterable(w: *const Walk, expr: Expression) bool {
+    const x = switch (expr) { .array_literal => |a| a, else => return false };
+    if (x.elements.len == 0) return false;
+    for (x.elements) |entry| {
+        const pair = switch (entry) {
+            .array_literal => |p| p,
+            else => return false,
+        };
+        if (pair.elements.len != 2) return false;
+        const key = pair.elements[0];
+        const value = pair.elements[1];
+        if (w.expression(key) or w.expression(value)) return false;
+    }
+    return true;
+}
+
+fn literalSetCtorIterable(w: *const Walk, expr: Expression) bool {
+    const x = switch (expr) { .array_literal => |a| a, else => return false };
+    for (x.elements) |element| {
+        if (w.expression(element)) return false;
+    }
+    return x.elements.len > 0;
+}
+
 /// names are unique program-wide, so no scope threading is owed. Aliases inside function bodies
 /// stay out and read dynamic, as the gate proves legality and this only colors a verdict.
 const Walk = struct {
@@ -196,7 +222,12 @@ const Walk = struct {
                 break :blk false;
             },
             .dyn_object_literal, .dyn_field_access, .json_parse => true,
-            .collection_new => false,
+            .collection_new => |x| blk: {
+                const iterable = x.iterable orelse break :blk false;
+                if (x.collection == .map and literalMapCtorIterable(w, iterable)) break :blk false;
+                if (x.collection == .set and literalSetCtorIterable(w, iterable)) break :blk false;
+                break :blk w.expression(iterable);
+            },
             .regexp_literal => false,
             .iterator_next => |x| w.expression(x.target) or w.expression(x.sent),
             inline .date_new, .error_new, .json_stringify, .promise_static => |x| w.expression(x.arg),

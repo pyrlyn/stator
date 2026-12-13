@@ -295,7 +295,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         },
         inline .dyn_field_access, .get_iterator => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{x.target}),
         .regexp_literal => |x| try claimSlots(e, &e.call_slots, x, 1),
-        .collection_new,
+        .collection_new => |x| {
+            if (x.iterable) |iterable| {
+                try claimSlots(e, &e.call_slots, x, 1);
+                try e.countExpression(iterable);
+            }
+        },
         .number_literal,
         .string_literal,
         .boolean_literal,

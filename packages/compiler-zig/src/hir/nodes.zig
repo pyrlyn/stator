@@ -259,7 +259,13 @@ pub fn isComputedEntry(entry: DynEntry) bool {
 
 pub const CollectionKind = enum { map, set };
 
-pub const CollectionNew = struct { type: *const HType, span: Span, collection: CollectionKind, weak: bool };
+pub const CollectionNew = struct {
+    type: *const HType,
+    span: Span,
+    collection: CollectionKind,
+    weak: bool,
+    iterable: ?Expression = null,
+};
 
 /// The last seven are `SET_OPS`: they take another Set rather than an element.
 pub const CollectionOperation = keyof.Union(&.{

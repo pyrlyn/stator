@@ -393,9 +393,14 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
     switch (expr) {
         // No child expressions: a literal is a value, a regexp carries text, and a reference or
         // type error carries a name because there is no binding to point at.
-        inline .regexp_literal, .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .collection_new, .reference_error, .type_error, .optional_base, .class_value, .interpret_global, .out_new => |node| {
+        inline .regexp_literal, .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .reference_error, .type_error, .optional_base, .class_value, .interpret_global, .out_new => |node| {
             comptime assertWalksAll(@typeInfo(@TypeOf(node)).pointer.child, .{});
             return expr;
+        },
+        .collection_new => |node| {
+            const iterable = try rewriteOptional(node.iterable, r);
+            if (sameOptional(iterable, node.iterable)) return expr;
+            return .{ .collection_new = try with(r.arena, node, .{ .iterable = iterable }) };
         },
         // A logical right operand may never run. Rewriting it is still sound, since a rewrite
         // replaces an expression with an equivalent one and does not run it; a pass that MOVES
