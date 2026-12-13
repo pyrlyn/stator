@@ -79,9 +79,6 @@ export function emitFunctionUnit(emitter: Emitter, unit: FunctionUnit): string[]
   emitter.inAsync = fn.isAsync;
   emitter.inGenerator = fn.isGenerator;
   emitter.awaitStates = new Map();
-  if (fn.isAsync && fn.isGenerator) {
-    throw new Error('async generators are not in this landing');
-  }
   // An async or generator unit's locals live in the SAME environment array as its captured
   // bindings, which already own indices 0..envVars.length-1 -- so numbering starts past them.
   // One array, one allocation, and `slotRef`'s existing precedence keeps a captured name out of
@@ -118,7 +115,9 @@ export function emitFunctionUnit(emitter: Emitter, unit: FunctionUnit): string[]
     emitter.slotCount++;
   }
 
-  if (fn.isAsync) {
+  if (fn.isAsync && fn.isGenerator) {
+    emitter.emitAsyncGeneratorUnit(unit);
+  } else if (fn.isAsync) {
     emitter.emitAsyncUnit(unit);
   } else if (fn.isGenerator) {
     emitter.emitGeneratorUnit(unit);
@@ -287,6 +286,35 @@ export function emitAsyncUnit(emitter: Emitter, unit: FunctionUnit): void {
  * stays pending for the call site of `next()` instead of rejecting a promise. Locals still live
  * in the heap environment because a `yield` pops the C frame. */
 
+/* Async generator: async resume (`_jsrt_err` after `await`) plus generator yield/inject. */
+/* jscpd:ignore-start -- async and sync generator units share the suspend/resume skeleton. */
+export function emitAsyncGeneratorUnit(emitter: Emitter, unit: FunctionUnit): void {
+  const { fn } = unit;
+  const resume = `_jsrt_ag_${unit.id}`;
+  emitter.usedAsync = true;
+  emitter.appendLine(
+    `static void ${resume}(JSRTAsyncGenerator *_jsrt_self, jsrt_value _jsrt_v, bool _jsrt_err);`,
+  );
+  emitter.appendLine('');
+  emitter.emitSuspendEntry(unit, `jsrt_async_generator_new(_jsrt_env, ${resume})`);
+  emitter.appendLine(
+    `static void ${resume}(JSRTAsyncGenerator *_jsrt_self, jsrt_value _jsrt_v, bool _jsrt_err) {`,
+  );
+  emitter.indent++;
+  emitter.emitResumeOpen(fn.span, ['_jsrt_v', '_jsrt_err']);
+  emitter.emitResumeBody(fn);
+  emitter.emitAsyncGeneratorSettle('JSRT_UNDEFINED', fn.span);
+  if (emitter.unwindUsed) {
+    emitter.appendLine('_jsrt_unwind: ;', fn.span);
+    emitter.appendLine(`${emitter.slotAt(emitter.returnSlot)} = jsrt_take_exception();`, fn.span);
+    emitter.emitAsyncGeneratorThrowSettle(emitter.slotAt(emitter.returnSlot), fn.span);
+  }
+  emitter.indent--;
+  emitter.appendLine('}');
+  emitter.appendLine('');
+}
+/* jscpd:ignore-end */
+
 export function emitGeneratorUnit(emitter: Emitter, unit: FunctionUnit): void {
   const { fn } = unit;
   const resume = `_jsrt_gen_${unit.id}`;
@@ -417,6 +445,18 @@ export function emitAsyncSettle(emitter: Emitter, fn: string, value: string, spa
 
 export function emitGeneratorSettle(emitter: Emitter, value: string, span: Span): void {
   emitter.appendLine(`jsrt_generator_return(_jsrt_self, ${value});`, span);
+  emitter.appendLine('JSRT_FRAME_POP();', span);
+  emitter.appendLine('return;', span);
+}
+
+export function emitAsyncGeneratorSettle(emitter: Emitter, value: string, span: Span): void {
+  emitter.appendLine(`jsrt_ag_body_return(_jsrt_self, ${value});`, span);
+  emitter.appendLine('JSRT_FRAME_POP();', span);
+  emitter.appendLine('return;', span);
+}
+
+export function emitAsyncGeneratorThrowSettle(emitter: Emitter, value: string, span: Span): void {
+  emitter.appendLine(`jsrt_ag_body_throw(_jsrt_self, ${value});`, span);
   emitter.appendLine('JSRT_FRAME_POP();', span);
   emitter.appendLine('return;', span);
 }

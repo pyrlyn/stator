@@ -266,6 +266,9 @@ bool jsrt_builtin_member(jsrt_value obj, const char *key, jsrt_value *out) {
   if (cls == &jsrt_class_date) {
     return find_row(DATE_ROWS, sizeof DATE_ROWS / sizeof DATE_ROWS[0], obj, key, out);
   }
+  if (jsrt_generator_member(obj, key, out)) {
+    return true;
+  }
   return false;
 }
 

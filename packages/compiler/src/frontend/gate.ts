@@ -1385,11 +1385,6 @@ function gateIdentifier(
         return { kind: 'accept' };
       }
       if (node.text === 'Symbol') {
-        // `[Symbol.iterator]` as a class method name is the well-known iterator, not the primitive.
-        // Every other use (`Symbol("id")`, `Symbol.iterator` as a stored value, `Symbol.for`) stays
-        // STA1212 until the primitive lands — except `u[Symbol.iterator]` as an element key, which
-        // the element gate owns (static dispatch or the precise GetIterator refusal), so the
-        // identifier is never the refusal there either.
         if (isSymbolIteratorComputedBase(node, typeChecker)) {
           return { kind: 'accept' };
         }
@@ -1403,6 +1398,18 @@ function gateIdentifier(
           acceptsSymbolKeyBase(keyUse.parent.expression, typeChecker)
         ) {
           return { kind: 'accept' };
+        }
+        if (mode === 'js') {
+          if (
+            ts.isCallExpression(node.parent) &&
+            node.parent.expression === node &&
+            globalFunctionOf(node, typeChecker) === 'Symbol'
+          ) {
+            return gateGlobalArguments('Symbol', node.parent, typeChecker);
+          }
+          if (ts.isTypeOfExpression(node.parent)) {
+            return { kind: 'accept' };
+          }
         }
         return symbolNotYet();
       }
@@ -2268,6 +2275,13 @@ function isAssignableTarget(node: ts.Expression, checker: ts.TypeChecker, mode: 
   // `a.length = n` resizes an array (ECMA-262 §10.4.2.4): shrinking drops the tail, a non-uint32
   // is a RangeError, and growing would create holes, which the runtime refuses (STA2002) as it
   // refuses a write past the end (plan-notes 310).
+  if (
+    mode === 'js' &&
+    ts.isPropertyAccessExpression(node) &&
+    frontendTypes.isOrdinaryObjectOverflowMemberName(node.expression, node.name.text, checker)
+  ) {
+    return true;
+  }
   return (
     shape.kind === 'unknown' ||
     (shape.kind === 'array' && node.name.text === 'length') ||
@@ -2852,7 +2866,13 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
   // type is accepted -- every one of these coerces.
   const globalFunction = globalFunctionOf(callee, typeChecker);
   if (globalFunction !== undefined) {
+    if (globalFunction === 'Symbol' && mode !== 'js') {
+      return symbolNotYet();
+    }
     return gateGlobalArguments(globalFunction, call, typeChecker);
+  }
+  if (ts.isPropertyAccessExpression(callee) && isWebAssemblyExpr(callee.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
   }
 
   // Two property-access callees, each its own HIR node: `console.log`, and a method of a class
@@ -3380,7 +3400,10 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         // yet -- so only a generator receiver is admitted (Phase 5 step 8).
         // TODO: not supported — `return`/`throw` on a specialized iterator (needs a raisable
         // TypeError; jsrt_throw feeds generated code only).
-        if (callee.name.text !== 'next' && !isGeneratorReceiver(callee.expression, typeChecker)) {
+        if (
+          callee.name.text !== 'next' &&
+          !isIteratorProtocolGeneratorReceiver(callee.expression, typeChecker)
+        ) {
           return notYet(
             `Iterator.${callee.name.text} on a specialized iterator is not yet supported`,
             5,
@@ -3466,6 +3489,9 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
               5,
             )
           : { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(callee, typeChecker)) {
+        return { kind: 'accept' };
       }
       return notYet('method calls are not yet supported', 5);
     }
@@ -3658,15 +3684,6 @@ function gateFunction(
   }
   // A generator's asterisk is checked here as well as at YieldExpression, because a generator
   // with no `yield` in it is still a generator and still returns an iterator.
-  if (
-    !ts.isArrowFunction(fn) &&
-    fn.asteriskToken !== undefined &&
-    fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true
-  ) {
-    // Async generators need both machines at once. Ordinary `function*` falls through to the
-    // named-expression / nested-declaration checks below, then accepts.
-    return generatorNotYet();
-  }
   // A generic is compiled by MONOMORPHIZATION: one specialization per concrete type tuple a call
   // asks for (Task 3.4). That needs a home to specialize under — a named, hoisted declaration the
   // lowering can lower again with a substitution in scope, or a `const` at module scope holding
@@ -3725,13 +3742,14 @@ function gateFunction(
   return { kind: 'accept' };
 }
 
-/** Shared by the generator spellings this landing did not take: generator methods, async
- * generators, and `for await`. `function*` declarations and unnamed expressions compile. */
+/** Shared by the generator spellings this landing did not take: generator methods and
+ * `for await`. `function*`, `async function*`, and unnamed expressions of either compile. */
 function generatorNotYet(): GateResult {
   return {
     kind: 'not-yet',
     code: 'STA1201',
-    message: 'generators are not yet supported; planned for Phase 5 (the iterator protocol)',
+    message:
+      'generator methods and for await are not yet supported; planned for Phase 5 (the iterator protocol)',
     phase: 5,
   };
 }
@@ -3944,12 +3962,21 @@ export function isMatchReceiver(expression: ts.Expression, checker: ts.TypeCheck
  * program's own sources is not the declaration-file interface and answers false — the
  * isMatchReceiver test. */
 export function isGeneratorReceiver(expression: ts.Expression, checker: ts.TypeChecker): boolean {
-  const symbol = checker.getTypeAtLocation(expression).getSymbol();
-  if (symbol?.getName() !== 'Generator') {
-    return false;
-  }
-  const declarations = symbol.getDeclarations() ?? [];
-  return declarations.length > 0 && declarations.every((d) => d.getSourceFile().isDeclarationFile);
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'Generator');
+}
+
+export function isAsyncGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return frontendTypes.isLibInterface(checker.getTypeAtLocation(expression), 'AsyncGenerator');
+}
+
+export function isIteratorProtocolGeneratorReceiver(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return isGeneratorReceiver(expression, checker) || isAsyncGeneratorReceiver(expression, checker);
 }
 
 /** A `var` binding: neither `let` nor `const` on the enclosing list.
@@ -5616,9 +5643,10 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
     if (args.some((argument) => ts.isSpreadElement(argument))) {
       return notYet('a spread argument to an Error constructor is not yet supported', 5);
     }
-    return args.length <= 1
-      ? { kind: 'accept' }
-      : notYet('the Error constructor options argument is not yet supported', 5);
+    if (args.length > 2) {
+      return notYet('the Error constructor options argument is not yet supported', 5);
+    }
+    return { kind: 'accept' };
   }
   // `new RegExp(p, f)` and `new Array(n)` answer what the call without `new` answers (§22.2.4.1,
   // §23.1.1.1), so they are the same node. `new String(x)` and its siblings are wrapper OBJECTS,
@@ -5626,6 +5654,16 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   const global = globalFunctionOf(node.expression, checker);
   if (global === 'RegExp' || global === 'Array') {
     return gateGlobalArguments(global, node, checker);
+  }
+  // `new Proxy(target, handler)` is Phase 8's dynamic tier (STA1203), not the generic constructor
+  // refusal — Proxy is a lib global the lowering does not model yet.
+  if (ts.isIdentifier(node.expression) && isGlobalNamed(node.expression, checker, 'Proxy')) {
+    return {
+      kind: 'not-yet',
+      code: 'STA1203',
+      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
+      phase: 8,
+    };
   }
   // `new F(...)` on an ordinary function, or on a value of unknown type -- tsc's
   // `new (NodeConstructor || (NodeConstructor = getNodeConstructor()))(kind)` -- constructs
@@ -5963,11 +6001,23 @@ function superValueHasReceiver(access: ts.PropertyAccessExpression): boolean {
 /** `o.x` and `o.m` on a class instance. A name the class does not declare cannot reach here — the
  * checker rejects it first — so the only question is whether the class itself is one this subset
  * lays out. */
+/** `WebAssembly` or `WebAssembly.*` — not installed by `jsrt_init`; refuse before link. */
+function isWebAssemblyExpr(expr: ts.Expression): boolean {
+  let current: ts.Expression = expr;
+  while (ts.isPropertyAccessExpression(current)) {
+    current = current.expression;
+  }
+  return ts.isIdentifier(current) && current.text === 'WebAssembly';
+}
+
 function gateMemberAccess(
   access: ts.PropertyAccessExpression,
   checker: ts.TypeChecker,
   mode: Mode,
 ): GateResult {
+  if (isWebAssemblyExpr(access.expression)) {
+    return notYet('WebAssembly is not yet supported', 8);
+  }
   // `Symbol.iterator` as a computed class-method name is the well-known iterator, not a stored
   // symbol value. Any other property of `Symbol` (and `Symbol.iterator` as a value) is STA1212 —
   // except `u[Symbol.iterator]` as an element key, which the element gate owns: a known
@@ -6089,6 +6139,19 @@ function gateMemberAccess(
     if (Object.hasOwn(PROMISE_STATICS, member)) {
       return calleeOnlyMember(access, 'a Promise method');
     }
+    // `Promise.prototype.constructor` is the only landed `prototype` member read (§26.2.7).
+    if (
+      member === 'prototype' &&
+      ts.isPropertyAccessExpression(access.parent) &&
+      access.parent.expression === access &&
+      access.parent.name.text === 'constructor' &&
+      !(
+        ts.isCallExpression(access.parent.parent) &&
+        access.parent.parent.expression === access.parent
+      )
+    ) {
+      return { kind: 'accept' };
+    }
     return notYet(`Promise.${member} is not yet supported`, 5);
   }
 
@@ -6099,6 +6162,10 @@ function gateMemberAccess(
     const member = access.name.text;
     if (member === 'then' || member === 'catch' || member === 'finally') {
       return calleeOnlyMember(access, `Promise.prototype.${member}`);
+    }
+    // `Promise.prototype.constructor` is `Promise` (§26.2.7); a read is an ordinary property get.
+    if (member === 'constructor') {
+      return { kind: 'accept' };
     }
     return {
       kind: 'not-yet',
@@ -6320,9 +6387,16 @@ function gateMemberAccess(
     // bound-closure work of step 12(e).
     // TODO: not supported — iterator methods as values (needs a bound-closure representation,
     // plan.md §8 step 12(e)).
-    return ts.isCallExpression(access.parent) &&
-      access.parent.expression === access &&
-      (access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw')
+    const proto =
+      access.name.text === 'next' || access.name.text === 'return' || access.name.text === 'throw';
+    if (
+      proto &&
+      isIteratorProtocolGeneratorReceiver(access.expression, checker) &&
+      !ts.isCallExpression(access.parent)
+    ) {
+      return { kind: 'accept' };
+    }
+    return ts.isCallExpression(access.parent) && access.parent.expression === access && proto
       ? { kind: 'accept' }
       : notYet(`Iterator.${access.name.text} as a value is not yet supported`, 5);
   }
@@ -6418,6 +6492,9 @@ function gateMemberAccess(
       // answers `undefined` until a write grows it (docs/VALUE.md §4.24). Calling it is a
       // get-then-call on the Unknown that read answers.
       if (mode === 'js' && frontendTypes.isUndeclaredMemberRead(access, checker)) {
+        return { kind: 'accept' };
+      }
+      if (mode === 'js' && frontendTypes.isOrdinaryObjectOverflowMember(access, checker)) {
         return { kind: 'accept' };
       }
       return notYet('a property that is not a field of the shape is not yet supported', 5);
@@ -7136,6 +7213,19 @@ export function builtinValueOf(
   ) {
     return { row: '%proto', name: base.text };
   }
+  // `Promise.prototype.constructor` is `Promise` (§26.2.7); the runtime's interned constructor
+  // value is the same one `%ctor` names for a direct `Promise` read.
+  if (
+    node.name.text === 'constructor' &&
+    ts.isPropertyAccessExpression(base) &&
+    base.name.text === 'prototype' &&
+    ts.isIdentifier(base.expression) &&
+    base.expression.text === 'Promise' &&
+    isGlobalNamed(base.expression, checker, 'Promise') &&
+    isPlainValuePosition(node)
+  ) {
+    return { row: '%ctor', name: 'Promise' };
+  }
   return undefined;
 }
 
@@ -7256,21 +7346,20 @@ function mayBeArrayLength(type: ts.Type): boolean {
 
 /** The most arguments a global function's node holds: a conversion reads one. */
 export function globalFunctionArity(name: GlobalFunction): number {
-  return name === 'String' || name === 'Number' || name === 'Boolean'
+  return name === 'String' || name === 'Number' || name === 'Boolean' || name === 'Symbol'
     ? 1
     : GLOBAL_CALLS[name].arity;
 }
 
 /** `typeof` of the ECMAScript globals (ECMA-262 §19), which no program can change without
  * shadowing the name -- and a shadowing binding fails the declaration-file test. The namespace
- * objects answer "object" and every constructor and function "function". `Symbol` is absent on
- * purpose: its identifier keeps its own refusal until the primitive lands. */
+ * objects answer "object" and every constructor and function "function". */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(
   'globalThis JSON Math Reflect Atomics Intl'.split(' '),
 );
 const GLOBAL_CALLABLES: ReadonlySet<string> = new Set(
   (
-    'Object Function Array String Number Boolean BigInt Date RegExp Map Set WeakMap WeakSet ' +
+    'Object Function Array String Number Boolean Symbol BigInt Date RegExp Map Set WeakMap WeakSet ' +
     'WeakRef FinalizationRegistry Promise Proxy ArrayBuffer SharedArrayBuffer DataView ' +
     'Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array ' +
     'Float32Array Float64Array BigInt64Array BigUint64Array Error EvalError RangeError ' +

@@ -18,6 +18,20 @@ The last of `--config` / `--no-config` on a command line wins. These two flags, 
 The file is strict JSON: no comments, no trailing commas. It is read only after the command line
 is scanned, so `--help` and an unknown flag never touch it.
 
+## Trust
+
+`stator build` often runs in a directory someone else wrote — a cloned repository. Stator treats
+inputs by how much code they can run:
+
+| Input | Trust | May choose the C compiler (`cc`) or bundler adapter (`bundler`) |
+| --- | --- | --- |
+| `stator.config.json` | **Trusted**, like `package.json` scripts: you opted in by building in that tree | yes — relative `cc` and `bundler` paths resolve next to the file and the named program runs |
+| `.env` in the project | **Untrusted** (QA-7, `packages/compiler/src/cli/env-file.ts`) | no — only `STATOR_OPT`, `STATOR_RUNTIME` and `STATOR_OTEL` may be set from a file |
+| Real environment (`CC`, …) | **Trusted** — the host or your shell | `CC` may override config; flags override both |
+
+If a config should not run arbitrary programs, do not build there: use `--no-config`, or pass
+`--cc` / `--bundler` on the command line instead of relying on the file.
+
 ## Keys
 
 One key per flag. The schema is generated from `packages/compiler/src/cli/config.ts` into

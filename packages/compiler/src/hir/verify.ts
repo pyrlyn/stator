@@ -1801,13 +1801,17 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       const arrayLength = expr.target.type.kind === 'array' && expr.field === 'length';
       // `a.push` read as a value for `a.push.apply(a, list)`: the runtime's bound method.
       const arrayMethod = expr.target.type.kind === 'array' && Object.hasOwn(ARRAY_OPS, expr.field);
+      const iteratorProto =
+        expr.target.type.kind === 'iterator' &&
+        (expr.field === 'next' || expr.field === 'return' || expr.field === 'throw');
       if (
         (expr.target.type.kind !== 'unknown' &&
           expr.target.type.kind !== 'object' &&
           expr.target.type.kind !== 'fn' &&
           !arrayLength &&
-          !arrayMethod) ||
-        expr.type.kind !== 'unknown'
+          !arrayMethod &&
+          !iteratorProto) ||
+        (expr.type.kind !== 'unknown' && !iteratorProto)
       ) {
         problems.push({
           kind: 'dyn-field-access',
@@ -2170,6 +2174,9 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     // chain in one place, which is the only place the two definitions can drift.
     case 'error-new': {
       verifyExpression(expr.arg, problems, bindings);
+      if (expr.options !== undefined) {
+        verifyExpression(expr.options, problems, bindings);
+      }
       if (!hTypeEquals(expr.type, errorHType(expr.ctor))) {
         problems.push({
           kind: 'error-new',

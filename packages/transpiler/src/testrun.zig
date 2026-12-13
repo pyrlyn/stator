@@ -225,7 +225,12 @@ pub fn run(a: Allocator, io: Io, base_env: *const std.process.Environ.Map, o: Op
     opts.map_spec = SpecMap.map;
     opts.map_ctx = &spec_map;
     var job = driver.EmitJob{ .io = io, .prog = prog, .files = files, .base = base, .out_dir = out, .opts = opts };
-    driver.emitFiles(a, &job);
+    const plan = driver.planEmit(a, &job);
+    if (plan.diags.len > 0) {
+        try w.print("error: output plan rejected {d} destination(s)\n", .{plan.diags.len});
+        return 1;
+    }
+    driver.emitFiles(a, &job, plan.outs);
     if (job.failed.load(.monotonic) > 0) {
         try w.print("error: could not write {d} output file(s)\n", .{job.failed.load(.monotonic)});
         return 1;

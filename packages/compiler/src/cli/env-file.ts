@@ -2,7 +2,8 @@
  * in a directory whose files the user may not have written — a cloned repository — so its
  * `.env` is untrusted input. It may choose among Stator's own build options, never the programs
  * Stator runs or where its telemetry goes: `CC`, `STATOR_RUNTIME_ROOT` and every `OTEL_*`
- * exporter variable come from the real environment only. */
+ * exporter variable come from the real environment only. By contrast, `stator.config.json` is
+ * trusted for `cc` and `bundler` — see docs/CONFIG.md, "Trust". */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

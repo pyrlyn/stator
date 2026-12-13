@@ -21,6 +21,7 @@ show(true);
 show(false);
 show(undefined);
 show(null);
+show(Symbol('id'));
 
 show(new P(undefined));
 show([]);
