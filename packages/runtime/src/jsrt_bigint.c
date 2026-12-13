@@ -44,28 +44,41 @@ static void trim_mag(char *d) {
   }
 }
 
-static JSRTBigInt *bi_new_owned(char *digits, bool neg) {
-  JSRTBigInt *b = JSRT_GC_NEW(JSRTBigInt, &bigint_kind);
-  b->cls = &jsrt_class_bigint;
-  b->digits = (digits == NULL || digits[0] == '\0') ? strdup("0") : digits;
-  if (b->digits == NULL) {
-    jsrt_panic("out of memory for bigint");
-  }
-  trim_mag(b->digits);
-  b->negative = strcmp(b->digits, "0") != 0 && neg;
-  return b;
-}
-
-static jsrt_value bi_box(JSRTBigInt *b) {
-  return JSRT_BOX(JSRT_TAG_OBJECT, (uintptr_t)b);
-}
-
 static char *mag_calloc(size_t len) {
   char *out = calloc(len, 1);
   if (out == NULL) {
     jsrt_panic("out of memory for bigint");
   }
   return out;
+}
+
+/* Allocates digits inside the GC object by copying `digits`; callers keep temporaries separate. */
+static JSRTBigInt *bi_new_copy(const char *digits, bool neg) {
+  JSRTBigInt *b = JSRT_GC_NEW(JSRTBigInt, &bigint_kind);
+  b->cls = &jsrt_class_bigint;
+  if (digits == NULL || digits[0] == '\0') {
+    b->digits = mag_calloc(2);
+    b->digits[0] = '0';
+    b->digits[1] = '\0';
+  } else {
+    size_t n = strlen(digits);
+    b->digits = mag_calloc(n + 1);
+    memcpy(b->digits, digits, n + 1);
+  }
+  trim_mag(b->digits);
+  b->negative = strcmp(b->digits, "0") != 0 && neg;
+  return b;
+}
+
+/* Copies then releases a magnitude buffer from add_mag/sub_mag/mul_mag10/parse scratch. */
+static JSRTBigInt *bi_new_from_temp_mag(char *temp, bool neg) {
+  JSRTBigInt *b = bi_new_copy(temp, neg);
+  free(temp);
+  return b;
+}
+
+static jsrt_value bi_box(JSRTBigInt *b) {
+  return JSRT_BOX(JSRT_TAG_OBJECT, (uintptr_t)b);
 }
 
 static int cmp_mag(const char *a, const char *b) {
@@ -100,7 +113,10 @@ static char *add_mag(const char *a, const char *b) {
 
 static char *mul_mag10(const char *digits) {
   if (strcmp(digits, "0") == 0) {
-    return strdup("0");
+    char *zero = mag_calloc(2);
+    zero[0] = '0';
+    zero[1] = '\0';
+    return zero;
   }
   char *doubled = add_mag(digits, digits);
   char *shifted = add_mag(doubled, doubled);
@@ -133,10 +149,6 @@ static char *sub_mag(const char *a, const char *b) {
   return out;
 }
 
-static JSRTBigInt *bi_from_mag(const char *digits, bool neg) {
-  return bi_new_owned(strdup(digits), neg);
-}
-
 jsrt_value jsrt_bigint_from_literal(const char *text, size_t len) {
   size_t n = len;
   if (n > 0 && text[n - 1] == 'n') {
@@ -154,10 +166,9 @@ jsrt_value jsrt_bigint_from_literal(const char *text, size_t len) {
     jsrt_throw_error(&jsrt_class_syntax_error, "Invalid BigInt literal");
     return JSRT_UNDEFINED;
   }
-  char *mag = strdup("0");
-  if (mag == NULL) {
-    jsrt_panic("out of memory for bigint");
-  }
+  char *mag = mag_calloc(2);
+  mag[0] = '0';
+  mag[1] = '\0';
   for (; i < n; i++) {
     if (!isdigit((unsigned char)text[i])) {
       free(mag);
@@ -170,13 +181,13 @@ jsrt_value jsrt_bigint_from_literal(const char *text, size_t len) {
     mag = add_mag(scaled, digit);
     free(scaled);
   }
-  return bi_box(bi_new_owned(mag, neg));
+  return bi_box(bi_new_from_temp_mag(mag, neg));
 }
 
 jsrt_value jsrt_bigint_from_number(jsrt_value v) {
   if (jsrt_is_bigint(v)) {
     JSRTBigInt *src = as_bi(v);
-    return bi_box(bi_from_mag(src->digits, src->negative));
+    return bi_box(bi_new_copy(src->digits, src->negative));
   }
   double d = jsrt_to_number(v);
   if (!isfinite(d) || d != trunc(d)) {
@@ -186,7 +197,7 @@ jsrt_value jsrt_bigint_from_number(jsrt_value v) {
   bool neg = d < 0.0 || (d == 0.0 && signbit(d));
   char buf[32];
   snprintf(buf, sizeof buf, "%llu", (unsigned long long)(uint64_t)fabs(d));
-  return bi_box(bi_from_mag(buf, neg));
+  return bi_box(bi_new_copy(buf, neg));
 }
 
 jsrt_value jsrt_bigint_from_value(uint32_t argc, const jsrt_value *argv, JSRTEnv *env) {
@@ -196,21 +207,21 @@ jsrt_value jsrt_bigint_from_value(uint32_t argc, const jsrt_value *argv, JSRTEnv
 
 static JSRTBigInt *do_add(JSRTBigInt *a, JSRTBigInt *b) {
   if (!a->negative && !b->negative) {
-    return bi_new_owned(add_mag(a->digits, b->digits), false);
+    return bi_new_from_temp_mag(add_mag(a->digits, b->digits), false);
   }
   if (a->negative && b->negative) {
-    return bi_new_owned(add_mag(a->digits, b->digits), true);
+    return bi_new_from_temp_mag(add_mag(a->digits, b->digits), true);
   }
   JSRTBigInt *pos = a->negative ? b : a;
   JSRTBigInt *neg = a->negative ? a : b;
   int c = cmp_mag(pos->digits, neg->digits);
   if (c < 0) {
-    return bi_new_owned(sub_mag(neg->digits, pos->digits), true);
+    return bi_new_from_temp_mag(sub_mag(neg->digits, pos->digits), true);
   }
   if (c == 0) {
-    return bi_new_owned(strdup("0"), false);
+    return bi_new_copy("0", false);
   }
-  return bi_new_owned(sub_mag(pos->digits, neg->digits), false);
+  return bi_new_from_temp_mag(sub_mag(pos->digits, neg->digits), false);
 }
 
 jsrt_value jsrt_bigint_add(jsrt_value a, jsrt_value b) {
@@ -230,7 +241,7 @@ jsrt_value jsrt_bigint_sub(jsrt_value a, jsrt_value b) {
     return JSRT_UNDEFINED;
   }
   bool neg = strcmp(bb->digits, "0") != 0 ? !bb->negative : false;
-  return jsrt_bigint_add(a, bi_box(bi_new_owned(strdup(bb->digits), neg)));
+  return jsrt_bigint_add(a, bi_box(bi_new_copy(bb->digits, neg)));
 }
 
 jsrt_value jsrt_bigint_neg(jsrt_value v) {
@@ -240,7 +251,7 @@ jsrt_value jsrt_bigint_neg(jsrt_value v) {
     return JSRT_UNDEFINED;
   }
   bool neg = strcmp(b->digits, "0") != 0 ? !b->negative : false;
-  return bi_box(bi_new_owned(strdup(b->digits), neg));
+  return bi_box(bi_new_copy(b->digits, neg));
 }
 
 bool jsrt_bigint_equals(jsrt_value a, jsrt_value b) {
