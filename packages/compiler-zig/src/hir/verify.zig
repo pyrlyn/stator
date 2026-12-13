@@ -175,10 +175,14 @@ const ObjectStaticShape = struct { arity: u8, result: ObjectStaticResult };
 /// The arity is the gate's, restated because the verifier trusts no earlier stage.
 fn objectStaticShape(method: nodes.ObjectStaticMethod) ObjectStaticShape {
     return switch (method) {
-        .assign => .{ .arity = 2, .result = .unknown },
+        .assign, .create, .defineProperties, .setPrototypeOf => .{ .arity = 2, .result = .unknown },
+        .defineProperty => .{ .arity = 3, .result = .unknown },
         .entries, .values => .{ .arity = 1, .result = .array },
         .forInKeys, .getOwnPropertyNames, .keys => .{ .arity = 1, .result = .strings },
-        .freeze, .fromEntries => .{ .arity = 1, .result = .unknown },
+        .freeze, .fromEntries, .getOwnPropertyDescriptor, .getOwnPropertyDescriptors, .getPrototypeOf => .{
+            .arity = if (method == .getOwnPropertyDescriptor) 2 else 1,
+            .result = .unknown,
+        },
         .hasOwn => .{ .arity = 2, .result = .boolean },
         .isFrozen => .{ .arity = 1, .result = .boolean },
     };
