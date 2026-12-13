@@ -78,7 +78,8 @@ every CLI subprocess the tests spawn (plan-notes 285); the ci.yml `frontend (lin
 Scope: the compiler (`packages/compiler/src`) is the analyzed source; `packages/tests` is
 test code. Golden programs, the Test262 corpus, benchmark programs, differential-test
 scratch and the FFI example consumer are excluded from analysis, as are the `site/` and
-the vendored runtime dependencies (`packages/runtime/vendor/`, outside `sonar.sources`).
+the whole runtime tree (`packages/runtime/**`, including `vendor/` and `src/`; C-family analysis is
+off until `compile_commands.json` lands, and GC-owned buffers read as leaks to the scanner).
 
 ### C, C++ and Objective-C
 
