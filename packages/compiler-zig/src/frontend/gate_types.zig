@@ -158,7 +158,7 @@ pub fn isLibInterface(g: *Gate, t: *Type, name: []const u8) bool {
 
 fn iteratorTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
     const name = api.symbolName(api.typeSymbol(t)) orelse return null;
-    for ([_][]const u8{ "ArrayIterator", "MapIterator", "SetIterator", "RegExpStringIterator", "Generator" }) |known| {
+    for ([_][]const u8{ "ArrayIterator", "MapIterator", "SetIterator", "RegExpStringIterator", "Generator", "AsyncGenerator" }) |known| {
         if (!eql(name, known)) continue;
         if (!isLibInterface(g, t, name)) return null;
         const args = g.typeArguments(t);

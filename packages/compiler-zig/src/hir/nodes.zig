@@ -380,6 +380,7 @@ pub const GLOBAL_CALLS = keyof.table(GlobalCallInfo, .{
     .Array = .{ .arity = 1, .@"fn" = "jsrt_array_construct", .result = .array, .throws = true },
     .@"Array.from" = .{ .arity = 1, .@"fn" = "jsrt_array_from", .result = .array, .throws = true },
     .@"..." = .{ .arity = 1, .@"fn" = "jsrt_spread_operand", .result = .array, .throws = true },
+    .Symbol = .{ .arity = 1, .@"fn" = "jsrt_symbol_new", .result = .unknown, .throws = false },
 });
 pub const GlobalCallName = @TypeOf(GLOBAL_CALLS).Key;
 
@@ -455,14 +456,21 @@ pub const ArrayOp = struct {
 
 pub const ObjectStaticMethod = enum {
     assign,
+    create,
+    defineProperties,
+    defineProperty,
     entries,
     forInKeys,
     freeze,
     fromEntries,
+    getOwnPropertyDescriptor,
+    getOwnPropertyDescriptors,
     getOwnPropertyNames,
+    getPrototypeOf,
     hasOwn,
     isFrozen,
     keys,
+    setPrototypeOf,
     values,
 };
 
@@ -851,6 +859,7 @@ pub fn errorDescriptor(ctor: ErrorClass) []const u8 {
 const error_fields = [_]types.HField{
     .{ .name = "name", .type = H_STRING },
     .{ .name = "message", .type = H_STRING },
+    .{ .name = "cause", .type = hUnknown(false) },
 };
 
 const error_types = blk: {
@@ -873,7 +882,13 @@ pub fn errorHType(ctor: ErrorClass) *const HType {
     return error_types.getPtrConst(ctor);
 }
 
-pub const ErrorNew = struct { type: *const HType, span: Span, ctor: ErrorClass, arg: Expression };
+pub const ErrorNew = struct {
+    type: *const HType,
+    span: Span,
+    ctor: ErrorClass,
+    arg: Expression,
+    options: ?Expression = null,
+};
 
 /// The name is a string because there is no binding to point at, which is the condition modelled.
 pub const ReferenceErrorRead = struct { type: *const HType, span: Span, name: []const u8 };

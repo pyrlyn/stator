@@ -5,10 +5,11 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const timers = require("timers");
 console.log(timers.setTimeout === setTimeout, require("node:timers") === timers);
-const t = setTimeout(() => console.log("refreshed timer"), 5);
+// Delay well above check-phase jitter (ASan CI) so immediate always precedes this callback.
+const t = setTimeout(() => console.log("refreshed timer"), 100);
 t.refresh();
 const closed = setTimeout(() => console.log("never"), 1);
 closed.close();
 setImmediate(() => console.log("immediate"));
-setTimeout(() => console.log("second"), 10);
+setTimeout(() => console.log("second"), 200);
 console.log("sync");

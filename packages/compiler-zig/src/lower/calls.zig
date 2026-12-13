@@ -88,7 +88,7 @@ fn globalFunctionNode(l: *Lower, name: []const u8, args: []const Expression, spa
         .@"Array.from", .@"..." => if (created.* == .array) created else l.hArray(c.hUnknown(false)),
         .RegExp => c.H_REGEXP,
         .parseInt, .parseFloat => H_NUMBER,
-        .@"%ctor", .@"%proto", .@"%objectProto" => c.hUnknown(false),
+        .@"%ctor", .@"%proto", .@"%objectProto", .Symbol => c.hUnknown(false),
         .isNaN, .isFinite, .@"Number.isFinite", .@"Number.isNaN", .@"ArrayBuffer.isView" => H_BOOLEAN,
         else => created,
     };
@@ -500,7 +500,8 @@ pub fn lowerNew(l: *Lower, node: *Node, b: *Scope) E!Expression {
     const args = try lowerArguments(l, raw_args, b, null);
     if (gate_globals.errorCtorName(l.g, x.callee)) |ctor| {
         const arg = if (args.len > 0) args[0] else l.string(span, "");
-        return l.ex(.error_new, .{ .type = N.errorHType(ctor), .span = span, .ctor = ctor, .arg = arg });
+        const options: ?N.Expression = if (args.len > 1) args[1] else null;
+        return l.ex(.error_new, .{ .type = N.errorHType(ctor), .span = span, .ctor = ctor, .arg = arg, .options = options });
     }
     if (t.* == .uint8array or t.* == .arraybuffer) {
         const op = typedOpNode(l, if (t.* == .uint8array) .@"new Uint8Array" else .@"new ArrayBuffer", null, args, span);
@@ -707,7 +708,8 @@ fn lowerMemberCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
     };
     if (not_unknown and (gate_member.isStringReceiver(g, obj) or substitutedKind(l, obj, b) == .string)) if (std.meta.stringToEnum(N.StringOpName, name)) |op| return try lowerStringOp(l, obj, node, op, b);
     if ((c.eql(name, "next") or c.eql(name, "return") or c.eql(name, "throw")) and typeAt(l, obj, b).* == .iterator) {
-        if (!c.eql(name, "next") and !gate_member.isGeneratorReceiver(g, obj)) return l.internal(e, "STA4071", l.fmt("Iterator.{s} reached the lowering on a non-generator receiver", .{name}));
+        if (!c.eql(name, "next") and !gate_member.isIteratorProtocolGeneratorReceiver(g, obj))
+            return l.internal(e, "STA4071", l.fmt("Iterator.{s} reached the lowering on a non-generator receiver", .{name}));
         const target = try lowerExpression(l, obj, b);
         const span = l.span(node);
         const args = node.data.call.args;

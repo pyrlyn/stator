@@ -9,15 +9,25 @@
 
 static uint64_t symbol_counter;
 
+static bool string_has_ascii_prefix(jsrt_value v, const char *prefix) {
+  const uint32_t len = jsrt_string_length(v);
+  const size_t plen = strlen(prefix);
+  if ((size_t)len < plen) {
+    return false;
+  }
+  for (size_t i = 0; i < plen; i++) {
+    if (jsrt_string_char(v, (uint32_t)i) != (uint16_t)(unsigned char)prefix[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool jsrt_is_symbol(jsrt_value v) {
   if (!jsrt_is(v, JSRT_TAG_STRING)) {
     return false;
   }
-  /* Read the first three code units in place: a symbol is a string that starts with "__@". Going
-   * through a UTF-8 shape key would abort on a string holding U+0000 (STA2005), and every typeof
-   * or print of a plain string asks this question. */
-  const JSString *str = (const JSString *)jsrt_ptr(v);
-  return str->length >= 3 && str->data[0] == '_' && str->data[1] == '_' && str->data[2] == '@';
+  return string_has_ascii_prefix(v, "__@");
 }
 
 static const char *symbol_description(const char *payload) {
