@@ -710,6 +710,12 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       emitter.slotCount += 1;
       break;
     case 'collection-new':
+      if (expr.iterable !== undefined) {
+        emitter.callSlots.set(expr, emitter.slotCount);
+        emitter.slotCount += 1;
+        emitter.countExpression(expr.iterable);
+      }
+      break;
     case 'number-literal':
     case 'string-literal':
     case 'boolean-literal':

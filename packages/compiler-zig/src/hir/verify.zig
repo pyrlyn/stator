@@ -769,8 +769,11 @@ const Verifier = struct {
                 const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member;
                 try self.reportIf(!target_legal or t.* != .unknown, "dyn-field-access", "STA4059", span, "dynamic read of '{s}' with target '{s}' and result '{s}'", .{ node.field, target_type, t });
             },
-            .collection_new => |node| if (!isKind(t, node.collection)) {
-                try self.report("collection-new", "STA4053", span, "new {s} has type '{s}'", .{ @tagName(node.collection), t });
+            .collection_new => |node| {
+                if (!isKind(t, node.collection)) {
+                    try self.report("collection-new", "STA4053", span, "new {s} has type '{s}'", .{ @tagName(node.collection), t });
+                }
+                if (node.iterable) |iterable| try self.expression(iterable, scope);
             },
             .collection_op => |node| try self.collectionOp(node),
             .math_call => |node| {

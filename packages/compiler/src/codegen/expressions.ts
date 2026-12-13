@@ -1040,6 +1040,21 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
     }
 
     case 'collection-new':
+      if (expr.iterable !== undefined) {
+        const base = emitter.callSlots.get(expr);
+        if (base === undefined) {
+          throw new Error('collection-new from iterable was not registered during counting');
+        }
+        const parts: string[] = [];
+        const flushed = emitter.sequencePart(
+          parts,
+          expr.iterable,
+          expr.span,
+          (v) => `${emitter.slotAt(base)} = ${v}`,
+        );
+        const opCall = `jsrt_${expr.collection}_from_iterable(${emitter.slotAt(base)})`;
+        return emitter.finishOp(parts, base, opCall, expr.span, flushed, false);
+      }
       return expr.weak
         ? `jsrt_weak_collection_new(${expr.collection === 'map' ? 'true' : 'false'})`
         : `jsrt_${expr.collection}_new()`;

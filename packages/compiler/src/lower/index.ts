@@ -6868,12 +6868,22 @@ function lowerExpression(
     // A Map and a Set are allocated, not constructed: there is no descriptor to name and no
     // constructor to run, so the node carries which of the two it is and nothing else.
     if (type.kind === 'map' || type.kind === 'set') {
+      let iterable: Expression | undefined;
+      const [arg] = node.arguments ?? [];
+      if (arg !== undefined) {
+        const lowered = lowerExpression(arg, sourceFile, checker, bindings, diagnostics);
+        if (lowered === null) {
+          return null;
+        }
+        iterable = lowered;
+      }
       const created: CollectionNew = {
         kind: 'collection-new',
         type,
         span: nodeSpan(node, sourceFile),
         collection: type.kind,
         weak: frontendTypes.isWeakCollection(node, checker),
+        ...(iterable !== undefined && { iterable }),
       };
       return created;
     }
