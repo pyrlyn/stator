@@ -598,6 +598,8 @@ jobs:
         env:
           STATOR_COMPILE_JOBS: '2'
         run: pnpm exec vitest run packages/tests/unit/compile-jobs.test.ts
+      - name: statorc pack smoke (#359)
+        run: pnpm run test:pack
 
   # plan/T35: the goldens with gcc as the C compiler (`CC=gcc`), runtime archive included, so a
   # clang-only flag or a gcc-only warning in the runtime or the emitted C fails here. Not a

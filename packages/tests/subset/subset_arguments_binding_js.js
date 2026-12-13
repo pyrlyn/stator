@@ -1,7 +1,5 @@
 // @mode: js
-// @verdict: not-yet
-// @code: STA1202
-// @expected-fail: true
+// @verdict: dynamic
 // SUBSET.md: arguments binding
 
 function f() {

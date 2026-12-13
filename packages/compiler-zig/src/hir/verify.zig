@@ -698,6 +698,13 @@ const Verifier = struct {
                 const operand_type = node.operand.getType();
                 try self.reportIf(operand_type.* != .@"fn", "function-length", "STA4100", span, "function length needs a function operand, got '{s}'", .{operand_type});
             },
+            .arguments_length => {
+                try self.reportIf(!hTypeEquals(t, H_NUMBER), "arguments-length", "STA4100", span, "arguments.length must have type 'number', got '{s}'", .{t});
+            },
+            .arguments_element => |node| {
+                try self.expression(node.index, scope);
+                try self.reportIf(t.* != .unknown, "arguments-element", "STA4043", span, "arguments[…] must have unknown type, got '{s}'", .{t});
+            },
             .index_access => |node| try self.checkIndexable(node.target, node.index, "index-access"),
             .console_log => |node| {
                 const method = @tagName(node.method);
@@ -762,8 +769,11 @@ const Verifier = struct {
                 const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member;
                 try self.reportIf(!target_legal or t.* != .unknown, "dyn-field-access", "STA4059", span, "dynamic read of '{s}' with target '{s}' and result '{s}'", .{ node.field, target_type, t });
             },
-            .collection_new => |node| if (!isKind(t, node.collection)) {
-                try self.report("collection-new", "STA4053", span, "new {s} has type '{s}'", .{ @tagName(node.collection), t });
+            .collection_new => |node| {
+                if (!isKind(t, node.collection)) {
+                    try self.report("collection-new", "STA4053", span, "new {s} has type '{s}'", .{ @tagName(node.collection), t });
+                }
+                if (node.iterable) |iterable| try self.expression(iterable, scope);
             },
             .collection_op => |node| try self.collectionOp(node),
             .math_call => |node| {

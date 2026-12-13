@@ -262,6 +262,20 @@ export interface FunctionLength extends Node {
   readonly operand: Expression;
 }
 
+/** `arguments.length` inside a non-arrow function. Counts the caller's arguments, not `this`. */
+export interface ArgumentsLength extends Node {
+  readonly kind: 'arguments-length';
+  /** Index in `argv` where the first user argument lives (1 when a receiver parameter is present). */
+  readonly argvUserBase: number;
+}
+
+/** `arguments[i]` inside a non-arrow function. */
+export interface ArgumentsElement extends Node {
+  readonly kind: 'arguments-element';
+  readonly index: Expression;
+  readonly argvUserBase: number;
+}
+
 /** `[a, b, c]`. Elements are evaluated left to right, before the array exists. */
 export interface ArrayLiteral extends Node {
   readonly kind: 'array-literal';
@@ -648,6 +662,8 @@ export interface CollectionNew extends Node {
   readonly kind: 'collection-new';
   readonly collection: 'map' | 'set';
   readonly weak: boolean;
+  /** When present, the new collection is filled from this iterable (`new Map([...])`). */
+  readonly iterable?: Expression;
 }
 
 /** Every operation the subset performs on a Map or a Set.
@@ -2194,6 +2210,8 @@ export type Expression =
   | StringLength
   | ArrayLength
   | FunctionLength
+  | ArgumentsLength
+  | ArgumentsElement
   | ArrayLiteral
   | ArrayOp
   | JsonStringify
