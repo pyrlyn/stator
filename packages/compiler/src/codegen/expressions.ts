@@ -274,6 +274,19 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       return `jsrt_number((double)jsrt_closure_arity(${emitter.emitExpression(expr.operand)}))`;
     }
 
+    case 'arguments-length': {
+      const base = String(expr.argvUserBase);
+      return `jsrt_number((double)(argc > ${base} ? argc - ${base} : 0))`;
+    }
+
+    case 'arguments-element': {
+      const index =
+        expr.index.kind === 'number-literal'
+          ? String(expr.index.value)
+          : `(uint32_t)jsrt_number_value(${emitter.emitExpression(expr.index)})`;
+      return `jsrt_arg(argc, argv, ${expr.argvUserBase} + ${index})`;
+    }
+
     // Every console entry point returns `void` in C, but the call's JS value is `undefined` --
     // the verifier pins the HIR type to it. In VALUE position that gap is a hard error, not a
     // style question: `const r = console.log(x)` emitted `JSRT_LOCAL(0) = jsrt_print(...)` and
@@ -1255,7 +1268,9 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
                 ? GLOBAL_CALLS[expr.name].fn
                 : expr.kind === 'typed-op'
                   ? TYPED_OPS[expr.op].fn
-                  : `jsrt_object_${snakeCase(expr.method)}`;
+                  : expr.kind === 'object-static' && expr.method === 'create'
+                    ? 'jsrt_object_create_props'
+                    : `jsrt_object_${snakeCase(expr.method)}`;
       // Math takes immediates, so a lone argument has neither an order to fix nor anything to
       // keep rooted and nests directly. An Object walk always uses its slots (see counting).
       if (expr.kind === 'math-call' && emitter.callSlots.get(expr) === undefined) {

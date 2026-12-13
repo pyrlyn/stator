@@ -401,6 +401,8 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
         // replaces an expression with an equivalent one and does not run it; a pass that MOVES
         // work must consult the kind.
         inline .binary_op, .logical_op => |node, tag| return rewriteVariant(expr, tag, node, .{ .left, .right }, r),
+        .arguments_length => return expr,
+        inline .arguments_element => |node, tag| return rewriteVariant(expr, tag, node, .{.index}, r),
         inline .unary_op, .typeof, .string_length, .array_length, .function_length, .out_get => |node, tag| return rewriteVariant(expr, tag, node, .{.operand}, r),
         inline .delete_prop => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .key }, r),
         inline .conditional => |node, tag| return rewriteVariant(expr, tag, node, .{ .condition, .consequent, .alternate }, r),

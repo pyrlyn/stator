@@ -262,6 +262,20 @@ export interface FunctionLength extends Node {
   readonly operand: Expression;
 }
 
+/** `arguments.length` inside a non-arrow function. Counts the caller's arguments, not `this`. */
+export interface ArgumentsLength extends Node {
+  readonly kind: 'arguments-length';
+  /** Index in `argv` where the first user argument lives (1 when a receiver parameter is present). */
+  readonly argvUserBase: number;
+}
+
+/** `arguments[i]` inside a non-arrow function. */
+export interface ArgumentsElement extends Node {
+  readonly kind: 'arguments-element';
+  readonly index: Expression;
+  readonly argvUserBase: number;
+}
+
 /** `[a, b, c]`. Elements are evaluated left to right, before the array exists. */
 export interface ArrayLiteral extends Node {
   readonly kind: 'array-literal';
@@ -1047,14 +1061,21 @@ export interface ArrayOp extends Node {
  * compile-time refusal (`for (const k in 5)`) into a runtime abort. */
 export type ObjectStaticMethod =
   | 'assign'
+  | 'create'
+  | 'defineProperties'
+  | 'defineProperty'
   | 'entries'
   | 'forInKeys'
   | 'freeze'
   | 'fromEntries'
+  | 'getOwnPropertyDescriptor'
+  | 'getOwnPropertyDescriptors'
   | 'getOwnPropertyNames'
+  | 'getPrototypeOf'
   | 'hasOwn'
   | 'isFrozen'
   | 'keys'
+  | 'setPrototypeOf'
   | 'values';
 
 /** A call on the `Object` namespace. Arity is fixed per method by the gate's own table, so the
@@ -2187,6 +2208,8 @@ export type Expression =
   | StringLength
   | ArrayLength
   | FunctionLength
+  | ArgumentsLength
+  | ArgumentsElement
   | ArrayLiteral
   | ArrayOp
   | JsonStringify

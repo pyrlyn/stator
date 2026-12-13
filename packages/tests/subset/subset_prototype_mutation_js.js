@@ -1,7 +1,5 @@
 // @mode: js
-// @verdict: not-yet
-// @code: STA1204
-// @expected-fail: true
+// @verdict: dynamic
 // SUBSET.md: Prototype mutation: Object.setPrototypeOf(), __proto__ writes
 
 const obj = {};

@@ -213,18 +213,20 @@
   },
   "Object": {
     "assign": ["ts/object_builtins.ts"],
-    "create": [],
-    "defineProperty": [],
+    "create": ["js/object_create.js", "js/object_reflection.js"],
+    "defineProperty": ["js/define_property.js", "js/object_reflection.js"],
     "entries": ["ts/object_builtins.ts", "js/object_builtins.js"],
     "freeze": ["ts/object_freeze.ts", "js/object_freeze.js"],
     "fromEntries": ["ts/object_builtins.ts", "js/object_builtins.js"],
     "getOwnPropertyNames": ["ts/object_builtins.ts", "js/object_builtins.js"],
-    "getPrototypeOf": [],
+    "getPrototypeOf": ["js/object_create.js", "js/object_reflection.js"],
     "hasOwn": ["ts/object_builtins.ts", "js/object_builtins.js"],
     "isFrozen": ["ts/object_freeze.ts", "js/object_freeze.js"],
     "keys": ["ts/object_builtins.ts", "js/object_builtins.js"],
-    "setPrototypeOf": [],
-    "values": ["ts/object_builtins.ts", "js/object_builtins.js"]
+    "setPrototypeOf": ["js/object_reflection.js"],
+    "values": ["ts/object_builtins.ts", "js/object_builtins.js"],
+    "getOwnPropertyDescriptor": ["js/object_reflection.js"],
+    "getOwnPropertyDescriptors": ["js/object_reflection.js"]
   },
   "Map.prototype": {
     "clear": ["ts/maps.ts", "js/maps.js"],
@@ -276,7 +278,9 @@
   "Date": {
     "UTC": ["ts/date_builtins.ts", "js/date_builtins.js"],
     "parse": ["ts/date_builtins.ts", "js/date_builtins.js"],
-    "now": { "nondeterministic": "unit/date-clock.test.ts" }
+    "now": {
+      "nondeterministic": "unit/date-clock.test.ts"
+    }
   },
   "Date.prototype": {
     "getTime": ["ts/date_builtins.ts", "js/date_builtins.js"],

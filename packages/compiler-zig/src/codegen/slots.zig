@@ -190,6 +190,8 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
             if (helpers.unaryConverts(x)) try claimSlots(e, &e.temp_slots, x, 1);
             try e.countExpression(x.operand);
         },
+        .arguments_length => {},
+        .arguments_element => |x| try e.countExpression(x.index),
         inline .typeof, .string_length, .function_length, .out_get => |x| try e.countExpression(x.operand),
         .array_length => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{x.operand}),
         .conditional => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{ x.condition, x.consequent, x.alternate }),
