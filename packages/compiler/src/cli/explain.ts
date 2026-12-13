@@ -533,7 +533,12 @@ function isLiteralMapCtorIterable(expr: Expression): boolean {
       return false;
     }
     const [key, value] = entry.elements;
-    return key !== undefined && value !== undefined && !expressionHasUnknown(key) && !expressionHasUnknown(value);
+    return (
+      key !== undefined &&
+      value !== undefined &&
+      !expressionHasUnknown(key) &&
+      !expressionHasUnknown(value)
+    );
   });
 }
 
