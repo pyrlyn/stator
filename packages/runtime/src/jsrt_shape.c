@@ -129,7 +129,7 @@ bool jsrt_is_fixed_object(jsrt_value v) {
          cls != &jsrt_class_set && cls != &jsrt_class_weakmap && cls != &jsrt_class_weakset &&
          cls != &jsrt_class_regexp && cls != &jsrt_class_iterator &&
          cls != &jsrt_class_generator && !jsrt_class_is_uint8array(cls) &&
-         cls != &jsrt_class_arraybuffer && cls != &jsrt_class_accessor;
+         cls != &jsrt_class_arraybuffer && cls != &jsrt_class_accessor && cls != &jsrt_class_bigint;
 }
 
 JSRTDynObject *jsrt_fixed_extras(jsrt_value v) {
