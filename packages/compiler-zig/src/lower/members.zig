@@ -151,7 +151,18 @@ pub fn receiverIdentifier(l: *Lower, node: *const Node, b: *Scope) E!Expression 
 
 pub fn isClassInstance(l: *Lower, node: *Node, b: *Scope) bool {
     if (node.data == .identifier and classObjectOwner(l, node) != null) return false;
-    return H.classLayoutOf(expressions.typeAt(l, node, b)) != null;
+    return H.classLayoutOf(memberTargetType(l, node, b)) != null;
+}
+
+/// The type a member access sees on `node`. For `this` that is the receiver the enclosing method
+/// is bound to, not the checker's type: an object literal written straight into a call
+/// (`f({ m() { return this.n; } })`) binds its methods to the literal's own layout while the
+/// checker types `this` from the parameter's contextual type (`{}`, `any`).
+fn memberTargetType(l: *Lower, node: *Node, b: *Scope) *const HType {
+    if (node.data == .this_expr) {
+        if (b.get(RECEIVER)) |receiver| if (receiver.* == .object) return receiver;
+    }
+    return expressions.typeAt(l, node, b);
 }
 
 // ---- which class a generic receiver names
