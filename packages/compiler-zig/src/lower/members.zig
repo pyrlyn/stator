@@ -111,7 +111,7 @@ pub fn receiverTypeAt(l: *Lower, obj: *Node, b: *Scope) *const HType {
         const x = obj.data.prop_access;
         const name = propertyText(obj);
         const folds = (gate_globals.isGlobalMath(l.g, x.expr) and gate_globals.isMathConstant(name)) or gate_globals.numberConstant(l.g, obj) != null;
-        if (!folds and (targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, obj))) return c.hUnknown(false);
+        if (!folds and (targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, obj) or gt.isOrdinaryObjectOverflowMemberRead(l.g, obj))) return c.hUnknown(false);
     }
     return expressions.typeAt(l, obj, b);
 }
@@ -122,6 +122,7 @@ pub fn targetIsDynamic(l: *Lower, target: *Node, b: *Scope) bool {
         return receiver.* == .unknown;
     }
     return gt.isFunctionMemberRead(l.g, target) or gt.isUndeclaredMemberRead(l.g, target) or
+        (target.data == .prop_access and gt.isOrdinaryObjectOverflowMemberRead(l.g, target)) or
         gt.isDynamicShape(l.g, l.g.typeAt(target)) or expressions.typeAt(l, target, b).* == .unknown;
 }
 

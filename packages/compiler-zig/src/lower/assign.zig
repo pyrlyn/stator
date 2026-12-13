@@ -360,6 +360,7 @@ fn memberAssignment(l: *Lower, e: *Node, at: *Node, b: *Scope) E!?Statement {
         const write_has_get = if (write_priv) |p| members.privateAccessorHalves(p.owner, name).get else members.hasAccessorHalf(l, receiver, field, .get, b);
         place = try members.accessorPlace(l, owner, target, field, write_has_get, place_type, span, target_node);
     } else if (members.targetIsDynamic(l, receiver, b) or gt.isFunctionValueMember(l.g, receiver, name) or gt.isUndeclaredMemberRead(l.g, target_node) or
+        gt.isOrdinaryObjectOverflowMemberRead(l.g, target_node) or
         (target.getType().* == .array and c.eql(name, "length")))
     {
         place = .{

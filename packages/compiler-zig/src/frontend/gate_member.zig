@@ -368,6 +368,7 @@ fn gateShapeMember(g: *Gate, access: *Node, name: []const u8, is_callee: bool) R
         for (shape.object.fields) |f| if (eql(f.name, name)) return accept;
         for (shape.object.methods) |m| if (eql(m.name, name)) return globals.calleeOnlyMember(g, access, "a method");
         if (g.mode == .js and types.isUndeclaredMemberRead(g, access)) return accept;
+        if (g.mode == .js and types.isOrdinaryObjectOverflowMemberRead(g, access)) return accept;
         return g.notYet("a property that is not a field of the shape is not yet supported", 5);
     }
     if (types.isFunctionValueMember(g, receiver, name)) return call_.functionMemberResult(g);

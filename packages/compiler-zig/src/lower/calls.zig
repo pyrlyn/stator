@@ -253,7 +253,9 @@ pub fn lowerClassMemberRead(l: *Lower, target: Expression, field: []const u8, re
         return members.accessorCall(l, .get, owner, target, field, &.{}, typeAt(l, node, b), span, node);
     }
     const known: ?usize = if (t.* == .object) H.fieldSlot(&t.object, field) else null;
-    if (t.* == .unknown or (known == null and l.g.property(l.g.typeAt(receiver), field) == null)) {
+    if (t.* == .unknown or gt.isOrdinaryObjectOverflowMemberName(l.g, receiver, field) or
+        (known == null and l.g.property(l.g.typeAt(receiver), field) == null))
+    {
         return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = span, .target = target, .field = field });
     }
     const slot = try members.slotOf(l, target, field, node);
@@ -273,6 +275,7 @@ fn lowerDynMethodCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression
     const slot = H.callableFieldSlot(receiver, name);
     const function_member = gt.isFunctionValueMember(l.g, obj, name);
     const grown = gt.isUndeclaredMemberRead(l.g, e);
+    const overflow = gt.isOrdinaryObjectOverflowMemberRead(l.g, e);
     const call_apply = (c.eql(name, "call") or c.eql(name, "apply") or c.eql(name, "bind")) and (gate_globals.isPlainFunctionValue(l.g, obj) or l.g.callSignatures(l.g.typeAt(obj)).len > 0);
     const class_value = expressions.isClassValueReceiver(l, e);
     var field_value = false;
@@ -281,10 +284,10 @@ fn lowerDynMethodCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression
             if (c.eql(field.name, name) and (field.type.* == .null or field.type.* == .undefined or field.type.* == .unknown)) field_value = true;
         }
     }
-    if (receiver.* != .unknown and slot == null and !function_member and !grown and !call_apply and !field_value and !class_value) return null;
+    if (receiver.* != .unknown and slot == null and !function_member and !grown and !overflow and !call_apply and !field_value and !class_value) return null;
     const target = try lowerExpression(l, obj, b);
     const args = try lowerCallArguments(l, node, b);
-    const t = if (function_member or grown or call_apply or field_value or class_value) c.hUnknown(false) else typeAt(l, node, b);
+    const t = if (function_member or grown or overflow or call_apply or field_value or class_value) c.hUnknown(false) else typeAt(l, node, b);
     const span = l.span(node);
     if (slot) |s| return l.ex(.field_call, .{ .type = t, .span = span, .target = target, .field = name, .slot = @intCast(s), .args = args });
     return l.ex(.dyn_method_call, .{ .type = t, .span = span, .target = target, .method = name, .args = args, .not_function = notFunctionSubject(l, e) });

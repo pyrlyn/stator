@@ -399,6 +399,7 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
     if (H.callableFieldSlot(shape, name) != null) return accept;
     if (types.isFunctionValueMember(g, receiver, name)) return functionMemberResult(g);
     if (g.mode == .js and types.isUndeclaredMemberRead(g, callee)) return accept;
+    if (g.mode == .js and types.isOrdinaryObjectOverflowMemberRead(g, callee)) return accept;
     if (g.mode == .js and shape.* == .object and shape.object.namespace != true) {
         for (shape.object.fields) |field| {
             if (eql(field.name, name) and (field.type.* == .null or field.type.* == .undefined or field.type.* == .unknown)) return accept;

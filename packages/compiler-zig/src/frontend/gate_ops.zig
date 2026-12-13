@@ -171,7 +171,7 @@ fn isAssignableTarget(g: *Gate, node: *Node) bool {
         if (g.property(constraint, name) != null) return true;
     }
     if (types.isDynamicShape(g, receiver)) return true;
-    if (g.mode == .js and (types.isFunctionValueMember(g, x.expr, name) or types.isFunctionMemberRead(g, x.expr) or types.isUndeclaredMemberRead(g, node))) return true;
+    if (g.mode == .js and (types.isFunctionValueMember(g, x.expr, name) or types.isFunctionMemberRead(g, x.expr) or types.isUndeclaredMemberRead(g, node) or types.isOrdinaryObjectOverflowMemberRead(g, node))) return true;
     const shape = types.tsTypeToHType(g, receiver);
     return switch (shape.*) {
         .unknown => true,
