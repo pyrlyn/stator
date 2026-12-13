@@ -228,7 +228,7 @@ typedef enum { JSRT_HINT_DEFAULT, JSRT_HINT_NUMBER, JSRT_HINT_STRING } jsrt_hint
  * prototype's. The first call that answers a primitive wins; a method that is not callable is
  * skipped; when neither answers a primitive the result is Node's `TypeError: Cannot convert
  * object to primitive value`. A Date's default hint is `string` (§21.4.4.45). There is no
- * `Symbol.toPrimitive`: symbols are STA1212 (Phase 5), so no object can carry one.
+ * `Symbol.toPrimitive` on a symbol value is not modeled; symbols are primitive `__@` strings.
  *
  * User code runs here, so the answer may be an exception: it is left pending and the value is
  * `undefined`, which the caller must not use before checking jsrt_pending(). */
@@ -252,6 +252,10 @@ jsrt_value jsrt_global_is_nan(jsrt_value v);
 jsrt_value jsrt_global_is_finite(jsrt_value v);
 jsrt_value jsrt_number_is_finite(jsrt_value v);
 jsrt_value jsrt_number_is_nan(jsrt_value v);
+
+bool jsrt_is_symbol(jsrt_value v);
+jsrt_value jsrt_symbol_new(jsrt_value description);
+jsrt_value jsrt_symbol_to_string(jsrt_value sym);
 
 /* Builtin constructors and prototypes as values (jsrt_builtin_values.c, docs/VALUE.md §4.24). */
 jsrt_value jsrt_builtin_ctor(const char *name);
@@ -819,6 +823,14 @@ jsrt_value jsrt_object_assign(jsrt_value target, jsrt_value source);
 jsrt_value jsrt_object_freeze(jsrt_value v);
 jsrt_value jsrt_object_is_frozen(jsrt_value v);
 
+jsrt_value jsrt_object_create_props(jsrt_value proto, jsrt_value props);
+jsrt_value jsrt_object_define_property(jsrt_value obj, jsrt_value key, jsrt_value desc);
+jsrt_value jsrt_object_define_properties(jsrt_value obj, jsrt_value props);
+jsrt_value jsrt_object_get_own_property_descriptor(jsrt_value obj, jsrt_value key);
+jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj);
+jsrt_value jsrt_object_get_prototype_of(jsrt_value obj);
+jsrt_value jsrt_object_set_prototype_of(jsrt_value obj, jsrt_value proto);
+
 /* JSON.stringify (§25.5.2), single-argument form — runtime/src/jsrt_print.c, with the rest of
  * stringification. Non-finite numbers and -0 serialize per spec ("null", "0"); a cycle or a
  * top-level undefined aborts loudly (STA2005 pattern) because the spec's answers — TypeError and
@@ -900,6 +912,7 @@ bool jsrt_instanceof_ctor(jsrt_value obj, jsrt_value ctor);
  * and the absence of a stack trace) are recorded. */
 #define JSRT_ERROR_SLOT_NAME 0u
 #define JSRT_ERROR_SLOT_MESSAGE 1u
+#define JSRT_ERROR_SLOT_CAUSE 2u
 
 extern const JSRTClass jsrt_class_error;
 extern const JSRTClass jsrt_class_type_error;
@@ -913,15 +926,19 @@ const JSRTClass *jsrt_error_class(const char *name);
 /* `new <cls>(message)`. `message` is already a value because the caller may have one that is not a
  * C string; jsrt_throw_error is the convenience for the runtime's own literal messages. */
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message);
+/* `super(message)` on a user class extending a builtin error: initialize `name`/`message` on an
+ * instance the subclass constructor already allocated. `name` is the receiver's class spelling. */
+jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message);
+jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options);
 void jsrt_throw_error(const JSRTClass *cls, const char *message);
 /* Throws `ReferenceError: <name> is not defined` and answers undefined so an expression
  * position has a value; the caller checks jsrt_pending() and unwinds (plan.md §8 step 2a(c)). */
 jsrt_value jsrt_reference_error(const char *name);
 
 /* True for exactly the five standard error classes -- pointer compares, NOT the parent walk
- * `jsrt_instanceof` does. A user class cannot extend one today (`extends` anything but a class
- * declaration is STA1214), and if that ever lands the subclass's layout is its own, so slots
- * 0/1 below would be the wrong read; exact match keeps `jsrt_error_to_string` honest. */
+ * `jsrt_instanceof` does. A user subclass of Error keeps its own descriptor (with `parent`
+ * linking to a standard class), so the compare stays on the builtin descriptors only and
+ * `jsrt_error_to_string` keeps using slots 0/1 on exactly those five layouts. */
 static inline bool jsrt_is_error(jsrt_value v) {
   if (!jsrt_is(v, JSRT_TAG_OBJECT)) {
     return false;
@@ -985,6 +1002,8 @@ extern const JSRTClass jsrt_class_weakset;
 
 jsrt_value jsrt_map_new(void);
 jsrt_value jsrt_set_new(void);
+jsrt_value jsrt_map_from_iterable(jsrt_value iterable);
+jsrt_value jsrt_set_from_iterable(jsrt_value iterable);
 /* `new WeakMap()` (map) or `new WeakSet()`: a JSRTMap whose `set`/`add` throws a TypeError on a
  * non-object key (docs/VALUE.md §4.22). */
 jsrt_value jsrt_weak_collection_new(bool map);
@@ -1067,6 +1086,7 @@ jsrt_value jsrt_iterator_match_all_new(jsrt_value str, jsrt_value matcher);
  * that error too: driving one needs a callback into compiled code per step, which is the
  * Phase-8 dynamic tier, not this dispatch (a statically-known one stays STA1214). */
 jsrt_value jsrt_get_iterator(jsrt_value value);
+jsrt_value jsrt_iterator_result(jsrt_value value, bool done);
 jsrt_value jsrt_iterator_next(jsrt_value it, jsrt_value sent);
 bool jsrt_iterator_step(jsrt_value it, jsrt_value *out);
 /* IteratorClose for `for...of` (plan.md §8 step 34): a `break`, `return` or `throw` out of the
@@ -1907,6 +1927,38 @@ static inline bool jsrt_is_generator(jsrt_value v) {
   return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_generator;
 }
 
+/* ---------------------------------------------------- async generators */
+
+typedef struct JSRTAsyncGenerator JSRTAsyncGenerator;
+typedef void (*JSRTAgResume)(JSRTAsyncGenerator *self, jsrt_value sent, bool err);
+
+struct JSRTAsyncGenerator {
+  const JSRTClass *cls;
+  JSRTEnv *env;
+  JSRTAgResume resume;
+  uint32_t state;
+  uint8_t inject;
+  bool awaiting;
+  jsrt_value queue;
+  uint8_t status;
+};
+
+extern const JSRTClass jsrt_class_async_generator;
+
+jsrt_value jsrt_async_generator_new(JSRTEnv *env, JSRTAgResume resume);
+void jsrt_ag_yield(JSRTAsyncGenerator *self, jsrt_value value);
+void jsrt_ag_await(JSRTAsyncGenerator *self, jsrt_value awaited);
+void jsrt_ag_body_return(JSRTAsyncGenerator *self, jsrt_value value);
+void jsrt_ag_body_throw(JSRTAsyncGenerator *self, jsrt_value reason);
+jsrt_value jsrt_ag_enqueue(jsrt_value gen, uint8_t mode, jsrt_value value);
+bool jsrt_generator_member(jsrt_value gen, const char *key, jsrt_value *out);
+jsrt_value jsrt_protocol_next(jsrt_value it, jsrt_value sent);
+jsrt_value jsrt_protocol_close(jsrt_value it, jsrt_value value);
+jsrt_value jsrt_protocol_throw(jsrt_value it, jsrt_value value);
+static inline bool jsrt_is_async_generator(jsrt_value v) {
+  return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_async_generator;
+}
+
 /* ------------------------------------------------------------- typeof */
 
 /* The string ECMA-262's `typeof` produces, as a C literal with static storage.
@@ -1936,6 +1988,7 @@ jsrt_value jsrt_typeof(jsrt_value v);
 jsrt_value jsrt_check_number(jsrt_value v, const char *where);
 jsrt_value jsrt_check_string(jsrt_value v, const char *where);
 jsrt_value jsrt_check_boolean(jsrt_value v, const char *where);
+jsrt_value jsrt_check_bigint(jsrt_value v, const char *where);
 /* A `Uint8Array` extern argument (docs/FFI.md §2): the one non-primitive check, because the
  * emitter reads the view's layout straight after it. */
 jsrt_value jsrt_check_uint8array(jsrt_value v, const char *where);

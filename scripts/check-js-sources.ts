@@ -42,6 +42,9 @@ function isExempt(path: string): boolean {
   if (path.startsWith('packages/tests/differential/')) return true;
   // stator-transpiler checker fixtures: inputs its differential tests feed to tsc and to stator-transpiler.
   if (path.startsWith('packages/transpiler/tests/fixtures/')) return true;
+  if (path.startsWith('packages/transpiler/tests/emit/fixtures/')) return true;
+  // npm bin shim for published `statorc` (packages/compiler/package.json); not runtime logic.
+  if (path === 'packages/compiler/bin/stator.js') return true;
   if (path === 'packages/tests/leak/keys.js') return true;
   // stator-engine's JavaScript bench programs, run as-is by Node and by the engine.
   if (path.startsWith('packages/tests/engine/bench/')) return true;

@@ -275,6 +275,19 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       return `jsrt_number((double)jsrt_closure_arity(${emitter.emitExpression(expr.operand)}))`;
     }
 
+    case 'arguments-length': {
+      const base = String(expr.argvUserBase);
+      return `jsrt_number((double)(argc > ${base} ? argc - ${base} : 0))`;
+    }
+
+    case 'arguments-element': {
+      const index =
+        expr.index.kind === 'number-literal'
+          ? String(expr.index.value)
+          : `(uint32_t)jsrt_number_value(${emitter.emitExpression(expr.index)})`;
+      return `jsrt_arg(argc, argv, ${expr.argvUserBase} + ${index})`;
+    }
+
     // Every console entry point returns `void` in C, but the call's JS value is `undefined` --
     // the verifier pins the HIR type to it. In VALUE position that gap is a hard error, not a
     // style question: `const r = console.log(x)` emitted `JSRT_LOCAL(0) = jsrt_print(...)` and
@@ -451,10 +464,10 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       // throw takes the same pending path.
       const step =
         expr.op === 'next'
-          ? 'jsrt_iterator_next'
+          ? 'jsrt_protocol_next'
           : expr.op === 'return'
-            ? 'jsrt_generator_close'
-            : 'jsrt_generator_throw';
+            ? 'jsrt_protocol_close'
+            : 'jsrt_protocol_throw';
       emitter.appendLine(
         `${emitter.slotAt(base)} = ${step}(${emitter.slotAt(base)}, ${emitter.slotAt(base + 1)});`,
         expr.span,
@@ -1028,6 +1041,21 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
     }
 
     case 'collection-new':
+      if (expr.iterable !== undefined) {
+        const base = emitter.callSlots.get(expr);
+        if (base === undefined) {
+          throw new Error('collection-new from iterable was not registered during counting');
+        }
+        const parts: string[] = [];
+        const flushed = emitter.sequencePart(
+          parts,
+          expr.iterable,
+          expr.span,
+          (v) => `${emitter.slotAt(base)} = ${v}`,
+        );
+        const opCall = `jsrt_${expr.collection}_from_iterable(${emitter.slotAt(base)})`;
+        return emitter.finishOp(parts, base, opCall, expr.span, flushed, false);
+      }
       return expr.weak
         ? `jsrt_weak_collection_new(${expr.collection === 'map' ? 'true' : 'false'})`
         : `jsrt_${expr.collection}_new()`;
@@ -1046,7 +1074,6 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
 
     // A single-operand runtime walk: the argument rides in its rooted slot across the call.
     case 'date-new':
-    case 'error-new':
     case 'json-parse':
     case 'json-stringify':
     case 'promise-static': {
@@ -1071,12 +1098,8 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
           ? `jsrt_promise_${expr.method}`
           : expr.kind === 'date-new'
             ? 'jsrt_date_from_value'
-            : expr.kind === 'error-new'
-              ? 'jsrt_error_new'
-              : `jsrt_json_${expr.kind === 'json-parse' ? 'parse' : 'stringify'}`;
-      // The only one of these that names a DESCRIPTOR as well as its operand: the error class is
-      // a runtime constant, not an emitted one, so it rides in front of the rooted slot.
-      const leading = expr.kind === 'error-new' ? `&${errorDescriptor(expr.ctor)}, ` : '';
+            : `jsrt_json_${expr.kind === 'json-parse' ? 'parse' : 'stringify'}`;
+      const leading = '';
       const opCall = `${runtimeCall}(${leading}${emitter.slotAt(base)})`;
       return emitter.finishOp(
         parts,
@@ -1086,6 +1109,32 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
         flushed,
         expr.kind === 'json-stringify',
       );
+    }
+
+    case 'error-new': {
+      const base = emitter.callSlots.get(expr);
+      if (base === undefined) {
+        throw new Error('error-new call was not registered during counting');
+      }
+      const parts: string[] = [];
+      let flushed = emitter.sequencePart(
+        parts,
+        expr.arg,
+        expr.span,
+        (v) => `${emitter.slotAt(base)} = ${v}`,
+      );
+      const optionsSlot = expr.options === undefined ? 'JSRT_UNDEFINED' : emitter.slotAt(base + 1);
+      if (expr.options !== undefined) {
+        flushed =
+          emitter.sequencePart(
+            parts,
+            expr.options,
+            expr.span,
+            (v) => `${emitter.slotAt(base + 1)} = ${v}`,
+          ) || flushed;
+      }
+      const opCall = `jsrt_error_new_ex(&${errorDescriptor(expr.ctor)}, ${emitter.slotAt(base)}, ${optionsSlot})`;
+      return emitter.finishOp(parts, base, opCall, expr.span, flushed, false);
     }
 
     case 'promise-construct': {
@@ -1235,7 +1284,9 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
                 ? GLOBAL_CALLS[expr.name].fn
                 : expr.kind === 'typed-op'
                   ? TYPED_OPS[expr.op].fn
-                  : `jsrt_object_${snakeCase(expr.method)}`;
+                  : expr.kind === 'object-static' && expr.method === 'create'
+                    ? 'jsrt_object_create_props'
+                    : `jsrt_object_${snakeCase(expr.method)}`;
       // Math takes immediates, so a lone argument has neither an order to fix nor anything to
       // keep rooted and nests directly. An Object walk always uses its slots (see counting).
       if (expr.kind === 'math-call' && emitter.callSlots.get(expr) === undefined) {
@@ -1293,7 +1344,10 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       if (!emitter.inAsync) {
         throw new Error('await outside an async function; the gate should have caught it');
       }
-      const at = emitter.emitPark(expr, `jsrt_await(_jsrt_self, ${emitter.suspendSlot(expr)});`);
+      const park = emitter.inAsyncGenerator
+        ? `jsrt_ag_await(_jsrt_self, ${emitter.suspendSlot(expr)});`
+        : `jsrt_await(_jsrt_self, ${emitter.suspendSlot(expr)});`;
+      const at = emitter.emitPark(expr, park);
       // A rejected awaited promise resumes with its reason: put it back in the pending cell so
       // an enclosing try -- or this unit's own pad -- treats it exactly like a `throw`.
       emitter.appendLine(
@@ -1318,10 +1372,10 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       if (!emitter.inGenerator) {
         throw new Error('yield outside a generator; the gate should have caught it');
       }
-      const at = emitter.emitPark(
-        expr,
-        `jsrt_generator_yield(_jsrt_self, ${emitter.suspendSlot(expr)});`,
-      );
+      const park = emitter.inAsyncGenerator
+        ? `jsrt_ag_yield(_jsrt_self, ${emitter.suspendSlot(expr)});`
+        : `jsrt_generator_yield(_jsrt_self, ${emitter.suspendSlot(expr)});`;
+      const at = emitter.emitPark(expr, park);
       emitter.appendLine(`if (_jsrt_self->inject == JSRT_GEN_INJECT_THROW) {`, expr.span);
       emitter.indent++;
       emitter.appendLine('_jsrt_self->inject = JSRT_GEN_INJECT_NONE;', expr.span);
@@ -1581,6 +1635,9 @@ export function methodIdOrNull(emitter: Emitter, entry: VtableEntry): number | n
 
 export function baseDescriptor(emitter: Emitter, cls: ClassDeclaration, id: number): string {
   if (cls.base === undefined) {
+    if (cls.builtinParent !== undefined) {
+      return `&${errorDescriptor(cls.builtinParent)}`;
+    }
     // The parent walk `instanceof` and method lookup do then reaches the builtin's descriptor,
     // which is what makes a subclass instance a `Uint8Array` everywhere the runtime asks.
     return cls.view === true ? '&jsrt_class_uint8array' : 'NULL';

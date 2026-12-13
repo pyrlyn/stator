@@ -175,10 +175,14 @@ const ObjectStaticShape = struct { arity: u8, result: ObjectStaticResult };
 /// The arity is the gate's, restated because the verifier trusts no earlier stage.
 fn objectStaticShape(method: nodes.ObjectStaticMethod) ObjectStaticShape {
     return switch (method) {
-        .assign => .{ .arity = 2, .result = .unknown },
+        .assign, .create, .defineProperties, .setPrototypeOf => .{ .arity = 2, .result = .unknown },
+        .defineProperty => .{ .arity = 3, .result = .unknown },
         .entries, .values => .{ .arity = 1, .result = .array },
         .forInKeys, .getOwnPropertyNames, .keys => .{ .arity = 1, .result = .strings },
-        .freeze, .fromEntries => .{ .arity = 1, .result = .unknown },
+        .freeze, .fromEntries, .getOwnPropertyDescriptor, .getOwnPropertyDescriptors, .getPrototypeOf => .{
+            .arity = if (method == .getOwnPropertyDescriptor) 2 else 1,
+            .result = .unknown,
+        },
         .hasOwn => .{ .arity = 2, .result = .boolean },
         .isFrozen => .{ .arity = 1, .result = .boolean },
     };
@@ -698,6 +702,13 @@ const Verifier = struct {
                 const operand_type = node.operand.getType();
                 try self.reportIf(operand_type.* != .@"fn", "function-length", "STA4100", span, "function length needs a function operand, got '{s}'", .{operand_type});
             },
+            .arguments_length => {
+                try self.reportIf(!hTypeEquals(t, H_NUMBER), "arguments-length", "STA4100", span, "arguments.length must have type 'number', got '{s}'", .{t});
+            },
+            .arguments_element => |node| {
+                try self.expression(node.index, scope);
+                try self.reportIf(t.* != .unknown, "arguments-element", "STA4043", span, "arguments[…] must have unknown type, got '{s}'", .{t});
+            },
             .index_access => |node| try self.checkIndexable(node.target, node.index, "index-access"),
             .console_log => |node| {
                 const method = @tagName(node.method);
@@ -759,11 +770,17 @@ const Verifier = struct {
                 const target_type = node.target.getType();
                 const is_array = target_type.* == .array;
                 const array_member = is_array and (std.mem.eql(u8, node.field, "length") or isArrayOp(node.field));
-                const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member;
-                try self.reportIf(!target_legal or t.* != .unknown, "dyn-field-access", "STA4059", span, "dynamic read of '{s}' with target '{s}' and result '{s}'", .{ node.field, target_type, t });
+                const iterator_proto = target_type.* == .iterator and
+                    (std.mem.eql(u8, node.field, "next") or std.mem.eql(u8, node.field, "return") or std.mem.eql(u8, node.field, "throw"));
+                const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member or iterator_proto;
+                const result_ok = t.* == .unknown or iterator_proto;
+                try self.reportIf(!target_legal or !result_ok, "dyn-field-access", "STA4059", span, "dynamic read of '{s}' with target '{s}' and result '{s}'", .{ node.field, target_type, t });
             },
-            .collection_new => |node| if (!isKind(t, node.collection)) {
-                try self.report("collection-new", "STA4053", span, "new {s} has type '{s}'", .{ @tagName(node.collection), t });
+            .collection_new => |node| {
+                if (!isKind(t, node.collection)) {
+                    try self.report("collection-new", "STA4053", span, "new {s} has type '{s}'", .{ @tagName(node.collection), t });
+                }
+                if (node.iterable) |iterable| try self.expression(iterable, scope);
             },
             .collection_op => |node| try self.collectionOp(node),
             .math_call => |node| {
@@ -827,7 +844,7 @@ const Verifier = struct {
             .regexp_op => |node| try self.regexpOp(node),
             .date_new => try self.reportIf(t.* != .date, "date-new", "STA4092", span, "new Date results in '{s}', not a Date", .{t}),
             .error_new => |node| {
-                // Pinned against the whole layout because `jsrt_error_new` writes slots by index.
+                // Pinned against the whole layout because `jsrt_error_new_ex` writes slots by index.
                 if (!hTypeEquals(t, nodes.errorHType(node.ctor))) {
                     const ctor = @tagName(node.ctor);
                     try self.report("error-new", "STA4095", span, "new {s} results in '{s}', not the {s} layout", .{ ctor, t, ctor });

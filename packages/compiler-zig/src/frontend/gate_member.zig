@@ -294,7 +294,9 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         return g.notYet("a member read through a class object is not yet supported", 5);
     }
     if (hir(g, receiver).* == .iterator) {
-        return if (is_callee and (eql(name, "next") or eql(name, "return") or eql(name, "throw")))
+        const proto = eql(name, "next") or eql(name, "return") or eql(name, "throw");
+        if (proto and isIteratorProtocolGeneratorReceiver(g, receiver) and !is_callee) return accept;
+        return if (is_callee and proto)
             accept
         else
             g.notYet(g.fmt("Iterator.{s} as a value is not yet supported", .{name}), 5);
@@ -436,10 +438,16 @@ pub fn gateForOf(g: *Gate, statement: *Node) Result {
     if (api.isIdentifier(initializer)) return accept;
     if (initializer.data != .var_list) return g.notYet("for-of over a member or pattern target is not yet supported", 5);
     const declarations = initializer.data.var_list.decls;
-    if (declarations.len == 0 or !api.isIdentifier(declarations[0].data.var_decl.name)) {
-        return g.notYet("destructuring in a for-of binding is not yet supported", 6);
+    if (declarations.len == 0) return g.notYet("destructuring in a for-of binding is not yet supported", 6);
+    const binding = declarations[0].data.var_decl.name;
+    if (api.isIdentifier(binding)) return accept;
+    if (g.mode == .js) {
+        switch (binding.data) {
+            .array_pattern, .object_pattern => return accept,
+            else => {},
+        }
     }
-    return accept;
+    return g.notYet("destructuring in a for-of binding is not yet supported", 6);
 }
 
 pub fn isStringReceiver(g: *Gate, expression: *Node) bool {
@@ -469,6 +477,14 @@ pub fn isMatchReceiver(g: *Gate, expression: *Node) bool {
 
 pub fn isGeneratorReceiver(g: *Gate, expression: *Node) bool {
     return isDeclaredBuiltin(g, expression, &.{"Generator"});
+}
+
+pub fn isAsyncGeneratorReceiver(g: *Gate, expression: *Node) bool {
+    return isDeclaredBuiltin(g, expression, &.{"AsyncGenerator"});
+}
+
+pub fn isIteratorProtocolGeneratorReceiver(g: *Gate, expression: *Node) bool {
+    return isGeneratorReceiver(g, expression) or isAsyncGeneratorReceiver(g, expression);
 }
 
 pub fn isVarDeclarationList(list: *const Node) bool {

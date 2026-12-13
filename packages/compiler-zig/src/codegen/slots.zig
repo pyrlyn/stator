@@ -99,14 +99,18 @@ pub fn countBindings(e: *Emitter, statements: []const Statement) Error!void {
             .super_call => |s| {
                 // Partial on purpose: a base the collection has not seen yet keeps no reservation
                 // for a call that never happens, and a base with a constructor keeps today's.
-                for (e.classes.items) |class| {
-                    if (!std.mem.eql(u8, class.name, s.class_name)) continue;
-                    if (class.ctor != null) {
-                        try claimSlots(e, &e.call_slots, s, 1 + s.args.len);
-                        try e.countExpression(s.receiver);
-                        for (s.args) |arg| try e.countExpression(arg);
+                var reserve = s.builtin_ctor != null;
+                if (!reserve) {
+                    for (e.classes.items) |class| {
+                        if (!std.mem.eql(u8, class.name, s.class_name)) continue;
+                        reserve = class.ctor != null;
+                        break;
                     }
-                    break;
+                }
+                if (reserve) {
+                    try claimSlots(e, &e.call_slots, s, 1 + s.args.len);
+                    try e.countExpression(s.receiver);
+                    for (s.args) |arg| try e.countExpression(arg);
                 }
             },
             .class_declaration => |s| {
@@ -190,6 +194,8 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
             if (helpers.unaryConverts(x)) try claimSlots(e, &e.temp_slots, x, 1);
             try e.countExpression(x.operand);
         },
+        .arguments_length => {},
+        .arguments_element => |x| try e.countExpression(x.index),
         inline .typeof, .string_length, .function_length, .out_get => |x| try e.countExpression(x.operand),
         .array_length => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{x.operand}),
         .conditional => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{ x.condition, x.consequent, x.alternate }),
@@ -279,7 +285,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
                 }
             }
         },
-        inline .date_new, .error_new, .json_parse, .json_stringify, .promise_static => |x| try countOne(e, x, x.arg),
+        .error_new => |x| {
+            try claimSlots(e, &e.call_slots, x, if (x.options != null) 2 else 1);
+            try e.countExpression(x.arg);
+            if (x.options) |opts| try e.countExpression(opts);
+        },
+        inline .date_new, .json_parse, .json_stringify, .promise_static => |x| try countOne(e, x, x.arg),
         inline .await, .yield => |x| try countSuspend(e, x, x.value),
         .promise_construct => |x| try countOne(e, x, x.executor),
         inline .date_components, .date_static, .global_call, .object_static, .typed_op => |x| try e.countRooted(x, null, x.args),
@@ -295,7 +306,12 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         },
         inline .dyn_field_access, .get_iterator => |x| try claimThenCount(e, &e.temp_slots, x, 1, &.{x.target}),
         .regexp_literal => |x| try claimSlots(e, &e.call_slots, x, 1),
-        .collection_new,
+        .collection_new => |x| {
+            if (x.iterable) |iterable| {
+                try claimSlots(e, &e.call_slots, x, 1);
+                try e.countExpression(iterable);
+            }
+        },
         .number_literal,
         .string_literal,
         .boolean_literal,

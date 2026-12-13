@@ -1,6 +1,6 @@
 import * as ts from 'typescript';
 import { syntaxKindSet } from './syntax-kinds.ts';
-import { ERROR_CLASSES, errorHType } from '../hir/nodes.ts';
+import { ERROR_CLASSES, errorHType, type ErrorClass } from '../hir/nodes.ts';
 import type { HField, HType } from '../hir/types.ts';
 import {
   ambiguousStarExports,
@@ -355,6 +355,7 @@ function classTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
   // (`value: number | undefined` for `class Sub extends Box<number>`). Ordinary chains ground
   // nothing and read exactly what they read before.
   const heritage = heritageSubstitution(declaration, checker);
+  const errorFamily = chain.some((c) => heritageBuiltinBase(c, checker) !== undefined);
   const claimed = new Set<string>();
   for (const ancestor of chain) {
     // An expression leaf has no declared instance type of its own (its inner name, if any,
@@ -381,6 +382,12 @@ function classTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
         : undefined;
       const name = owner === undefined ? rawName : privateSlotName(owner, rawName);
       if (at === undefined || claimed.has(name) || (view && at.getSourceFile().isDeclarationFile)) {
+        continue;
+      }
+      // The lib `Error` interface declares `stack` and `cause`, which this runtime does not
+      // model as slots (same reason `isDynamicShape` maps the five standard interfaces to a
+      // fixed layout). A user class extending a builtin error inherits only `name`/`message`.
+      if (errorFamily && (rawName === 'stack' || rawName === 'cause')) {
         continue;
       }
       claimed.add(name);
@@ -457,16 +464,23 @@ function chainBaseNames(
   declaration: ts.ClassDeclaration | ts.ClassExpression,
   checker: ts.TypeChecker,
 ): string[] {
-  return (
-    chain
-      .slice(0, -1)
-      .reverse()
-      // Bases stay declarations, except through `extends C` on a bound expression (plan.md §8
-      // step 12(d)), which names its descriptor by binding. An unbound base has no descriptor
-      // and answers `''`, filtered below like an incomplete tuple.
-      .map((c) => baseDescriptorName(c, declaration, checker))
-      .filter((n) => n !== '')
-  );
+  const names = chain
+    .slice(0, -1)
+    .reverse()
+    // Bases stay declarations, except through `extends C` on a bound expression (plan.md §8
+    // step 12(d)), which names its descriptor by binding. An unbound base has no descriptor
+    // and answers `''`, filtered below like an incomplete tuple.
+    .map((c) => baseDescriptorName(c, declaration, checker))
+    .filter((n) => n !== '');
+  const root = chain[0];
+  const rootBuiltin = root === undefined ? undefined : heritageBuiltinBase(root, checker);
+  if (rootBuiltin !== undefined) {
+    if (rootBuiltin !== 'Error') {
+      names.push(rootBuiltin);
+    }
+    names.push('Error');
+  }
+  return names;
 }
 
 /** Whether the root of `declaration`'s chain extends the global `Uint8Array` (plan/T11.6a): such
@@ -476,9 +490,32 @@ export function extendsUint8Array(
   checker: ts.TypeChecker,
 ): boolean {
   const root = ancestry(declaration, checker)[0];
-  const clause = root?.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword);
-  const expression = clause?.types[0]?.expression;
+  const expression = extendsExpression(root);
   return expression !== undefined && isGlobalNamed(expression, checker, 'Uint8Array');
+}
+
+/** The standard error constructor this class's `extends` clause names, when it names one directly.
+ * Only the heritage clause is read: a user `class TypeError` stays on the ordinary class path. */
+export function heritageBuiltinBase(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): ErrorClass | undefined {
+  const expression = extendsExpression(declaration);
+  if (expression === undefined) {
+    return undefined;
+  }
+  return ERROR_CLASSES.find((name) => isGlobalNamed(expression, checker, name));
+}
+
+/** Whether the declaration has a layout parent: another class in the program or a builtin error. */
+export function hasDeclaredBase(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  return (
+    baseClassOf(declaration, checker) !== undefined ||
+    heritageBuiltinBase(declaration, checker) !== undefined
+  );
 }
 
 /** Whether `node` is the bare identifier `name` bound only by declaration files: the global, not a
@@ -953,12 +990,20 @@ export function ancestry(
  * expression (`extends C` on `const C = class …`) grounds to the expression the same way an
  * alias does (plan.md §8 step 12(d)). Anything else -- a call, a
  * static field holding a class, a `let` -- resolves nowhere. */
+function extendsExpression(
+  declaration: ts.ClassDeclaration | ts.ClassExpression | undefined,
+): ts.Expression | undefined {
+  const clause = declaration?.heritageClauses?.find(
+    (h) => h.token === ts.SyntaxKind.ExtendsKeyword,
+  );
+  return clause?.types[0]?.expression;
+}
+
 export function baseClassOf(
   declaration: ts.ClassDeclaration | ts.ClassExpression,
   checker: ts.TypeChecker,
 ): ts.ClassDeclaration | ts.ClassExpression | undefined {
-  const clause = declaration.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword);
-  const expression = clause?.types[0]?.expression;
+  const expression = extendsExpression(declaration);
   if (expression === undefined) {
     return undefined;
   }
@@ -1718,6 +1763,34 @@ export function isUndeclaredMemberRead(expr: ts.Expression, checker: ts.TypeChec
     ts.isPropertyAccessExpression(expr) &&
     !ts.isPrivateIdentifier(expr.name) &&
     isUndeclaredMember(expr.expression, expr.name.text, checker)
+  );
+}
+
+/** A non-class object shape whose OWN layout omits `name` (including names the checker inherited
+ * from `Object.prototype`). In js mode these read and write through the overflow table. */
+export function isOrdinaryObjectOverflowMemberName(
+  receiver: ts.Expression,
+  name: string,
+  checker: ts.TypeChecker,
+): boolean {
+  const type = checker.getTypeAtLocation(receiver);
+  const shape = tsTypeToHType(type, checker);
+  if (shape.kind !== 'object' || shape.namespace === true || classLikeOf(type) !== undefined) {
+    return false;
+  }
+  return !shape.fields.some((field) => field.name === name);
+}
+
+/** Whether `expr` reads an ordinary-object overflow member (see
+ * `isOrdinaryObjectOverflowMemberName`). */
+export function isOrdinaryObjectOverflowMember(
+  expr: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  return (
+    ts.isPropertyAccessExpression(expr) &&
+    !ts.isPrivateIdentifier(expr.name) &&
+    isOrdinaryObjectOverflowMemberName(expr.expression, expr.name.text, checker)
   );
 }
 

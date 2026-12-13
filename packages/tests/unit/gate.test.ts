@@ -74,6 +74,7 @@ test('for-of and for-in report distinctly from the for loop they are not', () =>
     [],
   );
   assert.deepEqual(codesFor('const s = Symbol("id");'), ['STA1212']);
+  assert.deepEqual(codesFor('const s = Symbol("id");', 'js'), []);
   assert.deepEqual(codesFor('for (const x in {}) { }'), []);
   assert.deepEqual(codesFor('for (let i: number = 0; i < 1; i++) { }'), []);
 });
@@ -300,6 +301,9 @@ test('the global functions land as callees only, each refused by name otherwise'
   assert.deepEqual(codesFor('const f = Array.from;\nconsole.log(f([]));'), ['STA1214']);
   assert.deepEqual(codesFor('const f = Array.isArray;\nconsole.log(f([]));'), ['STA1214']);
   assert.deepEqual(codesFor('console.log(typeof Symbol);'), ['STA1212']);
+  assert.deepEqual(codesFor('console.log(typeof Symbol);', 'js'), []);
+  assert.deepEqual(codesFor('const s = Symbol("id");\nconsole.log(typeof s);', 'js'), []);
+  assert.deepEqual(codesFor('console.log(Symbol.iterator);', 'js'), ['STA1212']);
   // A user binding that shadows the name is an ordinary call.
   assert.deepEqual(
     codesFor(

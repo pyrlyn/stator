@@ -1,7 +1,7 @@
 // @mode: js
-// @verdict: not-yet
-// @code: STA1212
-// SUBSET.md: Symbol primitive
+// @verdict: dynamic
+// SUBSET.md: Symbol primitive (js mode)
 
 const sym = Symbol("id");
+console.log(typeof sym);
 export { sym };

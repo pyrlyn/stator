@@ -143,6 +143,14 @@ pub fn lowerFunctionWith(l: *Lower, node: *Node, b: *Scope, receiver: ?*const HT
         const src = l.ident(inner.get(item.tmp) orelse c.hUnknown(false), span, item.tmp);
         l.a_appendAll(&unpacked, try patterns.lowerBindingPattern(l, item.name, src, .let, item.name, inner));
     }
+    const track_arguments_argv = f.kind != .arrow;
+    if (track_arguments_argv) {
+        const argv_user_base: u32 = if (effective != null) 1 else 0;
+        l.arguments_argv_bases.append(l.a, argv_user_base) catch c.oom();
+    }
+    defer if (track_arguments_argv) {
+        _ = l.arguments_argv_bases.pop();
+    };
     var body = try lowerFunctionBody(l, f.body, inner, node);
     if (unpacked.items.len != 0) {
         l.a_appendAll(&unpacked, body.statements);

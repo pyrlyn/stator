@@ -28,7 +28,8 @@ See `docs/REVIEW.md` for the code.
 - **#369** Vite 8.4.1. Merged 2026-12-09 as `ea8ceb5bc027dfde7030729ab7769bfb5bc210b2`.
 - **#366** ZGC source API (`955f9f8`), CI no longer reading `SKIP_CI_TESTS`, the interpreter archive independent of the release runtime, and the Zig lowering the live zigdiff suite counts. Merged 2026-12-09 as `693b2e6781fd82a9d1f421a58e4164ad4679a1f2`. CI run [48388521006](https://github.com/pyrlyn/stator/actions/runs/48388521006) is green, test steps included. No review threads. No missing upstream zgc API.
 
-Issues #358 and #339 are not open work anymore: the workflows run the test steps, and the zig suites job ran in that green CI. The issues themselves may still be open.
+Issues #358 and #339 close on the correctness-gate PR: Zig suites run in CI (#339, merged earlier as
+#343/#366); the gate job records that every correctness suite executed (#358).
 
 ## P0
 

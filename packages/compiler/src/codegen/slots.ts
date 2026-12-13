@@ -165,7 +165,10 @@ export function countBindings(emitter: Emitter, statements: readonly Statement[]
         // class-declaration emission): reserving argv slots for a call that never happens roots
         // slots nothing writes. The lookup is partial on purpose -- a base the collection has
         // not seen yet keeps the reservation, which is today's behavior, never less.
-        if (emitter.classes.find((c) => c.name === stmt.className)?.ctor !== undefined) {
+        if (
+          stmt.builtinCtor !== undefined ||
+          emitter.classes.find((c) => c.name === stmt.className)?.ctor !== undefined
+        ) {
           // The same contiguous, rooted argv every call uses: receiver in slot zero, then the
           // base constructor's arguments. It is a CALL, so every operand must be reachable across
           // the allocations the later ones may perform.
@@ -333,6 +336,11 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
     case 'string-length':
     case 'function-length':
       emitter.countExpression(expr.operand);
+      break;
+    case 'arguments-length':
+      break;
+    case 'arguments-element':
+      emitter.countExpression(expr.index);
       break;
     // One rooted slot for the answer: the length read can throw (a statically-typed array
     // that arrives as something else degrades to the dynamic read, plan.md §8 step 20), so
@@ -564,13 +572,21 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
     // `new Date(x)` is the same shape: the argument (a string, or another Date) must stay
     // reachable across the JSRTDate allocation.
     case 'date-new':
-    case 'error-new':
     case 'json-parse':
     case 'json-stringify':
       emitter.callSlots.set(expr, emitter.slotCount);
       emitter.slotCount += 1;
       emitter.countExpression(expr.arg);
       break;
+    case 'error-new': {
+      emitter.callSlots.set(expr, emitter.slotCount);
+      emitter.slotCount += expr.options === undefined ? 1 : 2;
+      emitter.countExpression(expr.arg);
+      if (expr.options !== undefined) {
+        emitter.countExpression(expr.options);
+      }
+      break;
+    }
     // One rooted slot for the awaited value: it has to survive the subscribe allocation on the
     // way out, and it holds the resumed result on the way back in. The state number is assigned
     // here too, because the dispatch switch is emitted ahead of the labels it jumps to.
@@ -713,6 +729,12 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       emitter.slotCount += 1;
       break;
     case 'collection-new':
+      if (expr.iterable !== undefined) {
+        emitter.callSlots.set(expr, emitter.slotCount);
+        emitter.slotCount += 1;
+        emitter.countExpression(expr.iterable);
+      }
+      break;
     case 'number-literal':
     case 'string-literal':
     case 'boolean-literal':

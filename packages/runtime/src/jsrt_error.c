@@ -25,18 +25,18 @@
 
 /* Shared by every error class: the layout is identical, so one field list serves all of them and
  * the slot indices below are true for any error whatever its class. */
-static const char *const error_fields[] = {"name", "message"};
+static const char *const error_fields[] = {"name", "message", "cause"};
 
 /* `parent` is the whole of the subclassing. Error is the root; each standard subclass points at it,
  * which is the prototype chain as far as `instanceof` — the only question asked of it — can see. */
-const JSRTClass jsrt_class_error = {"Error", 2, error_fields, NULL, 0, NULL, NULL, NULL, NULL};
-const JSRTClass jsrt_class_type_error = {"TypeError", 2, error_fields, &jsrt_class_error,
+const JSRTClass jsrt_class_error = {"Error", 3, error_fields, NULL, 0, NULL, NULL, NULL, NULL};
+const JSRTClass jsrt_class_type_error = {"TypeError", 3, error_fields, &jsrt_class_error,
                                          0,           NULL,          NULL, NULL, NULL};
-const JSRTClass jsrt_class_range_error = {"RangeError", 2, error_fields, &jsrt_class_error,
+const JSRTClass jsrt_class_range_error = {"RangeError", 3, error_fields, &jsrt_class_error,
                                           0,            NULL,          NULL, NULL, NULL};
-const JSRTClass jsrt_class_reference_error = {"ReferenceError", 2,    error_fields,
+const JSRTClass jsrt_class_reference_error = {"ReferenceError", 3,    error_fields,
                                               &jsrt_class_error, 0, NULL, NULL, NULL, NULL};
-const JSRTClass jsrt_class_syntax_error = {"SyntaxError", 2, error_fields, &jsrt_class_error,
+const JSRTClass jsrt_class_syntax_error = {"SyntaxError", 3, error_fields, &jsrt_class_error,
                                            0,             NULL,          NULL, NULL, NULL};
 
 /* The name -> descriptor map `jsrt_instanceof_builtin` needs. A linear walk over five entries: the
@@ -64,17 +64,41 @@ const JSRTClass *jsrt_error_class(const char *name) {
  * §20.5.1.1 step 3 says `undefined` becomes the EMPTY string and everything else goes through
  * ToString, so `new Error(undefined).message.length` is 0 (it used to abort on the length
  * assertion) and `new Error(42).message` is "42" (it used to store the number in a string slot). */
+static jsrt_value error_cause_from_options(jsrt_value options) {
+  if (options == JSRT_UNDEFINED) {
+    return JSRT_UNDEFINED;
+  }
+  return jsrt_get_prop(options, "cause", NULL);
+}
+
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message) {
-  JSRT_FRAME(3);
+  return jsrt_error_new_ex(cls, message, JSRT_UNDEFINED);
+}
+
+jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options) {
+  JSRT_FRAME(4);
   JSRT_LOCAL(0) = jsrt_string_from_utf8(cls->name, strlen(cls->name));
   JSRT_LOCAL(2) = message == JSRT_UNDEFINED ? jsrt_string_from_utf8("", 0) : jsrt_to_string(message);
+  JSRT_LOCAL(3) = error_cause_from_options(options);
   JSRT_LOCAL(1) = jsrt_object_new(cls);
   JSRTObject *object = jsrt_as_object(JSRT_LOCAL(1));
   object->fields[JSRT_ERROR_SLOT_NAME] = JSRT_LOCAL(0);
   object->fields[JSRT_ERROR_SLOT_MESSAGE] = JSRT_LOCAL(2);
+  object->fields[JSRT_ERROR_SLOT_CAUSE] = JSRT_LOCAL(3);
   const jsrt_value error = JSRT_LOCAL(1);
   JSRT_FRAME_POP();
   return error;
+}
+
+jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message) {
+  JSRT_FRAME(2);
+  JSRTObject *object = jsrt_as_object(receiver);
+  JSRT_LOCAL(0) = jsrt_string_from_utf8(object->cls->name, strlen(object->cls->name));
+  JSRT_LOCAL(1) = message == JSRT_UNDEFINED ? jsrt_string_from_utf8("", 0) : jsrt_to_string(message);
+  object->fields[JSRT_ERROR_SLOT_NAME] = JSRT_LOCAL(0);
+  object->fields[JSRT_ERROR_SLOT_MESSAGE] = JSRT_LOCAL(1);
+  JSRT_FRAME_POP();
+  return receiver;
 }
 
 void jsrt_throw_error(const JSRTClass *cls, const char *message) {
