@@ -147,6 +147,11 @@
     "stderr": ["ts/node_process.ts"],
     "stdout": ["ts/node_process.ts", "js/node_process.js"]
   },
+  "url": {
+    "URL": ["ts/node_url.ts"],
+    "fileURLToPath": ["ts/node_url.ts"],
+    "pathToFileURL": ["ts/node_url.ts"]
+  },
   "timers": {
     "clearImmediate": ["ts/node_timers.ts"],
     "clearInterval": ["ts/node_timers.ts"],

@@ -18,7 +18,7 @@ for the module and expected to pass under Stator, from
 `packages/tests/node-suite/expectations.json`, which `pnpm run test:node-suite` holds to the
 truth (plan.md §11c T11.7).
 
-**Total: 128 / 2370 members covered (5%) across 58 modules.**
+**Total: 131 / 2370 members covered (6%) across 58 modules.**
 **Slice N1 (`tsc`): 33 / 37 (89%).**
 **Node tests: 2 / 17 selected files pass.**
 
@@ -74,7 +74,7 @@ truth (plan.md §11c T11.7).
 | [`node:tls`](#nodetls) | 0 | 44 | 0% | 1 | 0 |  |
 | [`node:trace_events`](#nodetrace_events) | 0 | 2 | 0% | 0 | 0 |  |
 | [`node:tty`](#nodetty) | 0 | 12 | 0% | 6 | 0 |  |
-| [`node:url`](#nodeurl) | 0 | 61 | 0% | 141 | 0 |  |
+| [`node:url`](#nodeurl) | 3 | 61 | 5% | 141 | 0 |  |
 | [`node:util`](#nodeutil) | 0 | 53 | 0% | 42 | 0 |  |
 | [`node:util/types`](#nodeutiltypes) | 0 | 43 | 0% | 0 | 0 |  |
 | [`node:v8`](#nodev8) | 0 | 42 | 0% | 5 | 0 |  |
@@ -2592,11 +2592,11 @@ truth (plan.md §11c T11.7).
 
 ### node:url
 
-<details><summary><code>node:url</code> — 0 / 61 (0%)</summary>
+<details><summary><code>node:url</code> — 3 / 61 (5%)</summary>
 
 | Member | Kind | Covered | Corpus | tsc |
 | --- | --- | --- | --- | --- |
-| `URL` | class | — | 108 |  |
+| `URL` | class | ✅ | 108 |  |
 | `URL.canParse` | static | — |  |  |
 | `URL.createObjectURL` | static | — |  |  |
 | `URL.parse` | static | — |  |  |
@@ -2649,11 +2649,11 @@ truth (plan.md §11c T11.7).
 | `Url.prototype.resolveObject` | method | — |  |  |
 | `domainToASCII` | function | — |  |  |
 | `domainToUnicode` | function | — |  |  |
-| `fileURLToPath` | function | — | 17 |  |
+| `fileURLToPath` | function | ✅ | 17 |  |
 | `fileURLToPathBuffer` | function | — |  |  |
 | `format` | function | — |  |  |
 | `parse` | function | — |  |  |
-| `pathToFileURL` | function | — | 15 |  |
+| `pathToFileURL` | function | ✅ | 15 |  |
 | `resolve` | function | — |  |  |
 | `resolveObject` | function | — |  |  |
 | `urlToHttpOptions` | function | — |  |  |
