@@ -34,7 +34,7 @@ const char *jsrt_type_name(jsrt_value v) {
     case JSRT_TAG_INT32:
       return "number";
     case JSRT_TAG_STRING:
-      return "string";
+      return jsrt_is_symbol(v) ? "symbol" : "string";
     /* A closure is an object to jsrt_is_object and to every operation in this runtime; `typeof`
      * is the one place the language separates callable from not. */
     case JSRT_TAG_CLOSURE:

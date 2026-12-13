@@ -12115,6 +12115,8 @@ function globalFunctionNode(
     case 'Number.isNaN':
     case 'ArrayBuffer.isView':
       return globalCallNode(name, args, H_BOOLEAN, span);
+    case 'Symbol':
+      return globalCallNode(name, args, hUnknown(false), span);
   }
 }
 
