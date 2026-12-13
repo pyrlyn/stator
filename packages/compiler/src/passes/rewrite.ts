@@ -320,6 +320,13 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
   switch (expr.kind) {
     // Leaves: a literal has no children, and an identifier's only content is its name.
     // A regexp literal carries TEXT, not expressions: there is nothing inside it to rewrite.
+    case 'collection-new': {
+      if (expr.iterable === undefined) {
+        return expr;
+      }
+      const iterable = sub(expr.iterable);
+      return iterable === expr.iterable ? expr : { ...expr, iterable };
+    }
     case 'regexp-literal':
     case 'number-literal':
     case 'string-literal':
@@ -327,9 +334,6 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
     case 'null-literal':
     case 'undefined-literal':
     case 'identifier':
-    case 'collection-new':
-    // Carries a NAME, not an expression -- there is no binding to point at, which is the condition
-    // it models. Nothing inside to rewrite.
     case 'reference-error':
     case 'type-error':
       return expr;

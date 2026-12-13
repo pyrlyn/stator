@@ -485,7 +485,16 @@ pub fn lowerNew(l: *Lower, node: *Node, b: *Scope) E!Expression {
         return globalFunctionNode(l, name, args, l.span(node), t);
     };
     if (t.* == .map or t.* == .set) {
-        return l.ex(.collection_new, .{ .type = t, .span = l.span(node), .collection = if (t.* == .map) .map else .set, .weak = isWeakCollection(l, node) });
+        var iterable: ?Expression = null;
+        const args = api.nodes(raw_args);
+        if (args.len > 0) iterable = try lowerExpression(l, args[0], b);
+        return l.ex(.collection_new, .{
+            .type = t,
+            .span = l.span(node),
+            .collection = if (t.* == .map) .map else .set,
+            .weak = isWeakCollection(l, node),
+            .iterable = iterable,
+        });
     }
     const span = l.span(node);
     const args = try lowerArguments(l, raw_args, b, null);

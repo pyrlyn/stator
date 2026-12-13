@@ -337,6 +337,13 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         .object_literal => |x| return emitObjectLiteral(e, x),
         .dyn_object_literal => |x| return emitDynObjectLiteral(e, x),
         .collection_new => |x| {
+            if (x.iterable) |iterable| {
+                const base = e.call_slots.get(x) orelse return e.fail("collection-new from iterable was not registered during counting", .{});
+                var parts: Parts = .empty;
+                const flushed = try e.sequenceAssign(&parts, iterable, x.span, base);
+                const op_call = try e.fmt("jsrt_{s}_from_iterable({s})", .{ @tagName(x.collection), try e.slotAt(base) });
+                return e.finishOp(&parts, base, op_call, x.span, flushed, false);
+            }
             if (x.weak) return e.fmt("jsrt_weak_collection_new({s})", .{if (x.collection == .map) "true" else "false"});
             return e.fmt("jsrt_{s}_new()", .{@tagName(x.collection)});
         },

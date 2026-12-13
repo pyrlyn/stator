@@ -5712,12 +5712,18 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   if (collection !== undefined) {
     // An argument is an ITERABLE of entries -- `new Map([['a', 1]])` -- and iterating one is the
     // Symbol.iterator protocol, not a constructor detail.
-    return node.arguments === undefined || node.arguments.length === 0
-      ? { kind: 'accept' }
-      : notYet(
-          `constructing a ${collectionName(collection)} from an iterable is not yet supported`,
-          5,
-        );
+    const args = node.arguments ?? [];
+    if (args.length === 0) {
+      return { kind: 'accept' };
+    }
+    const [first] = args;
+    if (args.length === 1 && first !== undefined && !ts.isSpreadElement(first)) {
+      return { kind: 'accept' };
+    }
+    return notYet(
+      `constructing a ${collectionName(collection)} from an iterable is not yet supported`,
+      5,
+    );
   }
   if (isGlobalPromise(node.expression, checker)) {
     const args = node.arguments ?? [];

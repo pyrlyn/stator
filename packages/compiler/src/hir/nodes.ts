@@ -662,6 +662,8 @@ export interface CollectionNew extends Node {
   readonly kind: 'collection-new';
   readonly collection: 'map' | 'set';
   readonly weak: boolean;
+  /** When present, the new collection is filled from this iterable (`new Map([...])`). */
+  readonly iterable?: Expression;
 }
 
 /** Every operation the subset performs on a Map or a Set.
