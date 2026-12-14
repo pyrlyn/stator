@@ -25,12 +25,6 @@ static jsrt_value key_string(const char *key) {
   return jsrt_string_from_utf8(key, strlen(key));
 }
 
-/* Private class names occupy slots for direct `#name` access, but they are not properties in the
- * ordinary property-key namespace.  The fixed-shape descriptor stores them alongside public
- * fields, so every reflective walk must filter them out.  A public field cannot start with `#` in
- * the subset: computed/string-literal class names are rejected by the frontend gate. */
-static bool is_private_field(const char *key) { return key[0] == '#'; }
-
 static bool reject_nullish_object(jsrt_value v) {
   if (jsrt_is_nullish(v)) {
     jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
@@ -132,7 +126,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
     const bool declared = i < fixed_count;
     const JSRTShape *link = declared || links == NULL ? NULL : links[i - fixed_count];
     const uint32_t slot = link != NULL ? link->offset : fixed_order[i];
-    const char *key = link != NULL ? link->key : fixed->cls->fields[slot];
+    const char *key = link != NULL ? link->key : jsrt_fixed_own_key(fixed->cls, slot);
     jsrt_value value = link != NULL && slots != NULL ? slots[slot] : fixed->fields[slot];
     /* An accessor's value is what its getter RETURNS: Object.values and Object.entries perform a
      * [[Get]], while Object.keys needs only the key and must not call anything. jsrt_get_prop is
@@ -248,10 +242,11 @@ jsrt_value jsrt_object_has_own(jsrt_value v, jsrt_value key) {
     return jsrt_bool(jsrt_has_prop_value(v, key));
   }
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-    if (is_private_field(fixed->cls->fields[i]) || jsrt_error_slot_absent(fixed, i)) {
+    const char *own = jsrt_fixed_own_key(fixed->cls, i);
+    if (own == NULL || jsrt_error_slot_absent(fixed, i)) {
       continue;
     }
-    if (jsrt_string_equals(key_string(fixed->cls->fields[i]), key)) {
+    if (jsrt_string_equals(key_string(own), key)) {
       return JSRT_TRUE;
     }
   }
@@ -481,8 +476,8 @@ void jsrt_spread_order_src(uint32_t *order, uint32_t *count, uint32_t cap, jsrt_
   }
   const JSRTObject *fixed = jsrt_as_object(src);
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-    const char *key = fixed->cls->fields[jsrt_class_key_slot(fixed->cls, i)];
-    if (key != NULL && !is_private_field(key)) {
+    const char *key = jsrt_fixed_own_key(fixed->cls, jsrt_class_key_slot(fixed->cls, i));
+    if (key != NULL) {
       uint32_t slot = 0;
       if (dst_slot_of(dc, key, &slot)) {
         order_append(order, count, cap, slot);
@@ -611,20 +606,12 @@ jsrt_value jsrt_dynobj_spread(jsrt_value dst, jsrt_value src) {
   const JSRTObject *fixed = jsrt_as_object(src);
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
     const uint32_t slot = jsrt_class_key_slot(fixed->cls, i);
-    const char *key = fixed->cls->fields[slot];
-    if (key == NULL || jsrt_error_slot_hidden(fixed->cls, slot)) {
-      continue;
-    }
-    /* A method on an object literal IS an own enumerable property (plan.md §8 step 12c S-C):
-     * its bound closure rides a `#method:`-prefixed hidden slot, which every reflective walk
-     * filters -- but a spread copies own keys, so the closure is stored as data under the
-     * unprefixed name, exactly as a dynamic literal's own method entry does. The closure keeps
-     * its construction-site environment with the call-site receiver, which is what makes
-     * `this` answer the copy. Any other `#` slot is a `#private` field: storage, not a
-     * property, and never copied. */
-    if (strncmp(key, "#method:", 8) == 0) {
-      jsrt_set_prop(dst, key + 8, fixed->fields[slot], NULL);
-    } else if (!is_private_field(key)) {
+    /* An object literal's method is copied as data under its own name, exactly as a dynamic
+     * literal's own method entry is (plan.md §8 step 12c S-C); the closure keeps its
+     * construction-site environment with the call-site receiver, which is what makes `this`
+     * answer the copy. A class method and a `#private` field are not own properties. */
+    const char *key = jsrt_fixed_own_key(fixed->cls, slot);
+    if (key != NULL && !jsrt_error_slot_hidden(fixed->cls, slot)) {
       jsrt_set_prop(dst, key, fixed->fields[slot], NULL);
     }
   }
@@ -675,8 +662,8 @@ static jsrt_value own_property_slot(jsrt_value obj, const char *key, bool *found
   if (jsrt_is(obj, JSRT_TAG_OBJECT) && !jsrt_is_dynobj(obj)) {
     const JSRTObject *fixed = jsrt_as_object(obj);
     for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-      if (!is_private_field(fixed->cls->fields[i]) && !jsrt_error_slot_absent(fixed, i) &&
-          strcmp(fixed->cls->fields[i], key) == 0) {
+      const char *own = jsrt_fixed_own_key(fixed->cls, i);
+      if (own != NULL && !jsrt_error_slot_absent(fixed, i) && strcmp(own, key) == 0) {
         *found = true;
         return fixed->fields[i];
       }

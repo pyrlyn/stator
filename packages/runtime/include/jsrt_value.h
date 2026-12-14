@@ -579,6 +579,10 @@ bool jsrt_key_is_array_index(const char *key, uint32_t *value);
  * (key_order) sequence. `#private` slots are not properties and are already filtered out, so
  * `*count_out` is the visible key count. The returned slot array is malloc-owned by the caller. */
 uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out);
+/* The name slot `slot` of a fixed layout is visible under as an own property: the field's name,
+ * an object literal method's name for its hidden `#method:` slot, or NULL for a slot that is
+ * storage only (a `#private` field, a class method's closure). */
+const char *jsrt_fixed_own_key(const JSRTClass *cls, uint32_t slot);
 
 /* A shape key from a JS string: an interned immortal NUL-terminated UTF-8 copy, the lifetime the
  * shape table already gives every key it STORES. A second intern of the same bytes returns the
