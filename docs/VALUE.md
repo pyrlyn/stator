@@ -549,9 +549,14 @@ per method per object and turn every call into an indirect one.
 The exception is a method on an OBJECT LITERAL that captures (plan.md §8 step 36): one shared
 function cannot close over each evaluation's own environment, so every method of a literal rides
 in a hidden trailing slot, bound at construction over the definition environment. The slot names
-start with `#`, so every reflective walk (`jsrt_fixed_key_order`, `hasOwn`, the spread-order
-walks, print) already filters them -- exactly like a `#private` field -- and a stored key order
-covers them so the runtime never walks past its end. A method that captures nothing stores the
+start with `#method:`, and `jsrt_fixed_own_key` is the one place every reflective walk
+(`jsrt_fixed_key_order`, `hasOwn`, the spread and spread-order walks, print) asks what a slot is
+called: a literal's method IS an own enumerable property (ECMA-262 §13.2.5.5), so its slot answers
+the method's name and `Object.keys`, `for-in`, `Object.assign` and `console.log` list it in written
+position, where a `#private` field answers nothing. A class's capturing method rides the same kind
+of slot but lives on the prototype, so the descriptor's method table, which names every method the
+class declares, keeps it hidden. A stored key order covers the slots so the runtime never walks
+past its end. A method that captures nothing stores the
 shared constant, so identity (`o.m === o.m`) is unchanged; a method that captures stores a fresh
 closure per evaluation, so two `counter()` calls read two different `n`s. The call loads the
 instance's closure and still passes the receiver as argument zero. Class instances keep the

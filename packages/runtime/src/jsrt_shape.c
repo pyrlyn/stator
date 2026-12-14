@@ -63,6 +63,35 @@ bool jsrt_key_is_array_index(const char *key, uint32_t *value) {
  * are jsrt_alloc.zig. What stays here is property SEMANTICS over that table: inline caches,
  * accessors, the fixed-layout fallbacks and every TypeError the language names. */
 
+static int32_t method_index(const JSRTClass *cls, const char *key) {
+  if (cls->method_names == NULL || cls->methods == NULL) {
+    return -1;
+  }
+  for (uint32_t i = 0; i < cls->method_count; i++) {
+    if (cls->method_names[i] != NULL && strcmp(cls->method_names[i], key) == 0) {
+      return (int32_t)i;
+    }
+  }
+  return -1;
+}
+
+const char *jsrt_fixed_own_key(const JSRTClass *cls, uint32_t slot) {
+  const char *key = cls->fields != NULL && slot < cls->field_count ? cls->fields[slot] : NULL;
+  if (key == NULL || key[0] != '#') {
+    return key;
+  }
+  /* An object literal's method IS an own enumerable property (ECMA-262 §13.2.5.5
+   * PropertyDefinitionEvaluation defines it on the object): its bound closure rides a hidden
+   * `#method:<name>` slot. A class method is not -- it lives on the prototype -- and a class's
+   * capturing method rides the same kind of slot, so the descriptor's method table, which names
+   * every method the class declares, tells the two apart. Any other `#` slot is a `#private`
+   * field: storage, not a property. */
+  if (strncmp(key, "#method:", 8) == 0 && method_index(cls, key + 8) < 0) {
+    return key + 8;
+  }
+  return NULL;
+}
+
 /* Whether slot `a` enumerates before slot `b` of the same fixed layout. Canonical array-index
  * keys come first in ascending numeric order; ordinary keys never move relative to each other,
  * so the sort below is stable by construction and needs no tie-breaker (two distinct canonical
@@ -70,8 +99,8 @@ bool jsrt_key_is_array_index(const char *key, uint32_t *value) {
 static bool fixed_before(const JSRTClass *cls, uint32_t a, uint32_t b) {
   uint32_t ai = 0;
   uint32_t bi = 0;
-  const bool a_is_index = jsrt_key_is_array_index(cls->fields[a], &ai);
-  const bool b_is_index = jsrt_key_is_array_index(cls->fields[b], &bi);
+  const bool a_is_index = jsrt_key_is_array_index(jsrt_fixed_own_key(cls, a), &ai);
+  const bool b_is_index = jsrt_key_is_array_index(jsrt_fixed_own_key(cls, b), &bi);
   if (a_is_index != b_is_index) {
     return a_is_index;
   }
@@ -89,10 +118,9 @@ uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out) {
   if (cls->fields != NULL) {
     for (uint32_t i = 0; i < n; i++) {
       const uint32_t slot = jsrt_class_key_slot(cls, i);
-      const char *key = slot < n ? cls->fields[slot] : NULL;
-      /* `#private` slots are storage, not properties -- every reflective walk filters them,
-       * and the filter lives here once rather than in each caller. */
-      if (key != NULL && key[0] != '#' && !jsrt_error_slot_hidden(cls, slot)) {
+      /* Hidden slots are storage, not properties -- every reflective walk filters them, and the
+       * filter lives here once rather than in each caller. */
+      if (jsrt_fixed_own_key(cls, slot) != NULL && !jsrt_error_slot_hidden(cls, slot)) {
         order[m++] = slot;
       }
     }
@@ -247,7 +275,18 @@ static bool fixed_set(jsrt_value obj, const char *key, jsrt_value value) {
 
 static bool fixed_has(jsrt_value obj, const char *key) {
   const int32_t slot = fixed_slot(obj, key);
-  return slot >= 0 && !jsrt_error_slot_absent(jsrt_as_object(obj), (uint32_t)slot);
+  if (slot >= 0) {
+    return !jsrt_error_slot_absent(jsrt_as_object(obj), (uint32_t)slot);
+  }
+  /* An object literal's own method, under the name its hidden slot answers. */
+  const JSRTClass *cls = jsrt_as_object(obj)->cls;
+  for (uint32_t i = 0; i < cls->field_count; i++) {
+    const char *own = jsrt_fixed_own_key(cls, i);
+    if (own != NULL && own != cls->fields[i] && strcmp(own, key) == 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /* Own keys on a fixed layout: declared slots, methods and accessor halves, then overflow extras. */
@@ -722,18 +761,6 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
 }
 
 /* `key`'s index in a class's method table, or -1. */
-static int32_t method_index(const JSRTClass *cls, const char *key) {
-  if (cls->method_names == NULL || cls->methods == NULL) {
-    return -1;
-  }
-  for (uint32_t i = 0; i < cls->method_count; i++) {
-    if (cls->method_names[i] != NULL && strcmp(cls->method_names[i], key) == 0) {
-      return (int32_t)i;
-    }
-  }
-  return -1;
-}
-
 /* The OWN `constructor` of a dynamic prototype object, by name: a `constructor` key written on
  * it, else the hidden one `F.prototype` carries; "" for neither, or for a value that is not a
  * function -- util.format reads the own descriptor's value and asks for a function's name. */

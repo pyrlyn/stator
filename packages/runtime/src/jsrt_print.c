@@ -951,7 +951,7 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
        * key: `{ "a-b": 1 }` has a fixed layout and a name no identifier could spell, and
        * `util.inspect` quotes exactly that. Same helper the dynamic path uses, so one rule
        * decides quoting for both. */
-      append_key(entry, cls->fields[slot]);
+      append_key(entry, jsrt_fixed_own_key(cls, slot));
       jsrt_buf_puts(entry, ": ");
       inspect_value(entry, o->fields[slot], recurse + 1, indent + 2);
     }
