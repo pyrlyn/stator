@@ -1969,8 +1969,10 @@ export function emitUpdate(emitter: Emitter, expr: UpdateExpr): string {
       }
       const target = emitter.slotAt(base);
       emitter.appendLine(`${target} = ${emitter.emitExpression(place.target)};`, expr.span);
-      read = `jsrt_object_get(${target}, ${place.slot})`;
-      write = (value: string) => `jsrt_object_set(${target}, ${place.slot}, ${value})`;
+      const name = cNameLiteral(place.field);
+      read = `jsrt_object_get_field(${target}, ${place.slot}, ${name})`;
+      write = (value: string) =>
+        `jsrt_object_set_field(${target}, ${place.slot}, ${name}, ${value})`;
       break;
     }
     case 'dyn-field-access': {

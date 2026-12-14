@@ -461,6 +461,7 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
         else
             accept;
     }
+    if (g.mode == .js and types.isOrdinaryObjectOverflowMember(g, callee)) return accept;
     return g.notYet("method calls are not yet supported", 5);
 }
 

@@ -881,6 +881,22 @@ pub fn isUndeclaredMemberRead(g: *Gate, e: *Node) bool {
     return isUndeclaredMember(g, e.data.prop_access.expr, api.text(e.data.prop_access.name).?);
 }
 
+/// A non-class object shape whose OWN layout omits `name` (including names the checker inherited
+/// from `Object.prototype`). In js mode these read and write through the overflow table.
+pub fn isOrdinaryObjectOverflowMemberName(g: *Gate, receiver: *Node, name: []const u8) bool {
+    const t = g.typeAt(receiver);
+    const shape = tsTypeToHType(g, t);
+    if (shape.* != .object or shape.object.namespace == true or classLikeOf(t) != null) return false;
+    for (shape.object.fields) |field| if (std.mem.eql(u8, field.name, name)) return false;
+    return true;
+}
+
+/// Whether `e` reads an ordinary-object overflow member (`isOrdinaryObjectOverflowMemberName`).
+pub fn isOrdinaryObjectOverflowMember(g: *Gate, e: *Node) bool {
+    if (e.data != .prop_access or e.data.prop_access.name.data == .private_name) return false;
+    return isOrdinaryObjectOverflowMemberName(g, e.data.prop_access.expr, api.text(e.data.prop_access.name).?);
+}
+
 pub fn isFunctionMemberRead(g: *Gate, e: *Node) bool {
     return e.data == .prop_access and isFunctionValueMember(g, e.data.prop_access.expr, api.text(e.data.prop_access.name).?);
 }

@@ -359,7 +359,7 @@ fn memberAssignment(l: *Lower, e: *Node, at: *Node, b: *Scope) E!?Statement {
         const owner = lexical_owner orelse members.accessorOwner(l, receiver, field, b) orelse "";
         const write_has_get = if (write_priv) |p| members.privateAccessorHalves(p.owner, name).get else members.hasAccessorHalf(l, receiver, field, .get, b);
         place = try members.accessorPlace(l, owner, target, field, write_has_get, place_type, span, target_node);
-    } else if (members.targetIsDynamic(l, receiver, b) or gt.isFunctionValueMember(l.g, receiver, name) or gt.isUndeclaredMemberRead(l.g, target_node) or
+    } else if (members.targetIsDynamic(l, receiver, b) or gt.isFunctionValueMember(l.g, receiver, name) or gt.isUndeclaredMemberRead(l.g, target_node) or gt.isOrdinaryObjectOverflowMember(l.g, target_node) or
         (target.getType().* == .array and c.eql(name, "length")) or
         // `this.n = …` on a receiver whose layout lacks `n`: the checker typed `this` from a call's
         // contextual type (members.memberTargetType), so only the bound layout can say the name overflows.

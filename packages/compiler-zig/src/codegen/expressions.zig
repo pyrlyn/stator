@@ -69,7 +69,7 @@ fn sequenceTargetAndValue(e: *Emitter, stmt: anytype) Error!IndexBase {
 pub fn emitFieldWrite(e: *Emitter, stmt: anytype) Error!void {
     var indexed = try sequenceTargetAndValue(e, stmt);
     const write = switch (@TypeOf(stmt)) {
-        *const nodes.FieldAssignment => try e.fmt("jsrt_object_set({s}, {d}, {s})", .{ indexed.target, stmt.slot, indexed.second }),
+        *const nodes.FieldAssignment => try e.fmt("jsrt_object_set_field({s}, {d}, {s}, {s})", .{ indexed.target, stmt.slot, try literals.cNameLiteral(e.arena, stmt.field), indexed.second }),
         *const nodes.DynFieldAssignment => try e.fmt("jsrt_set_prop({s}, {s}, {s}, &{s})", .{
             indexed.target,
             try literals.cNameLiteral(e.arena, stmt.field),
@@ -1141,7 +1141,7 @@ pub fn emitOptionalBase(e: *Emitter) Error![]const u8 {
 const UpdateAccess = union(enum) {
     slot: []const u8,
     index: struct { target_type: *const HType, target: []const u8, index: []const u8 },
-    field: struct { target: []const u8, slot: i32 },
+    field: struct { target: []const u8, slot: i32, name: []const u8 },
     dyn: struct { target: []const u8, name: []const u8, ic: []const u8 },
     accessor: struct { receiver: []const u8, arg: []const u8, get_callee: ?[]const u8, set_callee: ?[]const u8 },
 
@@ -1149,7 +1149,7 @@ const UpdateAccess = union(enum) {
         return switch (self) {
             .slot => |ref| ref,
             .index => |w| helpers.indexGetCall(e.arena, w.target_type, w.target, w.index),
-            .field => |w| e.fmt("jsrt_object_get({s}, {d})", .{ w.target, w.slot }),
+            .field => |w| e.fmt("jsrt_object_get_field({s}, {d}, {s})", .{ w.target, w.slot, w.name }),
             .dyn => |w| e.fmt("jsrt_get_prop({s}, {s}, &{s})", .{ w.target, w.name, w.ic }),
             .accessor => |w| if (w.get_callee) |callee| helpers.receiverCall(e.arena, callee, w.receiver, 0) else "JSRT_UNDEFINED",
         };
@@ -1159,7 +1159,7 @@ const UpdateAccess = union(enum) {
         return switch (self) {
             .slot => |ref| e.fmt("{s} = {s}", .{ ref, value }),
             .index => |w| helpers.indexSetCall(e.arena, w.target_type, w.target, w.index, value),
-            .field => |w| e.fmt("jsrt_object_set({s}, {d}, {s})", .{ w.target, w.slot, value }),
+            .field => |w| e.fmt("jsrt_object_set_field({s}, {d}, {s}, {s})", .{ w.target, w.slot, w.name, value }),
             .dyn => |w| e.fmt("jsrt_set_prop({s}, {s}, {s}, &{s})", .{ w.target, w.name, value, w.ic }),
             .accessor => |w| if (w.set_callee) |callee|
                 e.fmt("({s} = {s}, {s})", .{ w.arg, value, try helpers.receiverCall(e.arena, callee, w.receiver, 1) })
@@ -1195,7 +1195,7 @@ fn updateAccess(e: *Emitter, expr: *const nodes.UpdateExpr) Error!UpdateAccess {
             try e.line(expr.span, "{s} = {s};", .{ index, try e.emitExpression(place.index) });
             return .{ .index = .{ .target_type = place.target.getType(), .target = try e.slotAt(base), .index = index } };
         },
-        .field_access => |place| return .{ .field = .{ .target = try updateTargetSlot(e, expr, place.target, "field"), .slot = place.slot } },
+        .field_access => |place| return .{ .field = .{ .target = try updateTargetSlot(e, expr, place.target, "field"), .slot = place.slot, .name = try literals.cNameLiteral(e.arena, place.field) } },
         .dyn_field_access => |place| {
             const target = try updateTargetSlot(e, expr, place.target, "dynamic field");
             return .{ .dyn = .{ .target = target, .name = try literals.cNameLiteral(e.arena, place.field), .ic = try e.icSite() } };
