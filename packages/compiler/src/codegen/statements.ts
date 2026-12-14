@@ -463,7 +463,8 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
     case 'field-assignment': {
       emitter.emitFieldWrite(
         stmt,
-        (target, value) => `jsrt_object_set(${target}, ${stmt.slot}, ${value})`,
+        (target, value) =>
+          `jsrt_object_set_field(${target}, ${stmt.slot}, ${cNameLiteral(stmt.field)}, ${value})`,
         'field assignment was not registered during counting',
       );
       break;

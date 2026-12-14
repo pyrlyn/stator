@@ -875,6 +875,9 @@ jsrt_value jsrt_object_get_field(jsrt_value obj, uint32_t slot, const char *fiel
 
 /* May throw (frozen object). Generated C checks jsrt_pending() after every write. */
 void jsrt_object_set(jsrt_value obj, uint32_t slot, jsrt_value v);
+/* A source-level `o.f = v` (and the write half of `o.f += v`): `jsrt_object_set`, unless `obj` is
+ * a dynamic-shape receiver an object literal's method runs on, which takes the write by `field`. */
+void jsrt_object_set_field(jsrt_value obj, uint32_t slot, const char *field, jsrt_value v);
 
 /* `x instanceof C`. There is exactly one `JSRTClass` per class in the program, so class identity is
  * descriptor identity and each link of the walk is a pointer comparison -- no string compare, no

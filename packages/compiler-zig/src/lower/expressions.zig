@@ -457,7 +457,7 @@ fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
             return calls.typedOpNode(l, op, target, &.{}, l.span(node));
         };
     }
-    if (!gate_member.isMatchReceiver(l.g, x.expr) and (members.targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, node))) {
+    if (!gate_member.isMatchReceiver(l.g, x.expr) and (members.targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, node) or gt.isOrdinaryObjectOverflowMember(l.g, node))) {
         const target = try lowerExpression(l, x.expr, b);
         return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
     }

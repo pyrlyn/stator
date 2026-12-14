@@ -1302,6 +1302,24 @@ const NO_RETURN_MARKS: ReadonlySet<string> = new Set<string>();
  * function delivers Unknown whatever the checker spells (its declared return is the contract,
  * not the value); `knownReturn` carries those marks, empty when the caller has none to consult
  * — which keeps every pre-45 call site answering exactly what it answered before. */
+/** The `Object` statics whose result is a dynamic-shape object whatever the checker says it is:
+ * `fromEntries` builds one, `assign` and the property definers answer a target that just grew,
+ * `create` and `setPrototypeOf` an object with a prototype no fixed layout describes, and the
+ * descriptor and prototype reads a value the checker can only approximate. The lowering types
+ * each Unknown, and a binding it initializes must widen to match (`effectiveValueType`), or a
+ * later read would load a fixed slot off a shape-table value. */
+const DYNAMIC_RESULT_OBJECT_STATICS: ReadonlySet<string> = new Set<ObjectStaticMethod>([
+  'assign',
+  'create',
+  'defineProperties',
+  'defineProperty',
+  'fromEntries',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+  'getPrototypeOf',
+  'setPrototypeOf',
+]);
+
 function effectiveValueType(
   node: ts.Expression,
   checker: ts.TypeChecker,
@@ -1335,6 +1353,14 @@ function effectiveValueType(
       }
     }
     if (ts.isCallExpression(current)) {
+      const callee = current.expression;
+      if (
+        ts.isPropertyAccessExpression(callee) &&
+        DYNAMIC_RESULT_OBJECT_STATICS.has(callee.name.text) &&
+        isGlobalObject(callee.expression, checker)
+      ) {
+        return hUnknown(false);
+      }
       if (knownReturn.size > 0) {
         const fqn = calledFunctionFQN(current, checker);
         if (fqn !== undefined && knownReturn.has(fqn)) {
@@ -7653,17 +7679,7 @@ function lowerExpression(
           type = { kind: 'array', element: H_STRING };
         } else if (method === 'hasOwn' || method === 'isFrozen') {
           type = H_BOOLEAN;
-        } else if (
-          method === 'fromEntries' ||
-          method === 'assign' ||
-          method === 'create' ||
-          method === 'defineProperty' ||
-          method === 'defineProperties' ||
-          method === 'getOwnPropertyDescriptor' ||
-          method === 'getOwnPropertyDescriptors' ||
-          method === 'getPrototypeOf' ||
-          method === 'setPrototypeOf'
-        ) {
+        } else if (DYNAMIC_RESULT_OBJECT_STATICS.has(method)) {
           type = hUnknown(false);
         } else if (method === 'freeze') {
           type = args[0]?.type ?? checkerType;

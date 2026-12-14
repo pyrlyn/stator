@@ -273,7 +273,7 @@ fn lowerDynMethodCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression
     const receiver = members.receiverTypeAt(l, obj, b);
     const slot = H.callableFieldSlot(receiver, name);
     const function_member = gt.isFunctionValueMember(l.g, obj, name);
-    const grown = gt.isUndeclaredMemberRead(l.g, e);
+    const grown = gt.isUndeclaredMemberRead(l.g, e) or gt.isOrdinaryObjectOverflowMember(l.g, e);
     const call_apply = (c.eql(name, "call") or c.eql(name, "apply") or c.eql(name, "bind")) and (gate_globals.isPlainFunctionValue(l.g, obj) or l.g.callSignatures(l.g.typeAt(obj)).len > 0);
     const class_value = expressions.isClassValueReceiver(l, e);
     var field_value = false;
@@ -556,16 +556,33 @@ fn lowerConsole(l: *Lower, node: *Node, prop_name: []const u8, method: N.Console
     return l.ex(.console_log, .{ .type = typeAt(l, node, b), .span = span, .method = method, .args = args });
 }
 
+/// The `Object` statics whose result is a dynamic-shape object whatever the checker says it is
+/// (packages/compiler's DYNAMIC_RESULT_OBJECT_STATICS): typed Unknown here, and a binding one
+/// initializes widens to match (boundary.effectiveValueType).
+pub fn hasDynamicResult(method: N.ObjectStaticMethod) bool {
+    return switch (method) {
+        .fromEntries, .assign, .create, .defineProperty, .defineProperties, .getOwnPropertyDescriptor, .getOwnPropertyDescriptors, .getPrototypeOf, .setPrototypeOf => true,
+        else => false,
+    };
+}
+
+/// A call `Object.<static>(…)` whose result `hasDynamicResult` names.
+pub fn isDynamicResultObjectStatic(l: *Lower, call: *Node) bool {
+    const callee = call.data.call.callee;
+    if (callee.data != .prop_access) return false;
+    const method = std.meta.stringToEnum(N.ObjectStaticMethod, members.propertyText(callee)) orelse return false;
+    return hasDynamicResult(method) and gate_globals.isGlobalObject(l.g, callee.data.prop_access.expr);
+}
+
 fn lowerObjectStatic(l: *Lower, node: *Node, method: N.ObjectStaticMethod, b: *Scope) E!Expression {
     const given = try prologueArgs(l, node, b);
     const span = l.span(node);
     // `Object.create(proto)` reaches the runtime with its properties argument as `undefined`.
     const args = if (method == .create) padToArity(l, given, gate_globals.objectStatic("create").?.arity, span) else given;
     const checker_type = typeAt(l, node, b);
-    const t: *const HType = switch (method) {
+    const t: *const HType = if (hasDynamicResult(method)) c.hUnknown(false) else switch (method) {
         .keys, .getOwnPropertyNames => l.hArray(H_STRING),
         .hasOwn, .isFrozen => H_BOOLEAN,
-        .fromEntries, .assign, .create, .defineProperty, .defineProperties, .getOwnPropertyDescriptor, .getOwnPropertyDescriptors, .getPrototypeOf, .setPrototypeOf => c.hUnknown(false),
         .freeze => if (args.len > 0) args[0].getType() else checker_type,
         else => if (checker_type.* == .array) checker_type else l.hArray(c.hUnknown(false)),
     };
