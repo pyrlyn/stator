@@ -43,6 +43,10 @@ bool jsrt_strict_equals(jsrt_value a, jsrt_value b) {
     return jsrt_string_equals(a, b);
   }
 
+  if (jsrt_is_bigint(a) && jsrt_is_bigint(b)) {
+    return jsrt_bigint_equals(a, b);
+  }
+
   /* Everything else is bit equality. */
   return a == b;
 }
@@ -449,7 +453,24 @@ jsrt_value jsrt_object_get_field(jsrt_value obj, uint32_t slot, const char *fiel
     jsrt_throw_error(&jsrt_class_type_error, message);
     return JSRT_UNDEFINED;
   }
+  /* A slot read is compiled against the receiver's static layout, and an object literal's method
+   * can run on a receiver with none: a copy `Object.assign` made, or an object `Object.create`
+   * gave the literal as prototype. Those are dynamic-shape objects, and the name answers there --
+   * through the prototype chain when the copy does not own it -- where the slot would be read
+   * out of a layout the object does not have. */
+  if (jsrt_is_dynobj(obj)) {
+    return jsrt_get_prop(obj, field, NULL);
+  }
   return jsrt_as_object(obj)->fields[slot];
+}
+
+void jsrt_object_set_field(jsrt_value obj, uint32_t slot, const char *field, jsrt_value v) {
+  /* The write twin of jsrt_object_get_field's dynamic-receiver case. */
+  if (jsrt_is_dynobj(obj)) {
+    jsrt_set_prop(obj, field, v, NULL);
+    return;
+  }
+  jsrt_object_set(obj, slot, v);
 }
 
 void jsrt_object_set(jsrt_value obj, uint32_t slot, jsrt_value v) {

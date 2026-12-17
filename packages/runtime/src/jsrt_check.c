@@ -16,6 +16,9 @@
 #include <string.h>
 
 const char *jsrt_type_name(jsrt_value v) {
+  if (jsrt_is_bigint(v)) {
+    return "bigint";
+  }
   /* A double is any number that is not boxed as an int32, INCLUDING NaN -- the NaN-boxing scheme
    * reserves the quiet-NaN space for tagged values, so a real NaN reaches here as a double and
    * answers "number", which is what the language says. */
@@ -34,7 +37,7 @@ const char *jsrt_type_name(jsrt_value v) {
     case JSRT_TAG_INT32:
       return "number";
     case JSRT_TAG_STRING:
-      return "string";
+      return jsrt_is_symbol(v) ? "symbol" : "string";
     /* A closure is an object to jsrt_is_object and to every operation in this runtime; `typeof`
      * is the one place the language separates callable from not. */
     case JSRT_TAG_CLOSURE:
@@ -79,6 +82,10 @@ jsrt_value jsrt_check_string(jsrt_value v, const char *where) {
 
 jsrt_value jsrt_check_boolean(jsrt_value v, const char *where) {
   return checked(jsrt_is(v, JSRT_TAG_BOOL), v, "boolean", where);
+}
+
+jsrt_value jsrt_check_bigint(jsrt_value v, const char *where) {
+  return checked(jsrt_is_bigint(v), v, "bigint", where);
 }
 
 jsrt_value jsrt_check_uint8array(jsrt_value v, const char *where) {

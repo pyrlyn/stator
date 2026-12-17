@@ -73,6 +73,7 @@ const unknown_explicit = H.hUnknown(false);
 fn convert(g: *Gate, t: *Type, depth: u32) *const HType {
     switch (t.data) {
         .number, .num_lit => return H.H_NUMBER,
+        .bigint, .big_lit => return H.H_BIGINT,
         .string, .str_lit, .tmpl, .strmap => return H.H_STRING,
         .enum_lit => |e| switch (e.value) {
             .str => return H.H_STRING,
@@ -158,7 +159,7 @@ pub fn isLibInterface(g: *Gate, t: *Type, name: []const u8) bool {
 
 fn iteratorTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
     const name = api.symbolName(api.typeSymbol(t)) orelse return null;
-    for ([_][]const u8{ "ArrayIterator", "MapIterator", "SetIterator", "RegExpStringIterator", "Generator" }) |known| {
+    for ([_][]const u8{ "ArrayIterator", "MapIterator", "SetIterator", "RegExpStringIterator", "Generator", "AsyncGenerator" }) |known| {
         if (!eql(name, known)) continue;
         if (!isLibInterface(g, t, name)) return null;
         const args = g.typeArguments(t);
@@ -232,6 +233,13 @@ fn classTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
     // (plan/T11.6a). The static side maps here too, as it does for every class.
     const view = extendsUint8Array(g, declaration);
     var heritage = heritageSubstitution(g, declaration, chain);
+    var error_family = false;
+    for (chain) |c| {
+        if (heritageBuiltinBase(g, c) != null) {
+            error_family = true;
+            break;
+        }
+    }
     var claimed: std.StringHashMapUnmanaged(void) = .empty;
     for (chain) |ancestor| {
         const ancestor_type = if (ancestor == declaration and api.isClassExpression(ancestor)) t else declaredTypeOf(g, ancestor) orelse continue;
@@ -242,6 +250,7 @@ fn classTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
             const owner = if (std.mem.startsWith(u8, raw, "#")) privateOwnerName(prop, at, chain, ancestor) else null;
             const name = if (owner) |o| privateSlotName(g, o, raw) else raw;
             if (at == null or claimed.contains(name) or (view and g.inDeclarationFile(at.?))) continue;
+            if (error_family and (eql(raw, "stack") or eql(raw, "cause"))) continue;
             claimed.put(g.a, name, {}) catch oom();
             const member_decls = api.propDeclarations(prop);
             const owner_decl = if (at.?.parent != null and api.isClassDeclaration(at.?.parent.?)) at.?.parent.? else ancestor;
@@ -300,6 +309,10 @@ fn chainBaseNames(g: *Gate, chain: []*Node, declaration: *Node) []const []const 
         const name = baseDescriptorName(g, chain[i - 1], declaration);
         if (name.len > 0) bases.append(g.a, name) catch oom();
     }
+    if (chain.len > 0) if (heritageBuiltinBase(g, chain[0])) |root_builtin| {
+        if (root_builtin != .Error) bases.append(g.a, @tagName(root_builtin)) catch oom();
+        bases.append(g.a, "Error") catch oom();
+    };
     return bases.items;
 }
 
@@ -564,6 +577,12 @@ pub fn baseClassOf(g: *Gate, declaration: *Node) ?*Node {
     return null;
 }
 
+/// The standard error constructor this class's `extends` clause names, when it names one directly.
+pub fn heritageBuiltinBase(g: *Gate, declaration: *Node) ?nodes.ErrorClass {
+    const expression = extendsExpression(declaration) orelse return null;
+    return globals.errorCtorName(g, expression);
+}
+
 pub fn heritageSubstitution(g: *Gate, leaf: *Node, chain: []*Node) std.AutoHashMapUnmanaged(*Node, NameMap) {
     var grounded: std.AutoHashMapUnmanaged(*Node, NameMap) = .empty;
     const leaf_index = std.mem.indexOfScalar(*Node, chain, leaf) orelse return grounded;
@@ -810,7 +829,9 @@ pub fn expressionClassName(e: *const Node) ?[]const u8 {
     const parent = e.parent orelse return null;
     if (parent.data != .var_decl) return null;
     const x = parent.data.var_decl;
-    return if (api.isIdentifier(x.name) and x.init == e) api.text(x.name) else null;
+    const init = x.init orelse return null;
+    if (!api.isIdentifier(x.name)) return null;
+    return if (init == e or api.skipParens(init) == e) api.text(x.name) else null;
 }
 
 pub fn classDisplayName(n: *const Node) ?[]const u8 {
@@ -858,6 +879,22 @@ pub fn isUndeclaredMember(g: *Gate, receiver: *Node, name: []const u8) bool {
 pub fn isUndeclaredMemberRead(g: *Gate, e: *Node) bool {
     if (e.data != .prop_access or e.data.prop_access.name.data == .private_name) return false;
     return isUndeclaredMember(g, e.data.prop_access.expr, api.text(e.data.prop_access.name).?);
+}
+
+/// A non-class object shape whose OWN layout omits `name` (including names the checker inherited
+/// from `Object.prototype`). In js mode these read and write through the overflow table.
+pub fn isOrdinaryObjectOverflowMemberName(g: *Gate, receiver: *Node, name: []const u8) bool {
+    const t = g.typeAt(receiver);
+    const shape = tsTypeToHType(g, t);
+    if (shape.* != .object or shape.object.namespace == true or classLikeOf(t) != null) return false;
+    for (shape.object.fields) |field| if (std.mem.eql(u8, field.name, name)) return false;
+    return true;
+}
+
+/// Whether `e` reads an ordinary-object overflow member (`isOrdinaryObjectOverflowMemberName`).
+pub fn isOrdinaryObjectOverflowMember(g: *Gate, e: *Node) bool {
+    if (e.data != .prop_access or e.data.prop_access.name.data == .private_name) return false;
+    return isOrdinaryObjectOverflowMemberName(g, e.data.prop_access.expr, api.text(e.data.prop_access.name).?);
 }
 
 pub fn isFunctionMemberRead(g: *Gate, e: *Node) bool {

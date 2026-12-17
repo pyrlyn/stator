@@ -140,7 +140,6 @@ fn isToken(node: *const Node) bool {
 }
 
 pub fn gateConstruct(g: *Gate, node: *Node) Result {
-    if (isBigIntUse(g, node)) return api.notYetCode("STA1213", "BigInt is not yet supported; planned for Phase 5", 5);
     if (isToken(node)) return accept;
     if (gateModuleSyntax(g, node)) |result| return result;
     if (globals.isBuiltinValueOrPart(g, node)) return accept;
@@ -394,18 +393,6 @@ fn refuseGenericValue(g: *const Gate) Result {
     return g.notYet("using a generic function as a value is not yet supported: no call site determines its type tuple, so no monomorphic specialization can be chosen", 5);
 }
 
-fn isBigIntUse(g: *Gate, node: *Node) bool {
-    if (node.data == .bigint_lit) return true;
-    if (!api.isExpression(node) or api.nameOfParent(node) == node) return false;
-    const t: *Type = switch (node.data) {
-        .identifier => if (g.symbolAt(node)) |symbol| g.typeOfSymbol(symbol) else g.typeAt(node),
-        .prop_access => |x| if (g.property(g.typeAt(x.expr), api.text(x.name) orelse "")) |p| g.propType(p) else g.typeAt(node),
-        else => g.typeAt(node),
-    };
-    for (api.parts(g, t)) |part| if (api.isBigIntLike(part)) return true;
-    return false;
-}
-
 pub fn symbolNotYet(_: *const Gate) Result {
     return api.notYetCode("STA1212", "Symbol is not yet supported; planned for Phase 5", 5);
 }
@@ -551,6 +538,14 @@ fn gateGlobalIdentifier(g: *Gate, node: *Node, parent: *Node, name: []const u8) 
             if (use != null and use.?.data == .elem_access and use.?.data.elem_access.index == parent and
                 types.isSymbolIteratorKey(g, parent) and call_.acceptsSymbolKeyBase(g, use.?.data.elem_access.expr)) return accept;
         }
+        if (g.mode == .js) {
+            if (isCalleeOf(parent, node)) {
+                if (globals.globalFunctionOf(g, node)) |global| {
+                    if (eql(global, "Symbol")) return globals.gateGlobalArguments(g, global, parent);
+                }
+            }
+            if (parent.data == .typeof_expr) return accept;
+        }
         return symbolNotYet(g);
     }
     if (isCalleeOf(parent, node) and globals.globalFunctionOf(g, node) != null) return accept;
@@ -565,7 +560,7 @@ fn gateGlobalIdentifier(g: *Gate, node: *Node, parent: *Node, name: []const u8) 
 
 /// A module-level class has one class object for the program. A class inside a function is a
 /// fresh object per evaluation, and a generic class has one descriptor per tuple.
-fn hasOneClassObject(owner: *Node) bool {
+pub fn hasOneClassObject(owner: *Node) bool {
     if (owner.data != .class or owner.data.class.type_params.items.len > 0) return false;
     if (api.isClassDeclaration(owner)) {
         const parent = owner.parent orelse return false;
@@ -585,7 +580,7 @@ fn hasOneClassObject(owner: *Node) bool {
 /// the refusal it always had (docs/VALUE.md §4.26).
 pub fn classValueVerdict(g: *Gate, owner: *Node, use: *Node) Result {
     if (!hasOneClassObject(owner)) {
-        return g.notYet("using a class as a value whose evaluation can repeat is not yet supported", 5);
+        return if (g.mode == .js) accept else g.notYet("using a class as a value whose evaluation can repeat is not yet supported", 5);
     }
     const expected = if (api.isExpression(use)) g.contextualType(use) else null;
     if (expected == null or !classConstructorTypeOf(g, expected.?)) return accept;
@@ -644,6 +639,13 @@ fn gateIdentifier(g: *Gate, node: *Node) Result {
             api.notYetCode("STA1217", "using an extern function as a value is not yet supported (v0 has no C value representation for externs; docs/FFI.md section 6)", null);
     }
     if (eql(name, "outSlot") and extern_.isOutSlotCallee(g, node)) return accept;
+    if (api.identifierIs(node, "arguments") and isArgumentsPseudoReference(node)) {
+        if (!spellingShadowsArguments(g, symbol)) {
+            if (g.mode == .ts) return api.never("STA1105", "arguments pseudo-variable is not allowed in ts mode; use rest parameters instead");
+            if (argumentsBindingFunction(node)) |_| return accept;
+            return api.notYetCode("STA1202", "arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)", 5);
+        }
+    }
     if (isArgumentsObject(node, symbol)) {
         if (isGlobalReference(node)) return gateGlobalIdentifier(g, node, parent, name);
     } else if (symbol != null and !eql(name, "undefined") and !eql(name, "NaN") and !eql(name, "Infinity") and
@@ -661,10 +663,43 @@ fn gateIdentifier(g: *Gate, node: *Node) Result {
     return accept;
 }
 
+/// `call.arguments` names a TypeScript AST field, not the function-scoped pseudo-variable.
+fn isArgumentsPseudoReference(node: *const Node) bool {
+    const parent = node.parent orelse return true;
+    if (parent.data == .prop_access and parent.data.prop_access.name == node) return false;
+    return true;
+}
+
+fn spellingShadowsArguments(g: *Gate, symbol: ?*Symbol) bool {
+    const sym = symbol orelse return false;
+    const resolved = sym.resolve();
+    for (resolved.decls) |decl| {
+        switch (decl.data) {
+            .import_spec, .var_decl, .param => return true,
+            else => {},
+        }
+    }
+    if (api.isAlias(sym)) {
+        const aliased = g.aliased(sym) orelse return false;
+        for (aliased.resolve().decls) |decl| {
+            if (decl.data == .import_spec) return true;
+        }
+    }
+    return false;
+}
+
+fn argumentsBindingFunction(node: *const Node) ?*Node {
+    var cursor = node.parent;
+    while (cursor) |n| : (cursor = n.parent) {
+        if (api.isFunctionLike(n) and !api.isArrowFunction(n)) return n;
+    }
+    return null;
+}
+
 /// tsc answers `arguments` in a non-arrow function with a symbol that has no declarations, which
 /// reads as a global; stator-transpiler answers with none, so the scope walk is made here.
 fn isArgumentsObject(node: *const Node, symbol: ?*Symbol) bool {
-    if (symbol != null or !api.identifierIs(node, "arguments")) return false;
+    if (symbol != null or !api.identifierIs(node, "arguments") or !isArgumentsPseudoReference(node)) return false;
     var cursor = node.parent;
     while (cursor) |n| : (cursor = n.parent) {
         if (api.isFunctionLike(n) and !api.isArrowFunction(n)) return true;

@@ -37,6 +37,7 @@ pub const Error = Allocator.Error || error{
     UpdateTargetChanged,
     /// A spread's method copy must stay a method value.
     MethodCopyChanged,
+    ClassSpawnDeclarationChanged,
 };
 
 /// What a pass supplies; all three see children already rewritten. Returning the argument says
@@ -393,14 +394,21 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
     switch (expr) {
         // No child expressions: a literal is a value, a regexp carries text, and a reference or
         // type error carries a name because there is no binding to point at.
-        inline .regexp_literal, .number_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .collection_new, .reference_error, .type_error, .optional_base, .class_value, .interpret_global, .out_new => |node| {
+        inline .regexp_literal, .number_literal, .bigint_literal, .string_literal, .boolean_literal, .null_literal, .undefined_literal, .identifier, .reference_error, .type_error, .optional_base, .class_value, .interpret_global, .out_new => |node| {
             comptime assertWalksAll(@typeInfo(@TypeOf(node)).pointer.child, .{});
             return expr;
+        },
+        .collection_new => |node| {
+            const iterable = try rewriteOptional(node.iterable, r);
+            if (sameOptional(iterable, node.iterable)) return expr;
+            return .{ .collection_new = try with(r.arena, node, .{ .iterable = iterable }) };
         },
         // A logical right operand may never run. Rewriting it is still sound, since a rewrite
         // replaces an expression with an equivalent one and does not run it; a pass that MOVES
         // work must consult the kind.
         inline .binary_op, .logical_op => |node, tag| return rewriteVariant(expr, tag, node, .{ .left, .right }, r),
+        .arguments_length => return expr,
+        inline .arguments_element => |node, tag| return rewriteVariant(expr, tag, node, .{.index}, r),
         inline .unary_op, .typeof, .string_length, .array_length, .function_length, .out_get => |node, tag| return rewriteVariant(expr, tag, node, .{.operand}, r),
         inline .delete_prop => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .key }, r),
         inline .conditional => |node, tag| return rewriteVariant(expr, tag, node, .{ .condition, .consequent, .alternate }, r),
@@ -418,16 +426,29 @@ fn rebuildExpression(expr: Expression, r: Rewriter) Error!Expression {
         inline .array_literal => |node, tag| return rewriteVariant(expr, tag, node, .{.elements}, r),
         inline .index_access => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .index }, r),
         inline .new, .console_log, .date_components, .date_static, .global_call, .math_call, .object_static, .string_static, .typed_op, .extern_call => |node, tag| return rewriteVariant(expr, tag, node, .{.args}, r),
-        inline .new_value, .array_op, .method_call, .dyn_method_call, .field_call, .number_op, .collection_op, .date_op, .regexp_op, .string_op, .promise_method => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .args }, r),
+        inline .new_value, .array_op, .method_call, .dyn_method_call, .field_call, .number_op, .bigint_op, .collection_op, .date_op, .regexp_op, .string_op, .promise_method => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .args }, r),
         inline .instanceof_value => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .ctor }, r),
         inline .instanceof, .field_access, .match_read, .regexp_read, .get_iterator, .dyn_field_access, .accessor_place, .method_value => |node, tag| return rewriteVariant(expr, tag, node, .{.target}, r),
         inline .iterator_next => |node, tag| return rewriteVariant(expr, tag, node, .{ .target, .sent }, r),
-        inline .date_new, .error_new, .json_parse, .json_stringify, .promise_static => |node, tag| return rewriteVariant(expr, tag, node, .{.arg}, r),
+        .error_new => |node| return rewriteVariant(expr, .error_new, node, .{ .arg, .options }, r),
+        inline .date_new, .json_parse, .json_stringify, .promise_static => |node, tag| return rewriteVariant(expr, tag, node, .{.arg}, r),
         inline .promise_construct => |node, tag| return rewriteVariant(expr, tag, node, .{.executor}, r),
         inline .object_literal => |node, tag| return rewriteVariant(expr, tag, node, .{ .entries, .methods, .method_copies }, r),
         inline .dyn_object_literal => |node, tag| return rewriteVariant(expr, tag, node, .{.entries}, r),
         .function => |node| return .{ .function = try rewriteFunction(node, r) },
         inline .call => |node, tag| return rewriteVariant(expr, tag, node, .{ .callee, .args }, r),
         inline .direct_eval => |node, tag| return rewriteVariant(expr, tag, node, .{ .receiver, .args }, r),
+        .class_spawn => |node| {
+            const rebuilt_decl = try rebuildStatement(.{ .class_declaration = node.declaration }, r);
+            if (rebuilt_decl != .class_declaration) return error.ClassSpawnDeclarationChanged;
+            const declaration = rebuilt_decl.class_declaration;
+            const tail = try rewriteStatements(node.tail, r);
+            if (declaration == node.declaration and sameList(Statement, tail, node.tail)) return expr;
+            const copy = try r.arena.create(@TypeOf(node.*));
+            copy.* = node.*;
+            copy.declaration = declaration;
+            copy.tail = tail;
+            return .{ .class_spawn = copy };
+        },
     }
 }

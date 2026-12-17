@@ -35,6 +35,7 @@ import type {
 import {
   ARRAY_OPS,
   COLLECTION_OPS,
+  isBigIntBinaryOperator,
   CONSOLE_METHODS,
   consoleEntryPoint,
   DATE_OPS,
@@ -60,6 +61,7 @@ import type { HType } from './types.ts';
 import {
   classLayoutOf,
   fieldSlot,
+  H_BIGINT,
   H_BOOLEAN,
   H_NUMBER,
   H_REGEXP,
@@ -87,6 +89,36 @@ export interface VerifyProblem {
 
 function opProblem(kind: string, code: string, span: Span, message: string): VerifyProblem {
   return { kind, span, code, message };
+}
+
+function verifyReceiverBuiltinOp(
+  kind: string,
+  expr: {
+    readonly op: string;
+    readonly target: Expression;
+    readonly args: readonly Expression[];
+    readonly type: HType;
+    readonly span: Span;
+  },
+  problems: VerifyProblem[],
+  bindings: Scope,
+  receiverKind: HType['kind'],
+  arity: number,
+  want: HType,
+): void {
+  verifyOperands(expr.target, expr.args, problems, bindings);
+  if (
+    expr.target.type.kind !== receiverKind ||
+    expr.args.length !== arity ||
+    !hTypeEquals(expr.type, want)
+  ) {
+    problems.push({
+      kind,
+      span: expr.span,
+      code: 'STA4103',
+      message: `${expr.op} on '${hTypeName(expr.target.type)}' with ${String(expr.args.length)} arguments, typed '${hTypeName(expr.type)}'`,
+    });
+  }
 }
 
 /** Receiver / arity / result agreement shared by `string-op` and `array-op`. The first
@@ -701,6 +733,9 @@ function verifyStatement(
       // and writes them as identifiers.
       // Registered in one pass and verified in another, for the reason function declarations are
       // hoisted: one static method may call another written below it.
+      if (stmt.valueBinding !== undefined && stmt.constructorType !== undefined) {
+        bindings.set(stmt.valueBinding, { kind: 'const', type: stmt.constructorType });
+      }
       for (const decl of stmt.statics) {
         bindings.set(decl.name, { kind: decl.declKind, type: decl.type });
       }
@@ -956,6 +991,18 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
+    case 'bigint-literal': {
+      if (!hTypeEquals(expr.type, H_BIGINT)) {
+        problems.push({
+          kind: 'bigint-literal',
+          span: expr.span,
+          code: 'STA4007',
+          message: `bigint-literal must have type 'bigint', got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
     case 'string-literal': {
       // String literal must have type string
       if (expr.type.kind !== 'string') {
@@ -1034,6 +1081,22 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       verifyExpression(binOp.right, problems, bindings);
 
       const op = binOp.operator;
+
+      if (
+        isBigIntBinaryOperator(op) &&
+        binOp.left.type.kind === 'bigint' &&
+        binOp.right.type.kind === 'bigint'
+      ) {
+        if (!hTypeEquals(expr.type, H_BIGINT)) {
+          problems.push({
+            kind: 'binary-op',
+            span: expr.span,
+            code: 'STA4013',
+            message: `bigint operator result must be bigint, got ${hTypeName(expr.type)}`,
+          });
+        }
+        break;
+      }
 
       // Arithmetic operators: - * / %
       // `+` is deliberately absent. It is the one operator here that is not arithmetic: given a
@@ -1462,6 +1525,31 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
+    case 'arguments-length': {
+      if (!hTypeEquals(expr.type, H_NUMBER)) {
+        problems.push({
+          kind: 'arguments-length',
+          span: expr.span,
+          code: 'STA4100',
+          message: `arguments.length must have type 'number', got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
+    case 'arguments-element': {
+      verifyExpression(expr.index, problems, bindings);
+      if (expr.type.kind !== 'unknown') {
+        problems.push({
+          kind: 'arguments-element',
+          span: expr.span,
+          code: 'STA4043',
+          message: `arguments[…] must have unknown type, got '${hTypeName(expr.type)}'`,
+        });
+      }
+      break;
+    }
+
     case 'array-literal': {
       for (const element of expr.elements) {
         verifyExpression(element, problems, bindings);
@@ -1620,6 +1708,14 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     }
 
     case 'class-value': {
+      break;
+    }
+
+    case 'class-spawn': {
+      verifyStatement(expr.declaration, problems, bindings);
+      for (const stmt of expr.tail) {
+        verifyStatement(stmt, problems, bindings);
+      }
       break;
     }
 
@@ -1801,13 +1897,17 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       const arrayLength = expr.target.type.kind === 'array' && expr.field === 'length';
       // `a.push` read as a value for `a.push.apply(a, list)`: the runtime's bound method.
       const arrayMethod = expr.target.type.kind === 'array' && Object.hasOwn(ARRAY_OPS, expr.field);
+      const iteratorProto =
+        expr.target.type.kind === 'iterator' &&
+        (expr.field === 'next' || expr.field === 'return' || expr.field === 'throw');
       if (
         (expr.target.type.kind !== 'unknown' &&
           expr.target.type.kind !== 'object' &&
           expr.target.type.kind !== 'fn' &&
           !arrayLength &&
-          !arrayMethod) ||
-        expr.type.kind !== 'unknown'
+          !arrayMethod &&
+          !iteratorProto) ||
+        (expr.type.kind !== 'unknown' && !iteratorProto)
       ) {
         problems.push({
           kind: 'dyn-field-access',
@@ -1827,6 +1927,9 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
           code: 'STA4053',
           message: `new ${expr.collection} has type '${hTypeName(expr.type)}'`,
         });
+      }
+      if (expr.iterable !== undefined) {
+        verifyExpression(expr.iterable, problems, bindings);
       }
       break;
     }
@@ -2170,6 +2273,9 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     // chain in one place, which is the only place the two definitions can drift.
     case 'error-new': {
       verifyExpression(expr.arg, problems, bindings);
+      if (expr.options !== undefined) {
+        verifyExpression(expr.options, problems, bindings);
+      }
       if (!hTypeEquals(expr.type, errorHType(expr.ctor))) {
         problems.push({
           kind: 'error-new',
@@ -2248,19 +2354,21 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
     // A `Number.prototype` call: the runtime reads the receiver as a number without a tag test,
     // and the lowering pads the one argument.
     case 'number-op': {
-      verifyOperands(expr.target, expr.args, problems, bindings);
-      if (
-        expr.target.type.kind !== 'number' ||
-        expr.args.length !== 1 ||
-        !hTypeEquals(expr.type, H_STRING)
-      ) {
-        problems.push({
-          kind: 'number-op',
-          span: expr.span,
-          code: 'STA4103',
-          message: `${expr.op} on '${hTypeName(expr.target.type)}' with ${String(expr.args.length)} arguments, typed '${hTypeName(expr.type)}'`,
-        });
-      }
+      verifyReceiverBuiltinOp('number-op', expr, problems, bindings, 'number', 1, H_STRING);
+      break;
+    }
+
+    case 'bigint-op': {
+      const want = expr.op === 'toString' ? H_STRING : expr.op === 'neg' ? H_BIGINT : H_UNDEFINED;
+      verifyReceiverBuiltinOp(
+        'bigint-op',
+        expr,
+        problems,
+        bindings,
+        'bigint',
+        expr.op === 'toString' ? 1 : 0,
+        want,
+      );
       break;
     }
 
@@ -2333,9 +2441,11 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
                 expr.type,
                 row.result === 'number'
                   ? H_NUMBER
-                  : row.result === 'boolean'
-                    ? H_BOOLEAN
-                    : H_REGEXP,
+                  : row.result === 'bigint'
+                    ? H_BIGINT
+                    : row.result === 'boolean'
+                      ? H_BOOLEAN
+                      : H_REGEXP,
               );
       if (expr.args.length !== row.arity) {
         problems.push({
@@ -2663,14 +2773,21 @@ const COLLECTION_ARITY: Readonly<Record<'map' | 'set', Readonly<Record<string, n
  * `unknown` pins nothing -- `fromEntries` builds a dynamic shape, which every read must check. */
 const OBJECT_STATIC_SHAPES = {
   assign: { arity: 2, result: 'unknown' },
+  create: { arity: 2, result: 'unknown' },
+  defineProperties: { arity: 2, result: 'unknown' },
+  defineProperty: { arity: 3, result: 'unknown' },
   entries: { arity: 1, result: 'array' },
   forInKeys: { arity: 1, result: 'strings' },
   freeze: { arity: 1, result: 'unknown' },
   fromEntries: { arity: 1, result: 'unknown' },
+  getOwnPropertyDescriptor: { arity: 2, result: 'unknown' },
+  getOwnPropertyDescriptors: { arity: 1, result: 'unknown' },
   getOwnPropertyNames: { arity: 1, result: 'strings' },
+  getPrototypeOf: { arity: 1, result: 'unknown' },
   hasOwn: { arity: 2, result: 'boolean' },
   isFrozen: { arity: 1, result: 'boolean' },
   keys: { arity: 1, result: 'strings' },
+  setPrototypeOf: { arity: 2, result: 'unknown' },
   values: { arity: 1, result: 'array' },
 } as const satisfies Record<
   ObjectStaticMethod,

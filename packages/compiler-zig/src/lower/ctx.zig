@@ -39,6 +39,7 @@ pub const H_STRING = H.H_STRING;
 pub const H_BOOLEAN = H.H_BOOLEAN;
 pub const H_UNDEFINED = H.H_UNDEFINED;
 pub const H_REGEXP = H.H_REGEXP;
+pub const H_BIGINT = H.H_BIGINT;
 pub const hUnknown = H.hUnknown;
 pub const oom = api.oom;
 
@@ -92,6 +93,7 @@ pub const Lower = struct {
     /// The file a generic came from while it is lowered for a call in another one.
     foreign: ?*File = null,
     function_nesting: u32 = 0,
+    arguments_argv_bases: std.ArrayListUnmanaged(u32) = .empty,
     immutable_self_bindings: NameSet = .empty,
     optional_chain_cuts: std.AutoHashMapUnmanaged(*Node, *const HType) = .empty,
     has_runtime_dynamic_symbols: bool = false,
@@ -126,6 +128,12 @@ pub const Lower = struct {
 
     pub fn push(l: *Lower, list: anytype, item: anytype) void {
         list.append(l.a, item) catch oom();
+    }
+
+    pub fn peekArgumentsArgvBase(l: *const Lower) ?u32 {
+        const bases = l.arguments_argv_bases.items;
+        if (bases.len == 0) return null;
+        return bases[bases.len - 1];
     }
 
     pub fn a_appendAll(l: *Lower, list: anytype, items: anytype) void {

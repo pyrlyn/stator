@@ -33,6 +33,6 @@ just -f packages/std/justfile -d packages/std std                         # libj
 just -f packages/engine/justfile -d packages/engine interp                # libjsrt_interp.a and stator-engine (Zig)
 ```
 
-Dev runs TypeScript directly on the pinned Node — no `pnpm run build` step for the CLI. GitHub Actions (`.github/workflows/ci.yml`) runs the same steps fanned out across jobs and platforms on pull requests and pushes to `main`, plus Test262, FFI, ICU, the Zig suites and the gcc goldens. `.github/workflows/nightly.yml` runs the differential fuzzer, the engine tests and the impact map daily, and the benchmark weekly.
+Dev runs TypeScript directly on the pinned Node — no `pnpm run build` step for the CLI. GitHub Actions (`.github/workflows/ci.yml`) runs the same steps fanned out across jobs and platforms on pull requests and pushes to `main`, plus Test262, FFI, ICU, the Zig suites (`zig-core:test`, `interp:test`, `test:zigdiff`; `engine:test` is nightly) and the gcc goldens. The `correctness gate` job fails if any of those suites was skipped instead of executed (issue #358); see `docs/TOOLCHAIN.md` for which checks are required to merge versus full correctness. `.github/workflows/nightly.yml` runs the differential fuzzer, the engine tests and the impact map daily, and the benchmark weekly.
 
 Self-hosting plan (V-style bootstrap): [SELF-HOSTING.md](SELF-HOSTING.md).

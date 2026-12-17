@@ -4,7 +4,10 @@
 // `nextTick` callbacks drain between any two timer or immediate callbacks, as on Node. One step
 // runs one callback and posts the next step, in libuv's phase order: every timer due at the
 // phase's loop time in due order, then the immediates queued before the check phase began. When
-// nothing is due, the step sleeps until the earliest timer. Gaps, each an N2 limit:
+// nothing is due, the step sleeps until the earliest timer. The loop time is sampled when a
+// timers phase begins (at the start and after each check phase) and after a sleep, as libuv
+// updates it at the start of every iteration: a timer that came due while the main module or an
+// earlier phase ran is due before the check phase, so it runs before the immediates. Gaps, each an N2 limit:
 // - the sleep blocks the main thread, so a `std/thread` result that arrives during it waits for
 //   the timer; without I/O there is nothing else a sleep could miss;
 // - from the main module, a zero-delay timer runs before an immediate whenever its millisecond
@@ -42,6 +45,9 @@ let immediates: Immediate[] = [];
 let checking: Immediate[] = [];
 let inCheck = false;
 let phaseTime = 0;
+/** Whether the next timers phase must sample loopNow() first: true at the start, and after
+ * each check phase, since libuv updates its loop time at the start of every iteration. */
+let phaseFresh = true;
 let stepPosted = false;
 
 /** A timer: `setTimeout` and `setInterval` answer one, and `clearTimeout` takes it. */
@@ -177,11 +183,16 @@ function step(): void {
     const next = checking.shift();
     if (next === undefined) {
       inCheck = false;
+      phaseFresh = true;
     } else {
       postStep();
       if (next.active) next.fire();
       return;
     }
+  }
+  if (phaseFresh) {
+    phaseTime = loopNow();
+    phaseFresh = false;
   }
   const due = timers[0];
   if (due !== undefined && due.due <= phaseTime) {
@@ -201,6 +212,7 @@ function step(): void {
   const wait = due.due - loopNow();
   if (wait > 0) sleepMs(wait);
   phaseTime = loopNow();
+  phaseFresh = false;
   postStep();
 }
 
