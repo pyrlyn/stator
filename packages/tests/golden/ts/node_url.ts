@@ -2,7 +2,7 @@
 import { URL, fileURLToPath, pathToFileURL } from 'node:url';
 
 console.log(typeof pathToFileURL, typeof fileURLToPath);
-const fileUrl = pathToFileURL('/tmp/example.txt');
+const fileUrl = pathToFileURL('/home/user/example.txt');
 console.log(fileUrl instanceof URL, fileUrl.href);
 console.log(fileURLToPath(fileUrl.href));
-console.log(fileURLToPath('file:///tmp/a%20b'));
+console.log(fileURLToPath('file:///home/user/a%20b'));
