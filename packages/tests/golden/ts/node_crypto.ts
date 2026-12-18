@@ -1,7 +1,7 @@
 // node:crypto (plan.md §11c T11.6): `createHash`, `Hash` and the one-shot `hash` over `std/hash`,
 // through named imports and the default export. `tsc` hashes with
 // `createHash("sha256").update(text).digest("hex")`.
-import crypto, { Hash, createHash, hash } from "node:crypto";
+import crypto, { Hash, createHash, hash, randomUUID } from "node:crypto";
 
 function report(run: () => string | object): void {
   try {
@@ -14,6 +14,10 @@ function report(run: () => string | object): void {
     }
   }
 }
+
+const uuid = randomUUID();
+console.log(typeof randomUUID, uuid.length, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uuid));
+console.log(uuid !== randomUUID());
 
 console.log(createHash("sha256").update("abc").digest("hex"));
 console.log(createHash("sha256").digest("hex"));

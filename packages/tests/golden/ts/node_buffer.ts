@@ -54,6 +54,7 @@ console.log(Buffer.isEncoding('UTF8'), Buffer.isEncoding('binary'), Buffer.isEnc
 console.log(Buffer.byteLength('héllo'), Buffer.byteLength('héllo', 'latin1'), Buffer.byteLength('ab', 'ucs2'));
 console.log(Buffer.byteLength('aGk=', 'base64'), Buffer.byteLength(text), Buffer.byteLength('x', 'nope'));
 console.log(Buffer.alloc(3).toString('hex'), Buffer.alloc(0).length);
+console.log(Buffer.allocUnsafe(4).length, Buffer.allocUnsafe(4) instanceof Buffer);
 const joined = Buffer.concat([Buffer.from('ab'), new Uint8Array([99]), Buffer.from('de')]);
 console.log(joined.toString(), Buffer.concat([joined, joined], 7).toString(), Buffer.concat([joined], 8).toString('hex'));
 console.log(Buffer.concat([]).length, joined.equals(Buffer.from('abcde')), joined.equals(Buffer.from('abcdf')));
