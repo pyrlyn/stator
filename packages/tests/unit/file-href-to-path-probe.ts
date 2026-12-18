@@ -72,6 +72,14 @@ const CASES: readonly string[] = [
   'file://localhost/tmp/x',
   'file:///space%20%20x',
   'file:///a%2Fb%2Fc',
+  'file:///tmp/a%',
+  'file:///tmp/a%2',
+  'file:///tmp/a%2g',
+  'FILE:///tmp/a',
+  'http:///etc/passwd',
+  'https://example.com/a',
+  'data:/etc/passwd',
+  'not-a-url',
 ];
 
 interface Result {

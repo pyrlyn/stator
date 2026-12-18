@@ -30,7 +30,21 @@ export function pathToFileHref(path: string): string {
 }
 
 function hexValue(char: string): number {
-  return HEX.indexOf(char.toUpperCase());
+  return char.length === 1 ? HEX.indexOf(char.toUpperCase()) : -1;
+}
+
+function schemePrefix(href: string): string | undefined {
+  const colon = href.indexOf(':');
+  if (colon <= 0) return undefined;
+  const scheme = href.slice(0, colon);
+  for (let i = 0; i < scheme.length; i += 1) {
+    const code = scheme.charCodeAt(i);
+    const alpha = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    const extra =
+      i > 0 && ((code >= 48 && code <= 57) || code === 43 || code === 45 || code === 46);
+    if (!alpha && !extra) return undefined;
+  }
+  return scheme.toLowerCase();
 }
 
 /** Drop `?query` and `#fragment` the way a URL parser does, at the first `?` or `#`. */
@@ -44,8 +58,18 @@ function withoutQueryOrFragment(href: string): string {
 }
 
 function fileParts(href: string): { host: string; path: string } {
+  const scheme = schemePrefix(href);
+  if (scheme === undefined) {
+    throw new NodeError('TypeError', 'ERR_INVALID_URL', 'Invalid URL');
+  }
+  if (scheme !== 'file') {
+    throw new NodeError('TypeError', 'ERR_INVALID_URL_SCHEME', 'The URL must be of scheme file');
+  }
   const cut = withoutQueryOrFragment(href);
-  const after = cut.startsWith('file://') ? cut.slice('file://'.length) : cut.slice('file:'.length);
+  const after =
+    cut.slice(0, 7).toLowerCase() === 'file://'
+      ? cut.slice('file://'.length)
+      : cut.slice('file:'.length);
   const slash = after.indexOf('/');
   return {
     host: slash === -1 ? after : after.slice(0, slash),
@@ -113,9 +137,14 @@ function decodePercentPath(path: string): string {
   const bytes: number[] = [];
   let at = 0;
   while (at < path.length) {
-    const high = path.charAt(at) === '%' ? hexValue(path.charAt(at + 1)) : -1;
-    const low = high === -1 ? -1 : hexValue(path.charAt(at + 2));
-    if (low !== -1) {
+    if (path.charAt(at) === '%') {
+      const high = hexValue(path.charAt(at + 1));
+      const low = high === -1 ? -1 : hexValue(path.charAt(at + 2));
+      if (low === -1) {
+        const error = new Error('URI malformed');
+        error.name = 'URIError';
+        throw error;
+      }
       bytes.push(high * 16 + low);
       at += 3;
       continue;
