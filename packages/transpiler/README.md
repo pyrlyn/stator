@@ -27,6 +27,8 @@ The PGO binary is optimized for the build machine. Training is a one-time build 
 
 `--all-diagnostics` also shows semantic errors when the project has syntax errors, which the default, like the tsc command line, holds back.
 
+`check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`; invalid booleans report `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored.
+
 ## Performance
 
 A two-file project, `tests/fixtures/function-body-across-files`, at default threads. Medians of 150 interleaved rounds on an Apple M3 Max:

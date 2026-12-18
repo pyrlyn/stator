@@ -9,6 +9,7 @@ const emit = @import("emit.zig");
 const testrun = @import("testrun.zig");
 const parser = @import("parser.zig");
 const Session = @import("session.zig").Session;
+const cli_compiler_opts = @import("cli_compiler_opts.zig");
 
 const usage =
     \\usage: stator-transpiler <command> [options]
@@ -194,6 +195,13 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
     if (std.mem.eql(u8, cli.command, "check") or std.mem.eql(u8, cli.command, "build")) {
+        if (cli.rest.items.len > 0) {
+            const cwd = Io.Dir.cwd().realPathFileAlloc(io, ".", a) catch {
+                try w.writeAll("error: cannot resolve working directory\n");
+                return 1;
+            };
+            cli_compiler_opts.apply(a, cwd, cfg, cli.rest.items);
+        }
         return @import("driver.zig").run(a, io, .{
             .cfg = cfg,
             .tp = tp,
