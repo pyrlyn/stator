@@ -1,3 +1,10 @@
+---
+title: "Self-hosting the compiler"
+tags:
+  - stator
+  - spec
+---
+
 # Self-hosting the compiler
 
 Status: **planned** (T61 and T36–T40 in `plan/`). Nothing here is built yet; this page is the design the
