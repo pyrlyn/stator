@@ -1,7 +1,7 @@
 /* slots emission for the C emitter (T24 split). */
 
 import type { Emitter } from './emitter.ts';
-import type { Expression, Span, Statement } from '../hir/nodes.ts';
+import type { ClassDeclaration, Expression, Span, Statement } from '../hir/nodes.ts';
 import { isAccessorEntry, isComputedEntry } from '../hir/nodes.ts';
 import type { CallSlotted } from './types.ts';
 import {
@@ -14,6 +14,19 @@ import {
   spreadScratches,
   spreadSnapshots,
 } from './helpers.ts';
+
+function countClassDescriptor(emitter: Emitter, stmt: ClassDeclaration): void {
+  if (!emitter.classIds.has(stmt.name)) {
+    emitter.classIds.set(stmt.name, emitter.classes.length);
+    emitter.classes.push(stmt);
+  }
+  if (stmt.ctor !== undefined) {
+    emitter.registerFunction(stmt.ctor.fn, stmt.name);
+  }
+  for (const method of stmt.methods) {
+    emitter.registerFunction(method.fn, method.name);
+  }
+}
 
 export function bindSlot(emitter: Emitter, name: string): void {
   if (emitter.envMap.has(name) || emitter.slotMap.has(name)) {
@@ -152,7 +165,10 @@ export function countBindings(emitter: Emitter, statements: readonly Statement[]
         // class-declaration emission): reserving argv slots for a call that never happens roots
         // slots nothing writes. The lookup is partial on purpose -- a base the collection has
         // not seen yet keeps the reservation, which is today's behavior, never less.
-        if (emitter.classes.find((c) => c.name === stmt.className)?.ctor !== undefined) {
+        if (
+          stmt.builtinCtor !== undefined ||
+          emitter.classes.find((c) => c.name === stmt.className)?.ctor !== undefined
+        ) {
           // The same contiguous, rooted argv every call uses: receiver in slot zero, then the
           // base constructor's arguments. It is a CALL, so every operand must be reachable across
           // the allocations the later ones may perform.
@@ -168,19 +184,13 @@ export function countBindings(emitter: Emitter, statements: readonly Statement[]
         // A class occupies no frame slot: it is not a value in this subset. What counting does
         // here is claim the descriptor's identity and register the member functions, which are
         // emitted as ordinary units with the receiver as parameter zero.
-        if (!emitter.classIds.has(stmt.name)) {
-          emitter.classIds.set(stmt.name, emitter.classes.length);
-          emitter.classes.push(stmt);
-        }
-        if (stmt.ctor !== undefined) {
-          emitter.registerFunction(stmt.ctor.fn, stmt.name);
-        }
-        for (const method of stmt.methods) {
-          emitter.registerFunction(method.fn, method.name);
-        }
+        countClassDescriptor(emitter, stmt);
         // A static is a binding in the ENCLOSING scope, so it takes a slot there exactly as a
         // `let` would -- which is what makes `C.count` an ordinary slot read downstream.
         emitter.countBindings(stmt.statics);
+        if (stmt.valueBinding !== undefined) {
+          emitter.bindSlot(stmt.valueBinding);
+        }
         break;
       case 'break-statement':
       case 'continue-statement':
@@ -326,6 +336,11 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
     case 'string-length':
     case 'function-length':
       emitter.countExpression(expr.operand);
+      break;
+    case 'arguments-length':
+      break;
+    case 'arguments-element':
+      emitter.countExpression(expr.index);
       break;
     // One rooted slot for the answer: the length read can throw (a statically-typed array
     // that arrives as something else degrades to the dynamic read, plan.md §8 step 20), so
@@ -621,6 +636,7 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
     case 'collection-op':
     case 'date-op':
     case 'number-op':
+    case 'bigint-op':
     case 'regexp-op':
     case 'string-op':
       emitter.countRooted(expr, expr.target, expr.args);
@@ -672,6 +688,15 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       break;
     case 'class-value':
       break;
+    case 'class-spawn': {
+      emitter.callSlots.set(expr, emitter.slotCount);
+      emitter.slotCount += 1;
+      const decl = expr.declaration;
+      countClassDescriptor(emitter, decl);
+      emitter.countBindings(decl.statics);
+      emitter.countBindings(expr.tail);
+      break;
+    }
     case 'interpret-global':
       emitter.interprets = true;
       break;
@@ -705,7 +730,14 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       emitter.slotCount += 1;
       break;
     case 'collection-new':
+      if (expr.iterable !== undefined) {
+        emitter.callSlots.set(expr, emitter.slotCount);
+        emitter.slotCount += 1;
+        emitter.countExpression(expr.iterable);
+      }
+      break;
     case 'number-literal':
+    case 'bigint-literal':
     case 'string-literal':
     case 'boolean-literal':
     case 'null-literal':

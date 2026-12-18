@@ -186,6 +186,7 @@ pub fn load(a: Allocator, io: Io, tp: *pool.ThreadPool, request: Request) Loaded
     crash.setChecking(false);
     for (checked) |d| classify.diagnostic(d);
     classify.earlyImportErrors();
+    classify.earlyBranchDeclErrors();
     classify.seedDirectEval();
 
     const entry_file = if (root.path) |path| prog.by_path.get(path) else null;
@@ -215,7 +216,7 @@ const both_modes_runtime_codes = [_]u32{2407};
 const js_mode_runtime_codes = [_]u32{
     1016, 2554, 2556, 2322, 2345,  2769,  2339,  2551, 2353, 2349, 2367, 2362, 2363, 18050, 2403, 2695,
     8024, 8029, 2304, 2552, 2540,  2704,  2790,  2375, 2379, 2412, 2464, 2538, 1117, 2783,  2531, 2532,
-    2533, 2721, 2722, 2723, 18047, 18048, 18049, 2454, 2488, 2630, 2698, 2350, 2565, 2308,
+    2533, 2721, 2722, 2723, 18047, 18048, 18049, 18046, 2454, 2488, 2630, 2698, 2350, 2565, 2308,
 };
 
 /// The deepest `extends` chain followed. tsc's checker has refused a cycle by now, but that refusal
@@ -550,7 +551,86 @@ const Classify = struct {
             }
         }
     }
+
+    fn earlyBranchDeclErrors(k: *Classify) void {
+        for (k.session.prog.files.items) |sf| {
+            if (sf.file.is_dts) continue;
+            branchDeclarations(k, sf.file);
+        }
+    }
 };
+
+fn stmtsHaveUseStrict(stmts: []const *Node) bool {
+    for (stmts) |statement| {
+        if (statement.data != .expr_stmt) return false;
+        const expr = statement.data.expr_stmt.expr;
+        if (expr.data != .string_lit) return false;
+        if (std.mem.eql(u8, expr.data.string_lit, "use strict")) return true;
+    }
+    return false;
+}
+
+fn sourceHasModuleSyntax(root: *Node) bool {
+    for (root.data.source_file.stmts) |statement| {
+        if (statement.data == .import_decl or statement.data == .export_decl or statement.data == .export_assign or statement.mods.@"export")
+            return true;
+    }
+    return false;
+}
+
+fn inStrictCode(node: *Node) bool {
+    var scope: ?*Node = node;
+    while (scope) |s| : (scope = s.parent) {
+        if (api.isClassLike(s)) return true;
+        if (api.isSourceFile(s)) {
+            if (sourceHasModuleSyntax(s)) return true;
+            if (stmtsHaveUseStrict(s.data.source_file.stmts)) return true;
+        }
+        if (api.isFunctionLike(s)) {
+            if (s.data.func.body) |body| {
+                if (body.data == .block and stmtsHaveUseStrict(body.data.block.stmts)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+fn branchDeclLabel(branch: *Node) ?[]const u8 {
+    if (api.isClassDeclaration(branch)) return "'class'";
+    if (!api.isFunctionDeclaration(branch)) return null;
+    const f = branch.data.func;
+    if (f.asterisk) return "'generator'";
+    if (branch.mods.async) return "'async function'";
+    if (inStrictCode(branch)) return "'function'";
+    return null;
+}
+
+fn branchDeclarations(k: *Classify, file: *File) void {
+    const BranchWalk = struct {
+        classify: *Classify,
+        file: *File,
+
+        fn visit(s: *@This(), n: *Node) void {
+            if (n.data == .if_stmt) {
+                const branches = [_]?*Node{ n.data.if_stmt.then, n.data.if_stmt.els };
+                for (branches) |branch| {
+                    const at_branch = branch orelse continue;
+                    const what = branchDeclLabel(at_branch) orelse continue;
+                    const message = std.fmt.allocPrint(s.classify.a, "{s} declarations can only be declared inside a block.", .{what}) catch oom();
+                    const at = report.positionOf(s.file.src, at_branch.start);
+                    const width: u32 = if (at_branch.end > at_branch.start) at_branch.end - at_branch.start else 1;
+                    const span: report.Span = .{ .start = at_branch.start, .length = width };
+                    const early = report.fromFile(s.file.path, at.line, at.column, "STA0012", .@"error", s.classify.request.mode, message, span, null);
+                    s.classify.diagnostics.append(s.classify.a, early) catch oom();
+                    s.classify.parse.append(s.classify.a, early) catch oom();
+                }
+            }
+            ast.forEachChild(n, s, visit);
+        }
+    };
+    var walk: BranchWalk = .{ .classify = k, .file = file };
+    ast.forEachChild(file.root, &walk, BranchWalk.visit);
+}
 
 const Edge = union(enum) {
     gate,

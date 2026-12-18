@@ -69,7 +69,7 @@ fn sequenceTargetAndValue(e: *Emitter, stmt: anytype) Error!IndexBase {
 pub fn emitFieldWrite(e: *Emitter, stmt: anytype) Error!void {
     var indexed = try sequenceTargetAndValue(e, stmt);
     const write = switch (@TypeOf(stmt)) {
-        *const nodes.FieldAssignment => try e.fmt("jsrt_object_set({s}, {d}, {s})", .{ indexed.target, stmt.slot, indexed.second }),
+        *const nodes.FieldAssignment => try e.fmt("jsrt_object_set_field({s}, {d}, {s}, {s})", .{ indexed.target, stmt.slot, try literals.cNameLiteral(e.arena, stmt.field), indexed.second }),
         *const nodes.DynFieldAssignment => try e.fmt("jsrt_set_prop({s}, {s}, {s}, &{s})", .{
             indexed.target,
             try literals.cNameLiteral(e.arena, stmt.field),
@@ -136,9 +136,26 @@ fn readReceiverMethod(e: *Emitter, x: anytype, kind: []const u8) Error!ReceiverC
     return .{ .base = call.base, .receiver = call.head, .method = method };
 }
 
+pub fn freshClassObjectExpr(e: *Emitter, class_name: []const u8) Error![]const u8 {
+    const cls = try e.classAt(class_name);
+    const id = e.class_ids.get(class_name).?;
+    const fn_name: []const u8 = if (cls.ctor) |ctor|
+        try e.fmt("_jsrt_fn_{d}", .{try e.functionId(ctor.@"fn")})
+    else
+        "NULL";
+    const arity: []const u8 = if (cls.ctor) |ctor| blk: {
+        if (ctor.implicit == true) break :blk "0";
+        break :blk try e.fmt("{d}", .{helpers.closureMeta(ctor.@"fn").arity});
+    } else "0";
+    const name = try literals.cNameLiteral(e.arena, literals.descriptorName(class_name));
+    _ = try classDescriptor(e, class_name);
+    return e.fmt("jsrt_class_object_new(&_jsrt_class_{d}, {s}, {s}, {s})", .{ id, fn_name, arity, name });
+}
+
 pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
     switch (expr) {
         .number_literal => |x| return e.fmt("jsrt_number({s})", .{try literals.cDoubleLiteral(e.arena, x.value)}),
+        .bigint_literal => |x| return e.fmt("jsrt_bigint_from_literal(\"{s}\", {d})", .{ try literals.escapeCString(e.arena, x.text), x.text.len }),
         .string_literal => |x| return e.emitStringLiteral(x.value),
         .boolean_literal => |x| return e.fmt("jsrt_bool({s})", .{if (x.value) "true" else "false"}),
         .null_literal => return "JSRT_NULL",
@@ -171,6 +188,14 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         .template_literal => |x| return e.emitTemplateLiteral(x),
         .string_length => |x| return e.fmt("jsrt_number((double)jsrt_string_length({s}))", .{try e.emitExpression(x.operand)}),
         .function_length => |x| return e.fmt("jsrt_number((double)jsrt_closure_arity({s}))", .{try e.emitExpression(x.operand)}),
+        .arguments_length => |x| return e.fmt("jsrt_number((double)(argc > {d} ? argc - {d} : 0))", .{ x.argv_user_base, x.argv_user_base }),
+        .arguments_element => |x| {
+            const index: []const u8 = switch (x.index) {
+                .number_literal => |n| try e.fmt("{d}", .{@as(u32, @intFromFloat(n.value))}),
+                else => try e.fmt("(uint32_t)jsrt_number_value({s})", .{try e.emitExpression(x.index)}),
+            };
+            return try e.fmt("jsrt_arg(argc, argv, {d} + {s})", .{ x.argv_user_base, index });
+        },
         .console_log => |x| {
             if (nodes.consoleMayThrow(x)) return emitEffectValue(e, x.span, try e.consoleCall(x));
             return e.fmt("({s}, JSRT_UNDEFINED)", .{try e.consoleCall(x)});
@@ -242,9 +267,9 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             _ = try e.sequenceAssign(&parts, x.sent, x.span, base + 1);
             try e.flushParts(&parts, x.span);
             const step = switch (x.op) {
-                .next => "jsrt_iterator_next",
-                .@"return" => "jsrt_generator_close",
-                .throw => "jsrt_generator_throw",
+                .next => "jsrt_protocol_next",
+                .@"return" => "jsrt_protocol_close",
+                .throw => "jsrt_protocol_throw",
             };
             const result = try e.slotAt(base);
             return assignChecked(e, x.span, result, try e.fmt("{s}({s}, {s})", .{ step, result, try e.slotAt(base + 1) }));
@@ -329,6 +354,13 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         .object_literal => |x| return emitObjectLiteral(e, x),
         .dyn_object_literal => |x| return emitDynObjectLiteral(e, x),
         .collection_new => |x| {
+            if (x.iterable) |iterable| {
+                const base = e.call_slots.get(x) orelse return e.fail("collection-new from iterable was not registered during counting", .{});
+                var parts: Parts = .empty;
+                const flushed = try e.sequenceAssign(&parts, iterable, x.span, base);
+                const op_call = try e.fmt("jsrt_{s}_from_iterable({s})", .{ @tagName(x.collection), try e.slotAt(base) });
+                return e.finishOp(&parts, base, op_call, x.span, flushed, false);
+            }
             if (x.weak) return e.fmt("jsrt_weak_collection_new({s})", .{if (x.collection == .map) "true" else "false"});
             return e.fmt("jsrt_{s}_new()", .{@tagName(x.collection)});
         },
@@ -340,8 +372,15 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .date_new => |x| return emitUnaryCall(e, x, "date-new", "jsrt_date_from_value", "", false),
         .error_new => |x| {
+            const base = e.call_slots.get(x) orelse return e.fail("error-new was not registered during counting", .{});
             const leading = try e.fmt("&{s}, ", .{nodes.errorDescriptor(x.ctor)});
-            return emitUnaryCall(e, x, "error-new", "jsrt_error_new", leading, false);
+            var parts: Parts = .empty;
+            var flushed = try e.sequenceAssign(&parts, x.arg, x.span, base);
+            const options_slot = if (x.options != null) try e.slotAt(base + 1) else "JSRT_UNDEFINED";
+            if (x.options) |opts| flushed = (try e.sequenceAssign(&parts, opts, x.span, base + 1)) or flushed;
+            const msg_slot = try e.slotAt(base);
+            const op = try e.fmt("jsrt_error_new_ex({s}{s}, {s})", .{ leading, msg_slot, options_slot });
+            return e.finishOp(&parts, base, op, x.span, flushed, false);
         },
         .json_parse => |x| return emitUnaryCall(e, x, "json-parse", "jsrt_json_parse", "", false),
         .json_stringify => |x| return emitUnaryCall(e, x, "json-stringify", "jsrt_json_stringify", "", true),
@@ -391,6 +430,11 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             const call = try e.fmt("{s}({s})", .{ nodes.NUMBER_OPS.get(x.op).@"fn", op.operands });
             return e.finishOp(&op.parts, op.base, call, x.span, op.flushed, true);
         },
+        .bigint_op => |x| {
+            var op = try sequenceTargetOperands(e, x, "bigint-op", false);
+            const call = try e.fmt("{s}({s})", .{ nodes.BIGINT_OPS.get(x.op).@"fn", op.operands });
+            return e.finishOp(&op.parts, op.base, call, x.span, op.flushed, true);
+        },
         .regexp_op => |x| {
             var op = try sequenceTargetOperands(e, x, "regexp-op", false);
             const name = try literals.snakeCase(e.arena, @tagName(x.op));
@@ -418,7 +462,8 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             return e.finishOp(&op.parts, op.base, call, x.span, op.flushed, true);
         },
         .object_static => |x| {
-            const name = try e.fmt("jsrt_object_{s}", .{try literals.snakeCase(e.arena, @tagName(x.method))});
+            // `create` always carries its padded properties argument, so it calls the two-argument entry.
+            const name = if (x.method == .create) "jsrt_object_create_props" else try e.fmt("jsrt_object_{s}", .{try literals.snakeCase(e.arena, @tagName(x.method))});
             return emitNamedCall(e, x, "object-static", name, true);
         },
         .math_call => |x| {
@@ -445,7 +490,8 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .await => |x| {
             if (!e.in_async) return e.fail("await outside an async function; the gate should have caught it", .{});
-            const park = try e.fmt("jsrt_await(_jsrt_self, {s});", .{try e.suspendSlot(expr)});
+            const park_fn = if (e.inAsyncGenerator()) "jsrt_ag_await" else "jsrt_await";
+            const park = try e.fmt("{s}(_jsrt_self, {s});", .{ park_fn, try e.suspendSlot(expr) });
             const at = try e.emitPark(expr, x.value, park);
             try e.line(x.span, "if (_jsrt_err) {{ jsrt_throw(_jsrt_v); goto {s}; }}", .{try e.currentPad()});
             try e.line(x.span, "{s} = _jsrt_v;", .{at});
@@ -453,7 +499,8 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .yield => |x| {
             if (!e.in_generator) return e.fail("yield outside a generator; the gate should have caught it", .{});
-            const park = try e.fmt("jsrt_generator_yield(_jsrt_self, {s});", .{try e.suspendSlot(expr)});
+            const park_fn = if (e.inAsyncGenerator()) "jsrt_ag_yield" else "jsrt_generator_yield";
+            const park = try e.fmt("{s}(_jsrt_self, {s});", .{ park_fn, try e.suspendSlot(expr) });
             const at = try e.emitPark(expr, x.value, park);
             try e.openBlock("if (_jsrt_self->inject == JSRT_GEN_INJECT_THROW) {", x.span);
             try e.appendLine("_jsrt_self->inject = JSRT_GEN_INJECT_NONE;", x.span);
@@ -488,7 +535,16 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .class_value => |x| {
             _ = try e.classAt(x.class_name);
+            if (x.fresh == true) return freshClassObjectExpr(e, x.class_name);
             return e.fmt("jsrt_closure(&_jsrt_class_object_{d})", .{e.class_ids.get(x.class_name).?});
+        },
+        .class_spawn => |x| {
+            const base = try e.slotOf(&e.call_slots, x, "class-spawn was not registered during counting");
+            _ = try e.classAt(x.declaration.name);
+            for (x.declaration.statics) |decl| try e.emitStatement(.{ .declaration = decl });
+            for (x.tail) |stmt| try e.emitStatement(stmt);
+            const created = try freshClassObjectExpr(e, x.declaration.name);
+            return e.fmt("{s} = {s}", .{ try e.slotAt(base), created });
         },
         .interpret_global => |x| return e.fmt("jsrt_interp_global(\"{s}\")", .{@tagName(x.name)}),
         .direct_eval => |x| {
@@ -898,7 +954,11 @@ pub fn methodIdOrNull(e: *Emitter, entry: nodes.VtableEntry) Error!?usize {
 pub fn baseDescriptor(e: *Emitter, class: *const nodes.ClassDeclaration, id: usize) Error![]const u8 {
     // A view class's root parents the builtin's descriptor, so the walk `instanceof` and method
     // lookup do reaches it: that is what makes a subclass instance a `Uint8Array` to the runtime.
-    const base = class.base orelse return if (class.view == true) "&jsrt_class_uint8array" else "NULL";
+    if (class.base == null) {
+        if (class.builtin_parent) |parent| return e.fmt("&{s}", .{nodes.errorDescriptor(parent)});
+        return if (class.view == true) "&jsrt_class_uint8array" else "NULL";
+    }
+    const base = class.base.?;
     const base_id = e.class_ids.get(base);
     if (base_id == null or base_id.? >= id) {
         return e.fail("class {s} is emitted before its base {s}", .{ class.name, base });
@@ -982,6 +1042,13 @@ pub fn emitBinaryOp(e: *Emitter, expr: *const nodes.BinaryOp) Error![]const u8 {
     if (expr.operator == .in) {
         try e.flushParts(&parts, expr.span);
         return assignChecked(e, expr.span, left, try e.fmt("jsrt_bool(jsrt_in({s}, {s}))", .{ left, right }));
+    }
+    if (nodes.isBigIntBinaryOperator(expr.operator) and
+        expr.left.getType().* == .bigint and expr.right.getType().* == .bigint)
+    {
+        const function = tables.bigintBinaryRuntime(expr.operator);
+        try e.flushParts(&parts, expr.span);
+        return assignChecked(e, expr.span, left, try e.fmt("{s}({s}, {s})", .{ function, left, right }));
     }
     const converts = expr.operator != .@"," and expr.operator != .@"===" and expr.operator != .@"!==" and
         (hTypeConversionRunsUserCode(expr.left.getType()) or hTypeConversionRunsUserCode(expr.right.getType()));
@@ -1074,7 +1141,7 @@ pub fn emitOptionalBase(e: *Emitter) Error![]const u8 {
 const UpdateAccess = union(enum) {
     slot: []const u8,
     index: struct { target_type: *const HType, target: []const u8, index: []const u8 },
-    field: struct { target: []const u8, slot: i32 },
+    field: struct { target: []const u8, slot: i32, name: []const u8 },
     dyn: struct { target: []const u8, name: []const u8, ic: []const u8 },
     accessor: struct { receiver: []const u8, arg: []const u8, get_callee: ?[]const u8, set_callee: ?[]const u8 },
 
@@ -1082,7 +1149,7 @@ const UpdateAccess = union(enum) {
         return switch (self) {
             .slot => |ref| ref,
             .index => |w| helpers.indexGetCall(e.arena, w.target_type, w.target, w.index),
-            .field => |w| e.fmt("jsrt_object_get({s}, {d})", .{ w.target, w.slot }),
+            .field => |w| e.fmt("jsrt_object_get_field({s}, {d}, {s})", .{ w.target, w.slot, w.name }),
             .dyn => |w| e.fmt("jsrt_get_prop({s}, {s}, &{s})", .{ w.target, w.name, w.ic }),
             .accessor => |w| if (w.get_callee) |callee| helpers.receiverCall(e.arena, callee, w.receiver, 0) else "JSRT_UNDEFINED",
         };
@@ -1092,7 +1159,7 @@ const UpdateAccess = union(enum) {
         return switch (self) {
             .slot => |ref| e.fmt("{s} = {s}", .{ ref, value }),
             .index => |w| helpers.indexSetCall(e.arena, w.target_type, w.target, w.index, value),
-            .field => |w| e.fmt("jsrt_object_set({s}, {d}, {s})", .{ w.target, w.slot, value }),
+            .field => |w| e.fmt("jsrt_object_set_field({s}, {d}, {s}, {s})", .{ w.target, w.slot, w.name, value }),
             .dyn => |w| e.fmt("jsrt_set_prop({s}, {s}, {s}, &{s})", .{ w.target, w.name, value, w.ic }),
             .accessor => |w| if (w.set_callee) |callee|
                 e.fmt("({s} = {s}, {s})", .{ w.arg, value, try helpers.receiverCall(e.arena, callee, w.receiver, 1) })
@@ -1128,7 +1195,7 @@ fn updateAccess(e: *Emitter, expr: *const nodes.UpdateExpr) Error!UpdateAccess {
             try e.line(expr.span, "{s} = {s};", .{ index, try e.emitExpression(place.index) });
             return .{ .index = .{ .target_type = place.target.getType(), .target = try e.slotAt(base), .index = index } };
         },
-        .field_access => |place| return .{ .field = .{ .target = try updateTargetSlot(e, expr, place.target, "field"), .slot = place.slot } },
+        .field_access => |place| return .{ .field = .{ .target = try updateTargetSlot(e, expr, place.target, "field"), .slot = place.slot, .name = try literals.cNameLiteral(e.arena, place.field) } },
         .dyn_field_access => |place| {
             const target = try updateTargetSlot(e, expr, place.target, "dynamic field");
             return .{ .dyn = .{ .target = target, .name = try literals.cNameLiteral(e.arena, place.field), .ic = try e.icSite() } };

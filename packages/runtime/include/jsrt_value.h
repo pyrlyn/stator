@@ -579,6 +579,10 @@ bool jsrt_key_is_array_index(const char *key, uint32_t *value);
  * (key_order) sequence. `#private` slots are not properties and are already filtered out, so
  * `*count_out` is the visible key count. The returned slot array is malloc-owned by the caller. */
 uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out);
+/* The name slot `slot` of a fixed layout is visible under as an own property: the field's name,
+ * an object literal method's name for its hidden `#method:` slot, or NULL for a slot that is
+ * storage only (a `#private` field, a class method's closure). */
+const char *jsrt_fixed_own_key(const JSRTClass *cls, uint32_t slot);
 
 /* A shape key from a JS string: an interned immortal NUL-terminated UTF-8 copy, the lifetime the
  * shape table already gives every key it STORES. A second intern of the same bytes returns the
@@ -823,6 +827,14 @@ jsrt_value jsrt_object_assign(jsrt_value target, jsrt_value source);
 jsrt_value jsrt_object_freeze(jsrt_value v);
 jsrt_value jsrt_object_is_frozen(jsrt_value v);
 
+jsrt_value jsrt_object_create_props(jsrt_value proto, jsrt_value props);
+jsrt_value jsrt_object_define_property(jsrt_value obj, jsrt_value key, jsrt_value desc);
+jsrt_value jsrt_object_define_properties(jsrt_value obj, jsrt_value props);
+jsrt_value jsrt_object_get_own_property_descriptor(jsrt_value obj, jsrt_value key);
+jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj);
+jsrt_value jsrt_object_get_prototype_of(jsrt_value obj);
+jsrt_value jsrt_object_set_prototype_of(jsrt_value obj, jsrt_value proto);
+
 /* JSON.stringify (§25.5.2), single-argument form — runtime/src/jsrt_print.c, with the rest of
  * stringification. Non-finite numbers and -0 serialize per spec ("null", "0"); a cycle or a
  * top-level undefined aborts loudly (STA2005 pattern) because the spec's answers — TypeError and
@@ -863,6 +875,9 @@ jsrt_value jsrt_object_get_field(jsrt_value obj, uint32_t slot, const char *fiel
 
 /* May throw (frozen object). Generated C checks jsrt_pending() after every write. */
 void jsrt_object_set(jsrt_value obj, uint32_t slot, jsrt_value v);
+/* A source-level `o.f = v` (and the write half of `o.f += v`): `jsrt_object_set`, unless `obj` is
+ * a dynamic-shape receiver an object literal's method runs on, which takes the write by `field`. */
+void jsrt_object_set_field(jsrt_value obj, uint32_t slot, const char *field, jsrt_value v);
 
 /* `x instanceof C`. There is exactly one `JSRTClass` per class in the program, so class identity is
  * descriptor identity and each link of the walk is a pointer comparison -- no string compare, no
@@ -918,6 +933,9 @@ const JSRTClass *jsrt_error_class(const char *name);
 /* `new <cls>(message)`. `message` is already a value because the caller may have one that is not a
  * C string; jsrt_throw_error is the convenience for the runtime's own literal messages. */
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message);
+/* `super(message)` on a user class extending a builtin error: initialize `name`/`message` on an
+ * instance the subclass constructor already allocated. `name` is the receiver's class spelling. */
+jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message);
 jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options);
 void jsrt_throw_error(const JSRTClass *cls, const char *message);
 /* Throws `ReferenceError: <name> is not defined` and answers undefined so an expression
@@ -925,17 +943,33 @@ void jsrt_throw_error(const JSRTClass *cls, const char *message);
 jsrt_value jsrt_reference_error(const char *name);
 
 /* True for exactly the five standard error classes -- pointer compares, NOT the parent walk
- * `jsrt_instanceof` does. A user class cannot extend one today (`extends` anything but a class
- * declaration is STA1214), and if that ever lands the subclass's layout is its own, so slots
- * 0/1 below would be the wrong read; exact match keeps `jsrt_error_to_string` honest. */
-static inline bool jsrt_is_error(jsrt_value v) {
-  if (!jsrt_is(v, JSRT_TAG_OBJECT)) {
-    return false;
-  }
-  const JSRTClass *cls = jsrt_as_object(v)->cls;
+ * `jsrt_instanceof` does. A user subclass of Error keeps its own descriptor (with `parent`
+ * linking to a standard class), so the compare stays on the builtin descriptors only and
+ * `jsrt_error_to_string` keeps using slots 0/1 on exactly those five layouts. */
+static inline bool jsrt_is_error_class(const JSRTClass *cls) {
   return cls == &jsrt_class_error || cls == &jsrt_class_type_error ||
          cls == &jsrt_class_range_error || cls == &jsrt_class_reference_error ||
          cls == &jsrt_class_syntax_error;
+}
+
+static inline bool jsrt_is_error(jsrt_value v) {
+  return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_is_error_class(jsrt_as_object(v)->cls);
+}
+
+/* §20.5.1.1 installs `message` and `cause` with DefinePropertyOrThrow as non-enumerable, and
+ * `name` lives on the prototype, so no own-key walk (Object.keys, for-in, JSON.stringify, spread)
+ * may see the three error slots of a standard error. Only the five builtin layouts: a user
+ * subclass's `this.name = …` is an ordinary enumerable write Node shows too. */
+static inline bool jsrt_error_slot_hidden(const JSRTClass *cls, uint32_t slot) {
+  return slot <= JSRT_ERROR_SLOT_CAUSE && jsrt_is_error_class(cls);
+}
+
+/* §20.5.8.1 InstallErrorCause defines `cause` only when the options bag HAS one. The slot cannot
+ * hold JSRT_HOLE -- typed code reads it as a plain field -- so an undefined slot reads as absent;
+ * `new Error(m, { cause: undefined })` is the one case that answers `'cause' in e` wrongly. */
+static inline bool jsrt_error_slot_absent(const JSRTObject *object, uint32_t slot) {
+  return slot == JSRT_ERROR_SLOT_CAUSE && jsrt_is_error_class(object->cls) &&
+         object->fields[slot] == JSRT_UNDEFINED;
 }
 
 /* `Error.prototype.toString` without the method (§20.5.3.4): `name` + `": "` + `message`,
@@ -991,6 +1025,8 @@ extern const JSRTClass jsrt_class_weakset;
 
 jsrt_value jsrt_map_new(void);
 jsrt_value jsrt_set_new(void);
+jsrt_value jsrt_map_from_iterable(jsrt_value iterable);
+jsrt_value jsrt_set_from_iterable(jsrt_value iterable);
 /* `new WeakMap()` (map) or `new WeakSet()`: a JSRTMap whose `set`/`add` throws a TypeError on a
  * non-object key (docs/VALUE.md §4.22). */
 jsrt_value jsrt_weak_collection_new(bool map);
@@ -1152,6 +1188,25 @@ extern const JSRTClass jsrt_class_date;
 static inline bool jsrt_is_date(jsrt_value v) {
   return jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_date;
 }
+
+typedef struct JSRTBigInt JSRTBigInt;
+typedef struct JSRTEnv JSRTEnv;
+extern const JSRTClass jsrt_class_bigint;
+bool jsrt_is_bigint(jsrt_value v);
+jsrt_value jsrt_bigint_from_literal(const char *text, size_t len);
+jsrt_value jsrt_bigint_from_number(jsrt_value v);
+jsrt_value jsrt_bigint_from_value(uint32_t argc, const jsrt_value *argv, JSRTEnv *env);
+jsrt_value jsrt_bigint_add(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_sub(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_mul(jsrt_value a, jsrt_value b);
+/* `/` and `%` throw RangeError `Division by zero`; `**` throws on a negative exponent and on a
+ * result past V8's 2^30-bit limit, as Node does. */
+jsrt_value jsrt_bigint_div(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_mod(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_pow(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_neg(jsrt_value v);
+bool jsrt_bigint_equals(jsrt_value a, jsrt_value b);
+jsrt_value jsrt_bigint_to_string_radix(jsrt_value v, jsrt_value radix);
 
 /* Construction. `jsrt_date_new` TimeClips its argument (§21.4.1.31): a value outside +-8.64e15 is
  * an Invalid Date, not a clamped one. `jsrt_date_from_value` is `new Date(x)` for a non-number x --
@@ -1626,6 +1681,10 @@ static inline jsrt_value jsrt_method(jsrt_value obj, uint32_t slot) {
 jsrt_value jsrt_closure_new(jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv, JSRTEnv *env),
                             uint32_t arity, const char *name, JSRTEnv *env, bool has_receiver);
 
+jsrt_value jsrt_class_object_new(const struct JSRTClass *klass,
+                                 jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv,
+                                                  JSRTEnv *env),
+                                 uint32_t arity, const char *name);
 
 /* Marks a fresh heap closure as a `function` that captures -- one `new` can build through
  * (`constructible`) -- and answers it. Nothing allocates between the two calls. */
@@ -1971,6 +2030,7 @@ jsrt_value jsrt_typeof(jsrt_value v);
 jsrt_value jsrt_check_number(jsrt_value v, const char *where);
 jsrt_value jsrt_check_string(jsrt_value v, const char *where);
 jsrt_value jsrt_check_boolean(jsrt_value v, const char *where);
+jsrt_value jsrt_check_bigint(jsrt_value v, const char *where);
 /* A `Uint8Array` extern argument (docs/FFI.md §2): the one non-primitive check, because the
  * emitter reads the view's layout straight after it. */
 jsrt_value jsrt_check_uint8array(jsrt_value v, const char *where);

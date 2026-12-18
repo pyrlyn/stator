@@ -74,9 +74,7 @@ test('Test262 counts a not-yet build as schedule, and anything else as a failure
 
 test('Test262 feature mapping is explicit', () => {
   assert.equal(featureStatus('Array')?.kind, 'supported');
-  const bigInt = featureStatus('BigInt');
-  assert.equal(bigInt?.kind, 'not-yet');
-  assert.equal(bigInt?.kind === 'not-yet' ? bigInt.code : undefined, 'STA1213');
+  assert.equal(featureStatus('BigInt')?.kind, 'supported');
   assert.equal(featureStatus('ArrayBuffer')?.kind, 'not-yet');
   assert.equal(featureStatus('__proto__')?.kind, 'not-yet');
   const proxy = featureStatus('Proxy');
@@ -90,14 +88,14 @@ test('classify skips unsupported features and flags without compiling', () => {
   const skippedFeature = join(dir, 'feat.js');
   writeFileSync(
     skippedFeature,
-    ['/*---', 'description: skip me', 'features: [BigInt]', '---*/', ''].join('\n'),
+    ['/*---', 'description: skip me', 'features: [async-generators]', '---*/', ''].join('\n'),
     'utf8',
   );
   const feature = classify(skippedFeature, dir);
   assert.equal(feature.action, 'skip');
   if (feature.action === 'skip') {
     assert.equal(feature.result.verdict, 'skipped');
-    assert.match(feature.result.reason ?? '', /STA1213/);
+    assert.match(feature.result.reason ?? '', /STA1201/);
   }
 
   const skippedFlag = join(dir, 'flag.js');

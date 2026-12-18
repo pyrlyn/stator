@@ -71,6 +71,8 @@ function dropUnreachable(statements: readonly Statement[]): readonly Statement[]
  * true, because deleting the branch would delete the call. */
 function literalTruth(condition: Expression): boolean | undefined {
   switch (condition.kind) {
+    case 'bigint-literal':
+      return condition.text !== '0n' && condition.text !== '-0n';
     case 'number-literal':
     case 'string-literal':
     case 'boolean-literal':

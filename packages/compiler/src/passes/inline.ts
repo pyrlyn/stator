@@ -203,6 +203,7 @@ function rebindsNested(expr: Expression, names: ReadonlySet<string>): boolean {
 function isSubstitutable(expr: Expression): boolean {
   switch (expr.kind) {
     case 'number-literal':
+    case 'bigint-literal':
     case 'string-literal':
     case 'boolean-literal':
     case 'null-literal':

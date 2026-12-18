@@ -549,9 +549,14 @@ per method per object and turn every call into an indirect one.
 The exception is a method on an OBJECT LITERAL that captures (plan.md §8 step 36): one shared
 function cannot close over each evaluation's own environment, so every method of a literal rides
 in a hidden trailing slot, bound at construction over the definition environment. The slot names
-start with `#`, so every reflective walk (`jsrt_fixed_key_order`, `hasOwn`, the spread-order
-walks, print) already filters them -- exactly like a `#private` field -- and a stored key order
-covers them so the runtime never walks past its end. A method that captures nothing stores the
+start with `#method:`, and `jsrt_fixed_own_key` is the one place every reflective walk
+(`jsrt_fixed_key_order`, `hasOwn`, the spread and spread-order walks, print) asks what a slot is
+called: a literal's method IS an own enumerable property (ECMA-262 §13.2.5.5), so its slot answers
+the method's name and `Object.keys`, `for-in`, `Object.assign` and `console.log` list it in written
+position, where a `#private` field answers nothing. A class's capturing method rides the same kind
+of slot but lives on the prototype, so the descriptor's method table, which names every method the
+class declares, keeps it hidden. A stored key order covers the slots so the runtime never walks
+past its end. A method that captures nothing stores the
 shared constant, so identity (`o.m === o.m`) is unchanged; a method that captures stores a fresh
 closure per evaluation, so two `counter()` calls read two different `n`s. The call loads the
 instance's closure and still passes the receiver as argument zero. Class instances keep the
@@ -1700,10 +1705,15 @@ two fields that make it a class:
 | `constructible` | False. A class's construction is `klass`'s, never the function-prototype path. |
 | `props` | NULL always. A class object never grows own properties: its statics are the descriptor's (below). |
 
-**Identity.** `C === D` is a pointer comparison on the two closures — one constant per class, so
-two spellings of one declaration are one object. A class whose evaluation can repeat (inside a
-function or a loop), a generic class (one descriptor per type tuple) and an ambient class have no
-one constant and stay `not-yet(STA1214)`, "using a class as a value whose evaluation can repeat".
+**Identity.** `C === D` is a pointer comparison on the two closures — one constant per class at
+module scope, so two spellings of one declaration are one object. A class whose evaluation can
+repeat (a declaration or expression inside a function or loop, including `return class …`) is a
+fresh class object each time: lowering emits `jsrt_class_object_new` at the spawn site, pairing the
+evaluation's descriptor with the constructor closure. Each call that returns or reads the class as
+a value gets its own closure, so `new (make())(1)` and `new (makeBox())(3)` match Node (issue #378;
+golden `tests/golden/js/class_in_function.js`). `ts` mode still refuses repeat-eval class values
+(`STA1214`). A generic class (one descriptor per type tuple) and an ambient class have no one
+constant and stay `not-yet(STA1214)`.
 
 **Statics hang off the descriptor.** A static stays an ordinary binding wherever the compiler can
 name it (`C.count` reads the declaring class's unspellable binding directly, §4.5 / SUBSET.md).
@@ -1747,7 +1757,7 @@ depends on the program's class graph, which `noteSubclassedClasses` records once
 | `typeof C`, `typeof K` | `"function"` | Folds to a string-literal at the lowering; `jsrt_typeof` answers the same for a materialized value. |
 | `k.length` | The constructor's arity (0 for an implicit constructor, as in Node) | Statics-table read of the closure's `arity`. |
 | `C.static`, `k.static` | The static's value | Erasure to the declaring class's binding for a named class; the statics table for a value. A static METHOD through a value is admitted only as a callee (`k.m()`). |
-| `f(C)`, `const k: typeof C = D`, `console.log(K)`, returning the class, `C === D` | The class object | `ClassValue` loads `_jsrt_class_object_N`. Printing goes through `inspect_class` (`[class D extends C]`, as in Node). |
+| `f(C)`, `const k: typeof C = D`, `console.log(K)`, returning the class, `C === D` | The class object | `ClassValue` loads `_jsrt_class_object_N` when `fresh` is false; when `fresh`, codegen calls `jsrt_class_object_new`. Printing goes through `inspect_class` (`[class D extends C]`, as in Node). |
 | `new k(…)`, `x instanceof k` | A new instance / the instance test | `NewValue` → `jsrt_construct`, `InstanceOfValue` → `jsrt_instanceof_ctor`, so a value holding a subclass builds and tests the subclass. |
 | A class where an UNRELATED class is expected (`let K = C; K = E` with E not a subclass of C) | — | `not-yet(STA1214)`. TypeScript checks `typeof C` structurally, but `new K()` would build E's layout where later reads assume C's. |
 | `C.prototype`, `k.prototype` | — | `not-yet(STA1214)`, "the prototype surface", Phase 8. |

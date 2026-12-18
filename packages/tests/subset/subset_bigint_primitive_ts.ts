@@ -1,6 +1,5 @@
 // @mode: ts
-// @verdict: not-yet
-// @code: STA1213
+// @verdict: static
 // SUBSET.md: BigInt primitive
 
 const big: bigint = 123n;

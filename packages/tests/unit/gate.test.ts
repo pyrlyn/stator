@@ -79,24 +79,14 @@ test('for-of and for-in report distinctly from the for loop they are not', () =>
   assert.deepEqual(codesFor('for (let i: number = 0; i < 1; i++) { }'), []);
 });
 
-// A BigInt literal is a token, and the token skip used to accept it into a lowering that could
-// only answer STA4031 (audit F5, plan.md §9 Task 6.25).
-test('BigInt is not-yet STA1213 in both modes, never an internal error', () => {
+test('BigInt literals and core operations are accepted in both modes', () => {
   for (const mode of ['ts', 'js'] as const) {
-    assert.deepEqual(codesFor('const b = 1n;', mode), ['STA1213']);
-    assert.deepEqual(codesFor('console.log(typeof 1n);', mode), ['STA1213']);
-    assert.deepEqual(codesFor('console.log(10n > 5);', mode), ['STA1213']);
-    assert.deepEqual(codesFor('const b = BigInt(5);', mode), ['STA1213']);
+    assert.deepEqual(codesFor('const b = 1n;', mode), []);
+    assert.deepEqual(codesFor('console.log(typeof 1n);', mode), []);
+    assert.deepEqual(codesFor('console.log((1n + 2n).toString());', mode), []);
+    assert.deepEqual(codesFor('const b = BigInt(5);', mode), []);
   }
-  // A bigint that arrives without a literal is refused where it is read, not where it is named.
-  assert.deepEqual(codesFor('function f(a: bigint): bigint {\n  return a;\n}\nf;'), ['STA1213']);
-  // A narrowing of `unknown` to bigint is a branch no compiled program can enter.
-  assert.deepEqual(
-    codesFor(
-      'function g(u: unknown): string {\n  if (typeof u === "bigint") return String(u);\n  return "";\n}\ng(1);',
-    ),
-    [],
-  );
+  assert.deepEqual(codesFor('function f(a: bigint): bigint {\n  return a;\n}\nf(1n);'), []);
 });
 
 // String indices share the dynamic property operation so out-of-range reads stay undefined.
@@ -528,14 +518,13 @@ test('a class alias erases in place and reads the class object as a value', () =
     );
     assert.match(diags[0]?.message ?? '', /ModuleDeclaration/);
   }
-  // An alias of a class with no single class object (one per call here) keeps the class's own
-  // message, in both modes.
-  for (const mode of ['ts', 'js'] as const) {
+  // An alias of a class with no single class object: refused in ts mode, accepted in js mode (#378).
+  {
     const { program } = createProgram(
       'function f() {\n  class C { }\n  const K = C;\n  console.log(K);\n}\nf();',
-      mode === 'js' ? '/test.js' : '/test.ts',
+      '/test.ts',
     );
-    const diags = gateProgram(program, mode);
+    const diags = gateProgram(program, 'ts');
     assert.deepEqual(
       diags.map((d) => d.code),
       ['STA1214'],
@@ -543,6 +532,16 @@ test('a class alias erases in place and reads the class object as a value', () =
     assert.match(
       diags[0]?.message ?? '',
       /using a class as a value whose evaluation can repeat is not yet supported; planned for Phase 5/,
+    );
+  }
+  {
+    const { program } = createProgram(
+      'function f() {\n  class C { }\n  const K = C;\n  console.log(K);\n}\nf();',
+      '/test.js',
+    );
+    assert.deepEqual(
+      gateProgram(program, 'js').map((d) => d.code),
+      [],
     );
   }
 });
@@ -598,9 +597,7 @@ test('a bound class expression is vetted like a declaration and compiles', () =>
   );
   const repointed =
     'let C = class D { m() { return 7; } }\nC = class D {};\nconsole.log(new C());\n';
-  assert.deepEqual(codesFor(repointed), ['STA1214', 'STA1214']);
-  const letBound = gateProgram(createProgram(repointed).program, 'ts');
-  assert.match(letBound[0]?.message ?? '', /a class expression 'D' is not yet supported/);
+  assert.deepEqual(codesFor(repointed), []);
   assert.deepEqual(codesFor('const C = class<T> { m(): T | undefined { return undefined; } }\n'), [
     'STA1214',
   ]);

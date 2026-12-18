@@ -72,11 +72,21 @@ fn FieldRead(comptime Field: type) type {
 }
 
 pub const NumberLiteral = struct { type: *const HType, span: Span, value: f64 };
+pub const BigIntLiteral = struct { type: *const HType, span: Span, text: []const u8 };
 pub const StringLiteral = struct { type: *const HType, span: Span, value: []const u8 };
 pub const BooleanLiteral = struct { type: *const HType, span: Span, value: bool };
 pub const NullLiteral = struct { type: *const HType, span: Span };
 pub const UndefinedLiteral = struct { type: *const HType, span: Span };
 pub const Identifier = struct { type: *const HType, span: Span, name: []const u8 };
+
+/// The arithmetic operators a BinaryOp applies to two BigInt operands (§6.1.6.2): each a runtime
+/// call with a BigInt result. Lowering, the verifier and the emitter share this one list.
+pub fn isBigIntBinaryOperator(operator: BinaryOperator) bool {
+    return switch (operator) {
+        .@"+", .@"-", .@"*", .@"/", .@"%", .@"**" => true,
+        else => false,
+    };
+}
 
 /// Both operands are always evaluated, exactly once, left to right. `&&`, `||` and `??` are not
 /// here because a pass may assume that of every BinaryOp.
@@ -134,6 +144,10 @@ pub const TemplateLiteral = struct {
 pub const StringLength = struct { type: *const HType, span: Span, operand: Expression };
 pub const ArrayLength = struct { type: *const HType, span: Span, operand: Expression };
 pub const FunctionLength = struct { type: *const HType, span: Span, operand: Expression };
+
+pub const ArgumentsLength = struct { type: *const HType, span: Span, argv_user_base: u32 };
+
+pub const ArgumentsElement = struct { type: *const HType, span: Span, index: Expression, argv_user_base: u32 };
 pub const ArrayLiteral = struct { type: *const HType, span: Span, elements: []const Expression };
 
 pub const IndexAccess = struct { type: *const HType, span: Span, target: Expression, index: Expression };
@@ -152,7 +166,12 @@ pub const InstanceOf = struct {
 
 pub const InstanceOfValue = struct { type: *const HType, span: Span, target: Expression, ctor: Expression };
 
-pub const ClassValue = struct { type: *const HType, span: Span, class_name: []const u8 };
+pub const ClassValue = struct {
+    type: *const HType,
+    span: Span,
+    class_name: []const u8,
+    fresh: ?bool = null,
+};
 
 /// `eval` or `Function` read as a value: the interpreter's own function object.
 pub const InterpGlobalName = enum { eval, Function };
@@ -259,7 +278,13 @@ pub fn isComputedEntry(entry: DynEntry) bool {
 
 pub const CollectionKind = enum { map, set };
 
-pub const CollectionNew = struct { type: *const HType, span: Span, collection: CollectionKind, weak: bool };
+pub const CollectionNew = struct {
+    type: *const HType,
+    span: Span,
+    collection: CollectionKind,
+    weak: bool,
+    iterable: ?Expression = null,
+};
 
 /// The last seven are `SET_OPS`: they take another Set rather than an element.
 pub const CollectionOperation = keyof.Union(&.{
@@ -351,7 +376,7 @@ pub const StringStaticMethod = enum { fromCharCode };
 
 pub const StringStaticCall = StaticCall(StringStaticMethod);
 
-pub const GlobalCallResult = enum { number, boolean, regexp, array, unknown };
+pub const GlobalCallResult = enum { number, boolean, regexp, array, bigint, unknown };
 
 pub const GlobalCallInfo = struct { arity: u8, @"fn": []const u8, result: GlobalCallResult, throws: bool };
 
@@ -370,6 +395,8 @@ pub const GLOBAL_CALLS = keyof.table(GlobalCallInfo, .{
     .Array = .{ .arity = 1, .@"fn" = "jsrt_array_construct", .result = .array, .throws = true },
     .@"Array.from" = .{ .arity = 1, .@"fn" = "jsrt_array_from", .result = .array, .throws = true },
     .@"..." = .{ .arity = 1, .@"fn" = "jsrt_spread_operand", .result = .array, .throws = true },
+    .Symbol = .{ .arity = 1, .@"fn" = "jsrt_symbol_new", .result = .unknown, .throws = false },
+    .BigInt = .{ .arity = 1, .@"fn" = "jsrt_bigint_from_number", .result = .bigint, .throws = true },
 });
 pub const GlobalCallName = @TypeOf(GLOBAL_CALLS).Key;
 
@@ -445,14 +472,21 @@ pub const ArrayOp = struct {
 
 pub const ObjectStaticMethod = enum {
     assign,
+    create,
+    defineProperties,
+    defineProperty,
     entries,
     forInKeys,
     freeze,
     fromEntries,
+    getOwnPropertyDescriptor,
+    getOwnPropertyDescriptors,
     getOwnPropertyNames,
+    getPrototypeOf,
     hasOwn,
     isFrozen,
     keys,
+    setPrototypeOf,
     values,
 };
 
@@ -841,6 +875,7 @@ pub fn errorDescriptor(ctor: ErrorClass) []const u8 {
 const error_fields = [_]types.HField{
     .{ .name = "name", .type = H_STRING },
     .{ .name = "message", .type = H_STRING },
+    .{ .name = "cause", .type = hUnknown(false) },
 };
 
 const error_types = blk: {
@@ -863,7 +898,13 @@ pub fn errorHType(ctor: ErrorClass) *const HType {
     return error_types.getPtrConst(ctor);
 }
 
-pub const ErrorNew = struct { type: *const HType, span: Span, ctor: ErrorClass, arg: Expression };
+pub const ErrorNew = struct {
+    type: *const HType,
+    span: Span,
+    ctor: ErrorClass,
+    arg: Expression,
+    options: ?Expression = null,
+};
 
 /// The name is a string because there is no binding to point at, which is the condition modelled.
 pub const ReferenceErrorRead = struct { type: *const HType, span: Span, name: []const u8 };
@@ -889,6 +930,16 @@ pub const NUMBER_OPS = keyof.table(NumberOpInfo, .{
 pub const NumberOperation = @TypeOf(NUMBER_OPS).Key;
 
 pub const NumberOp = ReceiverOp(NumberOperation);
+
+pub const BigIntOpInfo = struct { @"fn": []const u8 };
+
+pub const BIGINT_OPS = keyof.table(BigIntOpInfo, .{
+    .toString = .{ .@"fn" = "jsrt_bigint_to_string_radix" },
+    .neg = .{ .@"fn" = "jsrt_bigint_neg" },
+});
+pub const BigIntOperation = @TypeOf(BIGINT_OPS).Key;
+
+pub const BigIntOp = ReceiverOp(BigIntOperation);
 
 pub const DateOp = ReceiverOp(DateOperation);
 
@@ -1010,6 +1061,7 @@ pub const Expression = union(enum) {
     typed_op: *const TypedOp,
     date_static: *const DateStaticCall,
     number_literal: *const NumberLiteral,
+    bigint_literal: *const BigIntLiteral,
     string_literal: *const StringLiteral,
     boolean_literal: *const BooleanLiteral,
     null_literal: *const NullLiteral,
@@ -1029,6 +1081,8 @@ pub const Expression = union(enum) {
     string_length: *const StringLength,
     array_length: *const ArrayLength,
     function_length: *const FunctionLength,
+    arguments_length: *const ArgumentsLength,
+    arguments_element: *const ArgumentsElement,
     array_literal: *const ArrayLiteral,
     array_op: *const ArrayOp,
     json_stringify: *const JsonStringify,
@@ -1040,6 +1094,7 @@ pub const Expression = union(enum) {
     instanceof: *const InstanceOf,
     instanceof_value: *const InstanceOfValue,
     class_value: *const ClassValue,
+    class_spawn: *const ClassSpawn,
     interpret_global: *const InterpretGlobal,
     direct_eval: *const DirectEval,
     field_access: *const FieldAccess,
@@ -1047,6 +1102,7 @@ pub const Expression = union(enum) {
     dyn_method_call: *const DynMethodCall,
     field_call: *const FieldCall,
     number_op: *const NumberOp,
+    bigint_op: *const BigIntOp,
     method_value: *const MethodValue,
     object_literal: *const ObjectLiteral,
     dyn_object_literal: *const DynObjectLiteral,
@@ -1189,6 +1245,8 @@ pub const SuperCall = struct {
     type: *const HType,
     span: Span,
     class_name: []const u8,
+    /// Set when `class_name` is a builtin error constructor: there is no emitted base class.
+    builtin_ctor: ?ErrorClass = null,
     receiver: Expression,
     args: []const Expression,
 };
@@ -1228,11 +1286,21 @@ pub const DynFieldAssignment = struct {
 pub const ClassMethod = struct { name: []const u8, @"fn": *const FunctionExpr, implicit: ?bool = null };
 
 /// `fields` is in slot order and is the single source of that order.
+pub fn errorClassFromBaseName(name: []const u8) ?ErrorClass {
+    inline for (ERROR_CLASSES) |ctor| {
+        if (std.mem.eql(u8, name, @tagName(ctor))) return ctor;
+    }
+    return null;
+}
+
 pub const ClassDeclaration = struct {
     type: *const HType,
     span: Span,
     name: []const u8,
     base: ?[]const u8 = null,
+    /// The immediate parent is a builtin error (`extends Error` / `TypeError` / …): the
+    /// descriptor's `parent` names the runtime descriptor, not an emitted `_jsrt_class_N`.
+    builtin_parent: ?ErrorClass = null,
     /// The chain's root extends `Uint8Array` (plan/T11.6a): instances are views the typed `new`
     /// builds, so the class has no fields and no constructor, and the root's descriptor names
     /// `jsrt_class_uint8array` as its parent. Only ever `true` or absent.
@@ -1243,6 +1311,18 @@ pub const ClassDeclaration = struct {
     statics: []const *const Declaration = &.{},
     static_props: []const StaticProp = &.{},
     vtable: []const VtableEntry = &.{},
+    /// Repeat-eval class declaration: the binding name for a fresh class object after static init.
+    value_binding: ?[]const u8 = null,
+    /// Type of that binding (constructor signature); inlined in HIR-JSON, not a `type` index.
+    constructor_type: ?*const HType = null,
+};
+
+/// Evaluate a class expression: static initialization, then a fresh class object.
+pub const ClassSpawn = struct {
+    type: *const HType,
+    span: Span,
+    declaration: *const ClassDeclaration,
+    tail: []const Statement,
 };
 
 pub const VtableEntry = struct { name: []const u8, class_name: []const u8 };

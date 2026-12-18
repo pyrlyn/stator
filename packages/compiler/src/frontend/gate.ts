@@ -8,7 +8,7 @@ import type {
   ErrorClass,
   RegExpOperation,
 } from '../hir/nodes.ts';
-import { COLLECTION_OPS, GLOBAL_CALLS, NUMBER_OPS } from '../hir/nodes.ts';
+import { BIGINT_OPS, COLLECTION_OPS, GLOBAL_CALLS, NUMBER_OPS } from '../hir/nodes.ts';
 import type { GlobalCallName } from '../hir/nodes.ts';
 import type { HType } from '../hir/types.ts';
 import { accessorName, hTypeName, objectFieldsPrefix } from '../hir/types.ts';
@@ -377,17 +377,6 @@ function gateConstruct(
 ): GateResult {
   const kind = node.kind;
 
-  // Before the token skip below: a BigInt literal IS a token, and skipping it handed `1n` to the
-  // lowering, which can only answer STA4031 (plan.md §9 Task 6.25).
-  if (isBigIntUse(node, typeChecker)) {
-    return {
-      kind: 'not-yet',
-      code: 'STA1213',
-      message: 'BigInt is not yet supported; planned for Phase 5',
-      phase: 5,
-    };
-  }
-
   // Tokens carry no independent meaning: an operator token, keyword, or punctuation is only ever
   // reached as a child of a construct this function already ruled on. Gating them separately
   // would reject `1 + 2` for containing a PlusToken.
@@ -488,6 +477,8 @@ function gateConstruct(
     case ts.SyntaxKind.Identifier:
       return gateIdentifier(node as ts.Identifier, typeChecker, mode, onNode);
 
+    /* jscpd:ignore-start
+     * Gate dispatch arms: unrelated syntax kinds read as clones under identifier renaming. */
     case ts.SyntaxKind.VariableDeclarationList:
       return gateDeclarationList(node as ts.VariableDeclarationList, mode);
 
@@ -585,7 +576,8 @@ function gateConstruct(
       return gateNew(node as ts.NewExpression, typeChecker, mode);
 
     case ts.SyntaxKind.ThisKeyword:
-      return gateThis(node, typeChecker);
+      return gateThis(node, typeChecker, mode);
+    /* jscpd:ignore-end */
 
     // Permanently rejected in BOTH modes, by design -- ESM is always strict and `with`
     // is illegal in strict mode, so this is the language's restriction, not Stator's
@@ -921,31 +913,6 @@ function refuseGenericValue(): GateResult {
   );
 }
 
-/** A BigInt literal, or a value whose type may be a bigint (plan.md §9 Task 6.25).
- *
- * A name is judged by its DECLARED type, not the narrowed one: `typeof u === 'bigint'` narrows an
- * `unknown` to bigint in a branch no compiled program can enter, because every way to make a
- * bigint is refused here (node:assert's `inspect` has exactly that branch). A declaration's own
- * name is not a value read; its uses are. */
-function isBigIntUse(node: ts.Node, checker: ts.TypeChecker): boolean {
-  if (ts.isBigIntLiteral(node)) {
-    return true;
-  }
-  if (!ts.isExpression(node) || ts.getNameOfDeclaration(node.parent as ts.Declaration) === node) {
-    return false;
-  }
-  const named = ts.isIdentifier(node)
-    ? node
-    : ts.isPropertyAccessExpression(node)
-      ? node.name
-      : undefined;
-  const symbol = named === undefined ? undefined : checker.getSymbolAtLocation(named);
-  const type =
-    symbol === undefined ? checker.getTypeAtLocation(node) : checker.getTypeOfSymbol(symbol);
-  const parts = type.isUnion() ? type.types : [type];
-  return parts.some((part) => (part.flags & ts.TypeFlags.BigIntLike) !== 0);
-}
-
 function symbolNotYet(): GateResult {
   return {
     kind: 'not-yet',
@@ -1167,7 +1134,7 @@ function gateIdentifier(
     !namesAClassInPlace(node, typeChecker) &&
     !isClassAliasFormation(node)
   ) {
-    return classValueVerdict(decl, node, typeChecker);
+    return classValueVerdict(decl, node, typeChecker, mode);
   }
   // `const K = C` binds no value (see `aliasedClassDeclaration` in `./types.ts`): every use
   // that reads the alias as a value is the same class-as-value construct the arm above refuses
@@ -1185,7 +1152,7 @@ function gateIdentifier(
       isClassAliasFormation(node) ||
       isClassAliasUseInPlace(node, typeChecker)
       ? { kind: 'accept' }
-      : classValueVerdict(aliasTarget, node, typeChecker);
+      : classValueVerdict(aliasTarget, node, typeChecker, mode);
   }
   // The inner name of a class expression declares, exactly like a declaration's own name
   // above: `D` in `const C = class D { … }` binds the class body, not a value.
@@ -1206,7 +1173,7 @@ function gateIdentifier(
       ts.isExportSpecifier(node.parent) ||
       namesAClassInPlace(node, typeChecker)
       ? { kind: 'accept' }
-      : classValueVerdict(expression, node, typeChecker);
+      : classValueVerdict(expression, node, typeChecker, mode);
   }
   // The constructor has no VALUE (docs/FFI.md §2): aliasing it (`const f = outSlot`)
   // would smuggle calls past the shape the call arm proves, and the lowering has no closure
@@ -1350,6 +1317,29 @@ function gateIdentifier(
   // agree or the invariant above is broken again in the other direction.
   // `NaN` and `Infinity` join `undefined` in the by-name exemption: the lowering answers each
   // with a number literal, and cDoubleLiteral already spells both in C.
+  if (node.text === 'arguments' && isArgumentsPseudoReference(node)) {
+    const shadows = spellingShadowsArguments(symbol, typeChecker);
+    if (!shadows) {
+      if (mode === 'ts') {
+        return {
+          kind: 'never',
+          code: 'STA1105',
+          message:
+            'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
+        };
+      }
+      if (argumentsBindingFunction(node) !== undefined) {
+        return { kind: 'accept' };
+      }
+      return {
+        kind: 'not-yet',
+        code: 'STA1202',
+        message:
+          'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
+        phase: 5,
+      };
+    }
+  }
   if (
     symbol !== undefined &&
     node.text !== 'undefined' &&
@@ -1504,30 +1494,6 @@ function isClassAliasFormation(node: ts.Identifier): boolean {
   );
 }
 
-/** Whether a class has exactly ONE class object for the whole program (docs/VALUE.md §4.26),
- * which `_jsrt_class_object_N` can be as a file-scope constant: a module-level statement runs
- * once. A class inside a function or a loop is a fresh object per evaluation, a generic class
- * has one descriptor per tuple, and an ambient one has no descriptor at all. */
-function hasOneClassObject(owner: ts.ClassDeclaration | ts.ClassExpression): boolean {
-  if (
-    (owner.typeParameters !== undefined && owner.typeParameters.length > 0) ||
-    owner.getSourceFile().isDeclarationFile ||
-    ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Ambient
-  ) {
-    return false;
-  }
-  if (ts.isClassDeclaration(owner)) {
-    return ts.isSourceFile(owner.parent);
-  }
-  const declaration = owner.parent;
-  return (
-    ts.isVariableDeclaration(declaration) &&
-    declaration.initializer === owner &&
-    ts.isVariableStatement(declaration.parent.parent) &&
-    ts.isSourceFile(declaration.parent.parent.parent)
-  );
-}
-
 /** The verdict for a class spelling read as a VALUE (`f(C)`, `console.log(K)`, `C === D`): the
  * class object when the class has one constant (above), otherwise the refusal it always had.
  *
@@ -1538,9 +1504,12 @@ function classValueVerdict(
   owner: ts.ClassDeclaration | ts.ClassExpression,
   use: ts.Node,
   checker: ts.TypeChecker,
+  mode: Mode,
 ): GateResult {
-  if (!hasOneClassObject(owner)) {
-    return notYet('using a class as a value whose evaluation can repeat is not yet supported', 5);
+  if (!frontendTypes.hasOneClassObject(owner)) {
+    return mode === 'js'
+      ? { kind: 'accept' }
+      : notYet('using a class as a value whose evaluation can repeat is not yet supported', 5);
   }
   const expected = ts.isExpression(use) ? checker.getContextualType(use) : undefined;
   if (expected === undefined || !frontendTypes.classConstructorTypeOf(expected)) {
@@ -1705,6 +1674,64 @@ function isGlobalReference(node: ts.Identifier): boolean {
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
   for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
     if (ts.isFunctionLike(n)) {
+      return n;
+    }
+  }
+  return undefined;
+}
+
+/** `call.arguments` names a TypeScript AST field, not the function-scoped pseudo-variable. */
+function isArgumentsPseudoReference(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (
+    (ts.isPropertyAccessExpression(parent) || ts.isPropertyAccessChain(parent)) &&
+    parent.name === node
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** An import, parameter, or local that reuses the name `arguments`, not the function pseudo. */
+function spellingShadowsArguments(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): boolean {
+  if (symbol === undefined) {
+    return false;
+  }
+  if (
+    symbol.declarations?.some(
+      (decl) =>
+        ts.isImportSpecifier(decl) || ts.isVariableDeclaration(decl) || ts.isParameter(decl),
+    )
+  ) {
+    return true;
+  }
+  if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+    const aliased = checker.getAliasedSymbol(symbol);
+    return aliased.declarations?.some((decl) => ts.isImportSpecifier(decl)) ?? false;
+  }
+  return false;
+}
+
+/** The nearest non-arrow function enclosing `node`, if any. */
+function argumentsBindingFunction(
+  node: ts.Node,
+):
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration
+  | ts.ConstructorDeclaration
+  | ts.GetAccessorDeclaration
+  | ts.SetAccessorDeclaration
+  | ts.FunctionExpression
+  | undefined {
+  for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
+    if (
+      ts.isFunctionDeclaration(n) ||
+      ts.isMethodDeclaration(n) ||
+      ts.isConstructorDeclaration(n) ||
+      ts.isGetAccessorDeclaration(n) ||
+      ts.isSetAccessorDeclaration(n) ||
+      ts.isFunctionExpression(n)
+    ) {
       return n;
     }
   }
@@ -2977,23 +3004,76 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         return notYet(`Object.${method} is not yet supported`, OBJECT_STATIC_OWNER[method] ?? 5);
       }
       const shape = OBJECT_STATICS[method as keyof typeof OBJECT_STATICS];
-      const [argument, second] = call.arguments;
+      const [argument, second, third] = call.arguments;
+      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
+        return notYet('a spread argument to an Object method is not yet supported', 5);
+      }
+      if (method === 'create') {
+        if (
+          argument === undefined ||
+          call.arguments.length < 1 ||
+          call.arguments.length > shape.arity
+        ) {
+          return notYet(`Object.create with ${String(call.arguments.length)} arguments`, 5);
+        }
+        if (!acceptsObjectArgument('proto', argument, typeChecker)) {
+          return notYet('Object.create prototype argument', 5);
+        }
+        if (
+          second !== undefined &&
+          !acceptsObjectArgument('shaped', second, typeChecker) &&
+          frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(second), typeChecker).kind !==
+            'unknown'
+        ) {
+          return notYet('Object.create properties argument', 5);
+        }
+        return { kind: 'accept' };
+      }
+      if (method === 'defineProperty') {
+        if (
+          call.arguments.length !== shape.arity ||
+          argument === undefined ||
+          third === undefined
+        ) {
+          return notYet(`Object.defineProperty with ${String(call.arguments.length)} arguments`, 5);
+        }
+        const unknownReflectTarget =
+          frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown';
+        if (!unknownReflectTarget && !acceptsObjectArgument('shaped', argument, typeChecker)) {
+          return notYet(`Object.${method} on this argument type is not yet supported`, 5);
+        }
+        if (second === undefined || !isStringReceiver(second, typeChecker)) {
+          return notYet(`Object.${method} with a key that is not a string is not yet supported`, 5);
+        }
+        return acceptsObjectArgument('shaped', third, typeChecker)
+          ? { kind: 'accept' }
+          : notYet(`Object.${method} descriptor argument`, 5);
+      }
       if (call.arguments.length !== shape.arity || argument === undefined) {
         return notYet(
           `Object.${method} with other than ${String(shape.arity)} arguments is not yet supported`,
           5,
         );
       }
-      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
-        return notYet('a spread argument to an Object method is not yet supported', 5);
-      }
-      // `Object.keys(u)` on an Unknown value: the runtime entry is total over every value
-      // (ToObject's TypeError for null/undefined, [] for a keyless builtin or primitive).
       const unknownKeys =
         method === 'keys' &&
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
           'unknown';
-      if (!unknownKeys && !acceptsObjectArgument(shape.receiver, argument, typeChecker)) {
+      const unknownReflectTarget =
+        (method === 'defineProperties' ||
+          method === 'getOwnPropertyDescriptor' ||
+          method === 'getOwnPropertyDescriptors' ||
+          method === 'getOwnPropertyNames' ||
+          method === 'getPrototypeOf' ||
+          method === 'setPrototypeOf') &&
+        frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown';
+      if (
+        !unknownKeys &&
+        !unknownReflectTarget &&
+        !acceptsObjectArgument(shape.receiver, argument, typeChecker)
+      ) {
         return notYet(`Object.${method} on this argument type is not yet supported`, 5);
       }
       if (shape.second === 'none') {
@@ -3002,12 +3082,15 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       if (second === undefined) {
         return notYet(`Object.${method} without a second argument is not yet supported`, 5);
       }
-      // The key is a runtime string: a symbol or a number reads a property neither layout holds,
-      // and converting one is the ToPropertyKey the object model owns.
       if (shape.second === 'key') {
         return isStringReceiver(second, typeChecker)
           ? { kind: 'accept' }
           : notYet(`Object.${method} with a key that is not a string is not yet supported`, 5);
+      }
+      if (shape.second === 'proto') {
+        return acceptsObjectArgument('proto', second, typeChecker)
+          ? { kind: 'accept' }
+          : notYet(`Object.${method} prototype argument`, 5);
       }
       return acceptsObjectArgument('shaped', second, typeChecker)
         ? { kind: 'accept' }
@@ -3090,6 +3173,24 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       }
       if (call.arguments.some((a) => ts.isSpreadElement(a))) {
         return notYet(`a spread argument to Number.prototype.${method} is not yet supported`, 5);
+      }
+      return call.arguments.length > 1
+        ? notYet(
+            `${method} with ${String(call.arguments.length)} arguments is not yet supported`,
+            5,
+          )
+        : { kind: 'accept' };
+    }
+    if (
+      frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(callee.expression), typeChecker)
+        .kind === 'bigint'
+    ) {
+      const method = callee.name.text;
+      if (!Object.hasOwn(BIGINT_OPS, method)) {
+        return notYet(`BigInt.prototype.${method} is not yet supported`, 5);
+      }
+      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
+        return notYet(`a spread argument to BigInt.prototype.${method} is not yet supported`, 5);
       }
       return call.arguments.length > 1
         ? notYet(
@@ -4585,7 +4686,7 @@ function gateClass(
       // is the shape real constructors take; a `super()` nested in an arrow, a loop, or any
       // other uncountable position does not count.
       if (
-        frontendTypes.baseClassOf(declaration, checker) !== undefined &&
+        frontendTypes.hasDeclaredBase(declaration, checker) &&
         !derivedConstructorOrderOk(member, declaration)
       ) {
         return notYet(
@@ -4718,11 +4819,8 @@ function gateClass(
       ts.isVariableDeclaration(parent) &&
       parent.initializer === declaration &&
       isClassFormationDeclarator(parent, checker);
-    if (!bound) {
-      const name = declaration.name?.text;
-      return name === undefined
-        ? notYet('an anonymous class expression is not yet supported', 5)
-        : notYet(`a class expression '${name}' is not yet supported`, 5);
+    if (!bound && declaration.name === undefined) {
+      return notYet('an anonymous class expression is not yet supported', 5);
     }
   }
   return { kind: 'accept' };
@@ -4767,8 +4865,12 @@ function gateHeritage(
       return gateViewClass(declaration);
     }
     const base = frontendTypes.baseClassOf(declaration, checker);
-    if (base === undefined) {
+    const builtinBase = frontendTypes.heritageBuiltinBase(declaration, checker);
+    if (base === undefined && builtinBase === undefined) {
       return notYet('extending anything but a class declaration is not yet supported', 5);
+    }
+    if (builtinBase !== undefined) {
+      continue;
     }
     // A generic base lays out per tuple: `extends Box<number>` threads the base's substituted
     // layout through the ancestry the type model builds once per declaration. That grounding is
@@ -4779,7 +4881,7 @@ function gateHeritage(
     // nothing binds) keeps the refusal, as does a nested subclass, whose descriptors are
     // function-scoped. A generic subclass of an ordinary base is unaffected — only the base
     // position is held.
-    if (base.typeParameters !== undefined && base.typeParameters.length > 0) {
+    if (base !== undefined && base.typeParameters !== undefined && base.typeParameters.length > 0) {
       if (!genericBaseArgumentsAreConcrete(declaration, base, checker)) {
         return notYet('extending a generic class is not yet supported', 5);
       }
@@ -5575,12 +5677,18 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   if (collection !== undefined) {
     // An argument is an ITERABLE of entries -- `new Map([['a', 1]])` -- and iterating one is the
     // Symbol.iterator protocol, not a constructor detail.
-    return node.arguments === undefined || node.arguments.length === 0
-      ? { kind: 'accept' }
-      : notYet(
-          `constructing a ${collectionName(collection)} from an iterable is not yet supported`,
-          5,
-        );
+    const args = node.arguments ?? [];
+    if (args.length === 0) {
+      return { kind: 'accept' };
+    }
+    const [first] = args;
+    if (args.length === 1 && first !== undefined && !ts.isSpreadElement(first)) {
+      return { kind: 'accept' };
+    }
+    return notYet(
+      `constructing a ${collectionName(collection)} from an iterable is not yet supported`,
+      5,
+    );
   }
   if (isGlobalPromise(node.expression, checker)) {
     const args = node.arguments ?? [];
@@ -5685,7 +5793,14 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   // `new this()` in a static method builds the class `this` holds (plan.md T27 step 4); the
   // `this` itself is vetted where it is visited.
   if (!ts.isIdentifier(node.expression) && node.expression.kind !== ts.SyntaxKind.ThisKeyword) {
-    return notYet('new on anything but a named class is not yet supported', 5);
+    if (
+      mode === 'js' &&
+      frontendTypes.classConstructorTypeOf(checker.getTypeAtLocation(node.expression))
+    ) {
+      // Expression callees such as `new (make())()`.
+    } else {
+      return notYet('new on anything but a named class is not yet supported', 5);
+    }
   }
   if (classDeclarationOf(checker.getTypeAtLocation(node)) === undefined) {
     // A bound class expression — or an anonymous default export, whose identity is Node's
@@ -5725,7 +5840,7 @@ function isReceiverMember(node: ts.Node): node is ts.ClassElement {
   );
 }
 
-function gateThis(node: ts.Node, checker: ts.TypeChecker): GateResult {
+function gateThis(node: ts.Node, checker: ts.TypeChecker, mode: Mode): GateResult {
   for (let n: ts.Node | undefined = node.parent; n !== undefined; n = n.parent) {
     // A field INITIALIZER is a `this` position too, though it is lexically inside no function:
     // the lowering moves it into the constructor, where the receiver is a parameter. A STATIC
@@ -5756,7 +5871,7 @@ function gateThis(node: ts.Node, checker: ts.TypeChecker): GateResult {
         return { kind: 'accept' };
       }
       return ts.isClassDeclaration(n.parent) || ts.isClassExpression(n.parent)
-        ? classValueVerdict(n.parent, node, checker)
+        ? classValueVerdict(n.parent, node, checker, mode)
         : notYet('this in a static class member is not yet supported', 5);
     }
     if (ts.isClassStaticBlockDeclaration(n)) {
@@ -6118,6 +6233,17 @@ function gateMemberAccess(
       return calleeOnlyMember(access, 'a Number method');
     }
     return notYet(`Number.prototype.${member} is not yet supported`, 5);
+  }
+
+  if (
+    frontendTypes.tsTypeToHType(checker.getTypeAtLocation(access.expression), checker).kind ===
+    'bigint'
+  ) {
+    const member = access.name.text;
+    if (Object.hasOwn(BIGINT_OPS, member)) {
+      return calleeOnlyMember(access, 'a BigInt method');
+    }
+    return notYet(`BigInt.prototype.${member} is not yet supported`, 5);
   }
 
   // A Date.prototype method exists only as a callee, the rule every builtin receiver follows.
@@ -6728,10 +6854,19 @@ function gateForOf(statement: ts.ForOfStatement, mode: Mode, checker: ts.TypeChe
     return notYet('for-of over a member or pattern target is not yet supported', 5);
   }
   const [declaration] = initializer.declarations;
-  if (declaration === undefined || !ts.isIdentifier(declaration.name)) {
+  if (declaration === undefined) {
     return notYet('destructuring in a for-of binding is not yet supported', 6);
   }
-  return { kind: 'accept' };
+  if (ts.isIdentifier(declaration.name)) {
+    return { kind: 'accept' };
+  }
+  if (
+    mode === 'js' &&
+    (ts.isArrayBindingPattern(declaration.name) || ts.isObjectBindingPattern(declaration.name))
+  ) {
+    return { kind: 'accept' };
+  }
+  return notYet('destructuring in a for-of binding is not yet supported', 6);
 }
 
 /** The whole Math surface (§21.3.2), complete as of plan-notes 119. The approximated
@@ -6917,13 +7052,21 @@ export function errorCtorName(
  * `shaped` by accident: a fixed shape enumerates fine but cannot be WRITTEN to, which is the whole
  * difference between reading a shape and growing one. */
 function acceptsObjectArgument(
-  want: 'dynamic' | 'pairs' | 'shaped',
+  want: 'dynamic' | 'pairs' | 'proto' | 'shaped',
   argument: ts.Expression,
   checker: ts.TypeChecker,
 ): boolean {
   const type = checker.getTypeAtLocation(argument);
   if (want === 'pairs') {
     return frontendTypes.tsTypeToHType(type, checker).kind === 'array';
+  }
+  if (want === 'proto') {
+    const htype = frontendTypes.tsTypeToHType(type, checker);
+    return (
+      htype.kind === 'null' ||
+      htype.kind === 'object' ||
+      frontendTypes.isDynamicShape(type, checker)
+    );
   }
   if (want === 'dynamic') {
     return frontendTypes.isDynamicShape(type, checker);
@@ -6936,20 +7079,27 @@ function acceptsObjectArgument(
 
 export const OBJECT_STATICS = {
   assign: { arity: 2, receiver: 'dynamic', second: 'shaped' },
+  create: { arity: 2, receiver: 'proto', second: 'shaped' },
+  defineProperties: { arity: 2, receiver: 'shaped', second: 'shaped' },
+  defineProperty: { arity: 3, receiver: 'shaped', second: 'key' },
   entries: { arity: 1, receiver: 'shaped', second: 'none' },
   freeze: { arity: 1, receiver: 'shaped', second: 'none' },
   fromEntries: { arity: 1, receiver: 'pairs', second: 'none' },
+  getOwnPropertyDescriptor: { arity: 2, receiver: 'shaped', second: 'key' },
+  getOwnPropertyDescriptors: { arity: 1, receiver: 'shaped', second: 'none' },
   getOwnPropertyNames: { arity: 1, receiver: 'shaped', second: 'none' },
+  getPrototypeOf: { arity: 1, receiver: 'shaped', second: 'none' },
   hasOwn: { arity: 2, receiver: 'shaped', second: 'key' },
   isFrozen: { arity: 1, receiver: 'shaped', second: 'none' },
   keys: { arity: 1, receiver: 'shaped', second: 'none' },
+  setPrototypeOf: { arity: 2, receiver: 'shaped', second: 'proto' },
   values: { arity: 1, receiver: 'shaped', second: 'none' },
 } as const satisfies Record<
   string,
   {
     readonly arity: number;
-    readonly receiver: 'dynamic' | 'pairs' | 'shaped';
-    readonly second: 'key' | 'none' | 'shaped';
+    readonly receiver: 'dynamic' | 'pairs' | 'proto' | 'shaped';
+    readonly second: 'key' | 'none' | 'proto' | 'shaped';
   }
 >;
 
@@ -6962,15 +7112,8 @@ export const OBJECT_STATICS = {
  * A name in neither list is one `lib.es5.d.ts` declares and nothing here models yet, and member
  * growth lands with the language surface, so Phase 5 is the honest default. */
 const OBJECT_STATIC_OWNER: Readonly<Record<string, number>> = {
-  create: 8,
-  defineProperties: 8,
-  defineProperty: 8,
-  getOwnPropertyDescriptor: 8,
-  getOwnPropertyDescriptors: 8,
-  getPrototypeOf: 8,
   seal: 5,
   isSealed: 5,
-  setPrototypeOf: 8,
 };
 
 /** The `Promise` namespace calls that lower as `promise-static`. `all` additionally requires an

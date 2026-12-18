@@ -215,6 +215,10 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         if (std.meta.stringToEnum(N.NumberOperation, name) != null) return globals.calleeOnlyMember(g, access, "a Number method");
         return g.notYet(g.fmt("Number.prototype.{s} is not yet supported", .{name}), 5);
     }
+    if (hir(g, receiver).* == .bigint) {
+        if (std.meta.stringToEnum(N.BigIntOperation, name) != null) return globals.calleeOnlyMember(g, access, "a BigInt method");
+        return g.notYet(g.fmt("BigInt.prototype.{s} is not yet supported", .{name}), 5);
+    }
     if (globals.isDateReceiver(g, receiver)) {
         if (std.meta.stringToEnum(N.DateOperation, name) != null) return globals.calleeOnlyMember(g, access, "a Date method");
         return core.dateNotYet(g, g.fmt("Date.prototype.{s}", .{name}), null);
@@ -294,7 +298,9 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         return g.notYet("a member read through a class object is not yet supported", 5);
     }
     if (hir(g, receiver).* == .iterator) {
-        return if (is_callee and (eql(name, "next") or eql(name, "return") or eql(name, "throw")))
+        const proto = eql(name, "next") or eql(name, "return") or eql(name, "throw");
+        if (proto and isIteratorProtocolGeneratorReceiver(g, receiver) and !is_callee) return accept;
+        return if (is_callee and proto)
             accept
         else
             g.notYet(g.fmt("Iterator.{s} as a value is not yet supported", .{name}), 5);
@@ -368,6 +374,7 @@ fn gateShapeMember(g: *Gate, access: *Node, name: []const u8, is_callee: bool) R
         for (shape.object.fields) |f| if (eql(f.name, name)) return accept;
         for (shape.object.methods) |m| if (eql(m.name, name)) return globals.calleeOnlyMember(g, access, "a method");
         if (g.mode == .js and types.isUndeclaredMemberRead(g, access)) return accept;
+        if (g.mode == .js and types.isOrdinaryObjectOverflowMember(g, access)) return accept;
         return g.notYet("a property that is not a field of the shape is not yet supported", 5);
     }
     if (types.isFunctionValueMember(g, receiver, name)) return call_.functionMemberResult(g);
@@ -436,10 +443,16 @@ pub fn gateForOf(g: *Gate, statement: *Node) Result {
     if (api.isIdentifier(initializer)) return accept;
     if (initializer.data != .var_list) return g.notYet("for-of over a member or pattern target is not yet supported", 5);
     const declarations = initializer.data.var_list.decls;
-    if (declarations.len == 0 or !api.isIdentifier(declarations[0].data.var_decl.name)) {
-        return g.notYet("destructuring in a for-of binding is not yet supported", 6);
+    if (declarations.len == 0) return g.notYet("destructuring in a for-of binding is not yet supported", 6);
+    const binding = declarations[0].data.var_decl.name;
+    if (api.isIdentifier(binding)) return accept;
+    if (g.mode == .js) {
+        switch (binding.data) {
+            .array_pattern, .object_pattern => return accept,
+            else => {},
+        }
     }
-    return accept;
+    return g.notYet("destructuring in a for-of binding is not yet supported", 6);
 }
 
 pub fn isStringReceiver(g: *Gate, expression: *Node) bool {
@@ -469,6 +482,14 @@ pub fn isMatchReceiver(g: *Gate, expression: *Node) bool {
 
 pub fn isGeneratorReceiver(g: *Gate, expression: *Node) bool {
     return isDeclaredBuiltin(g, expression, &.{"Generator"});
+}
+
+pub fn isAsyncGeneratorReceiver(g: *Gate, expression: *Node) bool {
+    return isDeclaredBuiltin(g, expression, &.{"AsyncGenerator"});
+}
+
+pub fn isIteratorProtocolGeneratorReceiver(g: *Gate, expression: *Node) bool {
+    return isGeneratorReceiver(g, expression) or isAsyncGeneratorReceiver(g, expression);
 }
 
 pub fn isVarDeclarationList(list: *const Node) bool {

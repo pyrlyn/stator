@@ -22,6 +22,7 @@ const H_BOOLEAN = c.H_BOOLEAN;
 const H_UNDEFINED = c.H_UNDEFINED;
 const assign = @import("assign.zig");
 const members = @import("members.zig");
+const classes = @import("classes.zig");
 const calls = @import("calls.zig");
 const objects = @import("objects.zig");
 const arrays = @import("arrays.zig");
@@ -309,8 +310,12 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
     switch (node.data) {
         .prefix => |x| if (x.op == .minus and x.expr.data == .numeric_lit) {
             return l.ex(.number_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = -(gt.parseNumber(x.expr.data.numeric_lit) orelse std.math.nan(f64)) });
+        } else if (x.op == .minus and x.expr.data == .bigint_lit) {
+            const text = negateBigIntLiteral(l, x.expr.data.bigint_lit);
+            return l.ex(.bigint_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .text = text });
         } else return lowerPrefix(l, node, b),
         .numeric_lit => |text| return l.ex(.number_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = gt.parseNumber(text) orelse std.math.nan(f64) }),
+        .bigint_lit => |text| return l.ex(.bigint_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .text = text }),
         .string_lit, .no_subst_template => |text| return l.ex(.string_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = text }),
         .regex_lit => |text| {
             const end = std.mem.lastIndexOfScalar(u8, text, '/') orelse 0;
@@ -333,6 +338,7 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
             return members.receiverIdentifier(l, node, b);
         },
         .object_lit => return objects.lowerObjectLiteral(l, node, b),
+        .class => return classes.lowerClassSpawn(l, node, b),
         .new_expr => return calls.lowerNew(l, node, b),
         .null_lit => return l.ex(.null_literal, .{ .type = typeAt(l, node, b), .span = l.span(node) }),
         .identifier => return lowerIdentifier(l, node, b),
@@ -362,10 +368,22 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
     return l.internal(node, "STA4031", l.fmt("unexpected expression kind: {t}", .{node.data}));
 }
 
+fn negateBigIntLiteral(l: *Lower, text: []const u8) []const u8 {
+    const magnitude = if (std.mem.endsWith(u8, text, "n")) text[0 .. text.len - 1] else text;
+    const negated: []const u8 = if (std.mem.startsWith(u8, magnitude, "-"))
+        magnitude[1..]
+    else
+        std.fmt.allocPrint(l.a, "-{s}", .{magnitude}) catch c.oom();
+    return std.fmt.allocPrint(l.a, "{s}n", .{negated}) catch c.oom();
+}
+
 fn lowerPrefix(l: *Lower, node: *Node, b: *Scope) E!Expression {
     const x = node.data.prefix;
     const operator = unaryOperator(x.op) orelse return l.internal(node, "STA4036", l.fmt("unsupported unary operator: {t}", .{x.op}));
     const operand = try lowerExpression(l, x.expr, b);
+    if (operator == .@"-" and operand.getType().* == .bigint) {
+        return l.ex(.bigint_op, .{ .type = typeAt(l, node, b), .span = l.span(node), .op = .neg, .target = operand, .args = &.{} });
+    }
     return l.ex(.unary_op, .{ .type = typeAt(l, node, b), .span = l.span(node), .operator = operator, .operand = operand });
 }
 
@@ -394,6 +412,7 @@ pub fn isClassValueReceiver(l: *Lower, node: *Node) bool {
 }
 
 fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
+    if (try @import("arguments.zig").lowerArgumentsExpression(l, node, b)) |expr| return expr;
     if (members.namespaceMemberRead(l, node, b)) |member| return member;
     const x = node.data.prop_access;
     const name = members.propertyText(node);
@@ -438,7 +457,7 @@ fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
             return calls.typedOpNode(l, op, target, &.{}, l.span(node));
         };
     }
-    if (!gate_member.isMatchReceiver(l.g, x.expr) and (members.targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, node))) {
+    if (!gate_member.isMatchReceiver(l.g, x.expr) and (members.targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, node) or gt.isOrdinaryObjectOverflowMember(l.g, node))) {
         const target = try lowerExpression(l, x.expr, b);
         return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
     }
@@ -470,6 +489,14 @@ fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
     if (gate_member.isRegExpReceiver(l.g, x.expr)) if (std.meta.stringToEnum(N.RegExpField, name)) |field| {
         return try fieldRead(l, .regexp_read, field, N.REGEXP_FIELDS.get(field).result, H_BOOLEAN, node, b);
     };
+    const proto = c.eql(name, "next") or c.eql(name, "return") or c.eql(name, "throw");
+    if (proto) {
+        const receiver_type = typeAt(l, x.expr, b);
+        if (receiver_type.* == .iterator or gate_member.isIteratorProtocolGeneratorReceiver(l.g, x.expr)) {
+            const target = try lowerExpression(l, x.expr, b);
+            return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
+        }
+    }
     if (c.eql(name, "length")) {
         const operand = try lowerExpression(l, x.expr, b);
         return @import("patterns.zig").lengthRead(l, operand, l.span(node));
@@ -495,6 +522,7 @@ fn lowerOutGet(l: *Lower, receiver: *Node, at: *Node, b: *Scope) E!?Expression {
 }
 
 fn lowerElementAccess(l: *Lower, node: *Node, b: *Scope) E!Expression {
+    if (try @import("arguments.zig").lowerArgumentsExpression(l, node, b)) |expr| return expr;
     const x = node.data.elem_access;
     const key = gt.elementStaticKey(l.g, x.index);
     if (key) |k| if (c.eql(k, "value")) if (try lowerOutGet(l, x.expr, node, b)) |read| return read;
@@ -522,7 +550,13 @@ fn lowerIdentifier(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (binding == null and c.eql(name, "Infinity")) return l.number(span, std.math.inf(f64));
     if (try specialize.canonicalValueReference(l, node, b)) |canonical| return canonical;
     if (members.classObjectOwner(l, node)) |owner| {
-        return l.ex(.class_value, .{ .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)), .span = span, .class_name = members.hirClassName(l, owner) });
+        if (gate_core.hasOneClassObject(owner)) {
+            return l.ex(.class_value, .{
+                .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)),
+                .span = span,
+                .class_name = members.hirClassName(l, owner),
+            });
+        }
     }
     const t = binding orelse {
         if (assign.isUnresolvableIdentifier(l, node, b)) return l.ex(.reference_error, .{ .type = c.hUnknown(false), .span = span, .name = name });
@@ -590,6 +624,9 @@ fn lowerBinary(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (logical) |op| return l.ex(.logical_op, .{ .type = t, .span = span, .operator = op, .left = left, .right = right });
     const op = operator.?;
     if (op == .@",") return l.ex(.binary_op, .{ .type = right.getType(), .span = span, .operator = op, .left = left, .right = right });
+    if (N.isBigIntBinaryOperator(op) and left.getType().* == .bigint and right.getType().* == .bigint) {
+        return l.ex(.binary_op, .{ .type = t, .span = span, .operator = op, .left = left, .right = right });
+    }
     if (op == .@"+") {
         return c.arithmeticBinOp(l, op, calls.userConversion(l, x.left, left, "valueOf", b), calls.userConversion(l, x.right, right, "valueOf", b), span, t);
     }

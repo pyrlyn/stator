@@ -9,17 +9,25 @@
 
 static uint64_t symbol_counter;
 
+static bool string_has_ascii_prefix(jsrt_value v, const char *prefix) {
+  const uint32_t len = jsrt_string_length(v);
+  const size_t plen = strlen(prefix);
+  if ((size_t)len < plen) {
+    return false;
+  }
+  for (size_t i = 0; i < plen; i++) {
+    if (jsrt_string_char(v, (uint32_t)i) != (uint16_t)(unsigned char)prefix[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool jsrt_is_symbol(jsrt_value v) {
   if (!jsrt_is(v, JSRT_TAG_STRING)) {
     return false;
   }
-  char *key = jsrt_shape_key_ephemeral(v);
-  if (key == NULL) {
-    return false;
-  }
-  const bool answer = strncmp(key, "__@", 3) == 0;
-  free(key);
-  return answer;
+  return string_has_ascii_prefix(v, "__@");
 }
 
 static const char *symbol_description(const char *payload) {
