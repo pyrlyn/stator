@@ -66,7 +66,7 @@ const JSRTClass *jsrt_error_class(const char *name) {
  * ToString, so `new Error(undefined).message.length` is 0 (it used to abort on the length
  * assertion) and `new Error(42).message` is "42" (it used to store the number in a string slot). */
 static jsrt_value error_cause_from_options(jsrt_value options) {
-  if (options == JSRT_UNDEFINED) {
+  if (!jsrt_is_object(options) || jsrt_is_bigint(options) || jsrt_is_symbol(options)) {
     return JSRT_UNDEFINED;
   }
   return jsrt_get_prop(options, "cause", NULL);

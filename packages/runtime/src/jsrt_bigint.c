@@ -191,10 +191,119 @@ jsrt_value jsrt_bigint_from_literal(const char *text, size_t len) {
   return bi_box(bi_new_from_temp_mag(mag, neg));
 }
 
+static bool is_bigint_space(uint16_t ch) {
+  return ch == 0x09 || ch == 0x0A || ch == 0x0B || ch == 0x0C || ch == 0x0D || ch == 0x20 ||
+         ch == 0xA0 || ch == 0xFEFF || ch == 0x2028 || ch == 0x2029;
+}
+
+static char *mul_add_small(const char *digits, unsigned base, unsigned add) {
+  const size_t len = strlen(digits);
+  char *out = mag_calloc(len + 3);
+  unsigned carry = add;
+  for (size_t i = 0; i < len; i++) {
+    const unsigned prod = (unsigned)(digits[len - 1 - i] - '0') * base + carry;
+    out[len + 1 - i] = (char)('0' + (prod % 10u));
+    carry = prod / 10u;
+  }
+  out[1] = (char)('0' + (carry % 10u));
+  out[0] = (char)('0' + (carry / 10u));
+  trim_mag(out);
+  return out;
+}
+
+static int radix_digit(uint16_t ch, unsigned base) {
+  if (ch > 127) {
+    return -1;
+  }
+  static const char digits[] = "0123456789abcdef";
+  const char *hit = strchr(digits, tolower((unsigned char)ch));
+  if (hit == NULL) {
+    return -1;
+  }
+  const unsigned val = (unsigned)(hit - digits);
+  return val < base ? (int)val : -1;
+}
+
+static jsrt_value bigint_from_string(jsrt_value s) {
+  uint32_t end = jsrt_string_length(s);
+  uint32_t pos = 0;
+  for (; pos < end && is_bigint_space(jsrt_string_char(s, pos)); pos++) {}
+  for (; end > pos && is_bigint_space(jsrt_string_char(s, end - 1)); end--) {}
+  if (pos >= end) {
+    return bi_box(bi_new_copy("0", false));
+  }
+  if (end - pos >= 2 && jsrt_string_char(s, pos) == '0') {
+    uint16_t prefix = jsrt_string_char(s, pos + 1);
+    unsigned base = 0;
+    if (prefix == 'x' || prefix == 'X') {
+      base = 16;
+    } else if (prefix == 'o' || prefix == 'O') {
+      base = 8;
+    } else if (prefix == 'b' || prefix == 'B') {
+      base = 2;
+    }
+    if (base != 0) {
+      pos += 2;
+      if (pos >= end) {
+        jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
+        return JSRT_UNDEFINED;
+      }
+      char *mag = mag_calloc(2);
+      mag[0] = '0';
+      for (; pos < end; pos++) {
+        int d = radix_digit(jsrt_string_char(s, pos), base);
+        if (d < 0) {
+          free(mag);
+          jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
+          return JSRT_UNDEFINED;
+        }
+        char *next = mul_add_small(mag, base, (unsigned)d);
+        free(mag);
+        mag = next;
+      }
+      return bi_box(bi_new_from_temp_mag(mag, false));
+    }
+  }
+  bool neg = false;
+  uint16_t first = jsrt_string_char(s, pos);
+  if (first == '-') {
+    neg = true;
+    pos++;
+  } else if (first == '+') {
+    pos++;
+  }
+  if (pos >= end) {
+    jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
+    return JSRT_UNDEFINED;
+  }
+  size_t count = (size_t)(end - pos);
+  char *buf = mag_calloc(count + 1);
+  for (size_t i = 0; i < count; i++) {
+    uint16_t ch = jsrt_string_char(s, pos + (uint32_t)i);
+    if (ch < '0' || ch > '9') {
+      free(buf);
+      jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
+      return JSRT_UNDEFINED;
+    }
+    buf[i] = (char)ch;
+  }
+  return bi_box(bi_new_from_temp_mag(buf, neg));
+}
+
 jsrt_value jsrt_bigint_from_number(jsrt_value v) {
   if (jsrt_is_bigint(v)) {
     JSRTBigInt *src = as_bi(v);
     return bi_box(bi_new_copy(src->digits, src->negative));
+  }
+  if (v == JSRT_UNDEFINED || v == JSRT_NULL) {
+    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to a BigInt");
+    return JSRT_UNDEFINED;
+  }
+  if (jsrt_is(v, JSRT_TAG_BOOL)) {
+    return bi_box(bi_new_copy(jsrt_as_bool(v) ? "1" : "0", false));
+  }
+  if (jsrt_is(v, JSRT_TAG_STRING)) {
+    return bigint_from_string(v);
   }
   double d = jsrt_to_number(v);
   if (!isfinite(d) || d != trunc(d)) {
@@ -202,14 +311,14 @@ jsrt_value jsrt_bigint_from_number(jsrt_value v) {
     return JSRT_UNDEFINED;
   }
   bool neg = d < 0.0 || (d == 0.0 && signbit(d));
-  char buf[32];
-  snprintf(buf, sizeof buf, "%llu", (unsigned long long)(uint64_t)fabs(d));
+  char buf[320];
+  snprintf(buf, sizeof buf, "%.0f", fabs(d));
   return bi_box(bi_new_copy(buf, neg));
 }
 
 jsrt_value jsrt_bigint_from_value(uint32_t argc, const jsrt_value *argv, JSRTEnv *env) {
   (void)env;
-  return jsrt_bigint_from_number(argc < 1 ? jsrt_number(0) : argv[0]);
+  return jsrt_bigint_from_number(argc < 1 ? JSRT_UNDEFINED : argv[0]);
 }
 
 static const char mix_message[] = "Cannot mix BigInt and other types, use explicit conversions";
