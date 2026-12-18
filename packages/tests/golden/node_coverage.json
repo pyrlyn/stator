@@ -23,6 +23,7 @@
     "Buffer.byteLength": ["ts/node_buffer.ts", "js/node_buffer.js"],
     "Buffer.concat": ["ts/node_buffer.ts", "js/node_buffer.js"],
     "Buffer.copyBytesFrom": ["ts/node_buffer.ts"],
+    "Buffer.allocUnsafe": ["ts/node_buffer.ts"],
     "Buffer.from": ["ts/node_buffer.ts", "js/node_buffer.js"],
     "Buffer.isBuffer": ["ts/node_buffer.ts", "js/node_buffer.js"],
     "Buffer.isEncoding": ["ts/node_buffer.ts"],
@@ -37,7 +38,8 @@
     "Hash.prototype.digest": ["ts/node_crypto.ts"],
     "Hash.prototype.update": ["ts/node_crypto.ts"],
     "createHash": ["ts/node_crypto.ts", "js/node_crypto.js"],
-    "hash": ["ts/node_crypto.ts", "js/node_crypto.js"]
+    "hash": ["ts/node_crypto.ts", "js/node_crypto.js"],
+    "randomUUID": ["ts/node_crypto.ts"]
   },
   "fs": {
     "Dirent.prototype.isDirectory": ["ts/node_fs.ts"],

@@ -18,7 +18,7 @@ for the module and expected to pass under Stator, from
 `packages/tests/node-suite/expectations.json`, which `pnpm run test:node-suite` holds to the
 truth (plan.md §11c T11.7).
 
-**Total: 131 / 2370 members covered (6%) across 58 modules.**
+**Total: 133 / 2370 members covered (6%) across 58 modules.**
 **Slice N1 (`tsc`): 33 / 37 (89%).**
 **Node tests: 2 / 17 selected files pass.**
 
@@ -27,12 +27,12 @@ truth (plan.md §11c T11.7).
 | [`node:assert`](#nodeassert) | 10 | 40 | 25% | 19 | 0 |  |
 | [`node:assert/strict`](#nodeassertstrict) | 0 | 40 | 0% | 0 | 0 |  |
 | [`node:async_hooks`](#nodeasync_hooks) | 0 | 13 | 0% | 2 | 0 |  |
-| [`node:buffer`](#nodebuffer) | 12 | 130 | 9% | 274 | 2 |  |
+| [`node:buffer`](#nodebuffer) | 13 | 130 | 10% | 274 | 2 |  |
 | [`node:child_process`](#nodechild_process) | 0 | 12 | 0% | 17 | 0 |  |
 | [`node:cluster`](#nodecluster) | 0 | 19 | 0% | 0 | 0 |  |
 | [`node:console`](#nodeconsole) | 0 | 44 | 0% | 3 | 0 |  |
 | [`node:constants`](#nodeconstants) | 0 | 237 | 0% | 0 | 0 |  |
-| [`node:crypto`](#nodecrypto) | 6 | 148 | 4% | 17 | 1 |  |
+| [`node:crypto`](#nodecrypto) | 7 | 148 | 5% | 17 | 1 |  |
 | [`node:dgram`](#nodedgram) | 0 | 29 | 0% | 0 | 0 |  |
 | [`node:diagnostics_channel`](#nodediagnostics_channel) | 0 | 21 | 0% | 0 | 0 |  |
 | [`node:dns`](#nodedns) | 0 | 65 | 0% | 1 | 0 |  |
@@ -207,7 +207,7 @@ truth (plan.md §11c T11.7).
 
 ### node:buffer
 
-<details><summary><code>node:buffer</code> — 12 / 130 (9%)</summary>
+<details><summary><code>node:buffer</code> — 13 / 130 (10%)</summary>
 
 | Member | Kind | Covered | Corpus | tsc |
 | --- | --- | --- | --- | --- |
@@ -222,7 +222,7 @@ truth (plan.md §11c T11.7).
 | `Blob.prototype.type` | accessor | — |  |  |
 | `Buffer` | class | ✅ | 155 | ✓ |
 | `Buffer.alloc` | static | ✅ | 14 |  |
-| `Buffer.allocUnsafe` | static | — | 15 |  |
+| `Buffer.allocUnsafe` | static | ✅ | 15 |  |
 | `Buffer.allocUnsafeSlow` | static | — |  |  |
 | `Buffer.byteLength` | static | ✅ | 20 |  |
 | `Buffer.compare` | static | — |  |  |
@@ -694,7 +694,7 @@ truth (plan.md §11c T11.7).
 
 ### node:crypto
 
-<details><summary><code>node:crypto</code> — 6 / 148 (4%)</summary>
+<details><summary><code>node:crypto</code> — 7 / 148 (5%)</summary>
 
 | Member | Kind | Covered | Corpus | tsc |
 | --- | --- | --- | --- | --- |
@@ -834,7 +834,7 @@ truth (plan.md §11c T11.7).
 | `randomFill` | function | — |  |  |
 | `randomFillSync` | function | — | 1 |  |
 | `randomInt` | function | — |  |  |
-| `randomUUID` | function | — | 3 |  |
+| `randomUUID` | function | ✅ | 3 |  |
 | `randomUUIDv7` | function | — |  |  |
 | `scrypt` | function | — |  |  |
 | `scryptSync` | function | — |  |  |
