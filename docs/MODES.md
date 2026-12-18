@@ -1,3 +1,10 @@
+---
+title: "MODES.md — Stator operational specification"
+tags:
+  - stator
+  - spec
+---
+
 # MODES.md — Stator operational specification
 
 This document operationalizes plan.md §1 "Product spec — the two modes." On conflict, plan.md wins; contradictions are reported in plan-notes.md.
