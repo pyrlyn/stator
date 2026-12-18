@@ -111,7 +111,7 @@ pub fn receiverTypeAt(l: *Lower, obj: *Node, b: *Scope) *const HType {
         const x = obj.data.prop_access;
         const name = propertyText(obj);
         const folds = (gate_globals.isGlobalMath(l.g, x.expr) and gate_globals.isMathConstant(name)) or gate_globals.numberConstant(l.g, obj) != null;
-        if (!folds and (targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, obj))) return c.hUnknown(false);
+        if (!folds and (targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, obj) or gt.isOrdinaryObjectOverflowMember(l.g, obj))) return c.hUnknown(false);
     }
     return expressions.typeAt(l, obj, b);
 }
@@ -121,7 +121,7 @@ pub fn targetIsDynamic(l: *Lower, target: *Node, b: *Scope) bool {
         const receiver = b.get(RECEIVER) orelse return false;
         return receiver.* == .unknown;
     }
-    return gt.isFunctionMemberRead(l.g, target) or gt.isUndeclaredMemberRead(l.g, target) or
+    return gt.isFunctionMemberRead(l.g, target) or gt.isUndeclaredMemberRead(l.g, target) or gt.isOrdinaryObjectOverflowMember(l.g, target) or
         gt.isDynamicShape(l.g, l.g.typeAt(target)) or expressions.typeAt(l, target, b).* == .unknown;
 }
 
@@ -151,7 +151,18 @@ pub fn receiverIdentifier(l: *Lower, node: *const Node, b: *Scope) E!Expression 
 
 pub fn isClassInstance(l: *Lower, node: *Node, b: *Scope) bool {
     if (node.data == .identifier and classObjectOwner(l, node) != null) return false;
-    return H.classLayoutOf(expressions.typeAt(l, node, b)) != null;
+    return H.classLayoutOf(memberTargetType(l, node, b)) != null;
+}
+
+/// The type a member access sees on `node`. For `this` that is the receiver the enclosing method
+/// is bound to, not the checker's type: an object literal written straight into a call
+/// (`f({ m() { return this.n; } })`) binds its methods to the literal's own layout while the
+/// checker types `this` from the parameter's contextual type (`{}`, `any`).
+fn memberTargetType(l: *Lower, node: *Node, b: *Scope) *const HType {
+    if (node.data == .this_expr) {
+        if (b.get(RECEIVER)) |receiver| if (receiver.* == .object) return receiver;
+    }
+    return expressions.typeAt(l, node, b);
 }
 
 // ---- which class a generic receiver names

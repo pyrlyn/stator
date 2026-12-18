@@ -18,17 +18,35 @@
 #include <string.h>
 
 #include "jsrt.h"
+#include "jsrt_mem.h"
 #include "jsrt_value.h"
 
 static jsrt_value key_string(const char *key) {
   return jsrt_string_from_utf8(key, strlen(key));
 }
 
-/* Private class names occupy slots for direct `#name` access, but they are not properties in the
- * ordinary property-key namespace.  The fixed-shape descriptor stores them alongside public
- * fields, so every reflective walk must filter them out.  A public field cannot start with `#` in
- * the subset: computed/string-literal class names are rejected by the frontend gate. */
-static bool is_private_field(const char *key) { return key[0] == '#'; }
+static bool reject_nullish_object(jsrt_value v) {
+  if (jsrt_is_nullish(v)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
+    return true;
+  }
+  return false;
+}
+
+static jsrt_value slot_at_shape(jsrt_value *slots, JSRTShape *shape, const char *key, bool *found) {
+  const JSRTShape *hit = jsrt_shape_find(shape, key);
+  if (hit == NULL) {
+    return JSRT_UNDEFINED;
+  }
+  *found = true;
+  return slots[hit->offset];
+}
+
+static bool shape_slot_hit(jsrt_value *out, jsrt_value *slots, JSRTShape *shape, const char *key) {
+  bool found = false;
+  *out = slot_at_shape(slots, shape, key, &found);
+  return found;
+}
 
 /* One walk serves all three entry points: what varies is only what each index becomes. */
 typedef enum { OBJ_KEYS, OBJ_VALUES, OBJ_ENTRIES } ObjSelect;
@@ -108,7 +126,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
     const bool declared = i < fixed_count;
     const JSRTShape *link = declared || links == NULL ? NULL : links[i - fixed_count];
     const uint32_t slot = link != NULL ? link->offset : fixed_order[i];
-    const char *key = link != NULL ? link->key : fixed->cls->fields[slot];
+    const char *key = link != NULL ? link->key : jsrt_fixed_own_key(fixed->cls, slot);
     jsrt_value value = link != NULL && slots != NULL ? slots[slot] : fixed->fields[slot];
     /* An accessor's value is what its getter RETURNS: Object.values and Object.entries perform a
      * [[Get]], while Object.keys needs only the key and must not call anything. jsrt_get_prop is
@@ -149,8 +167,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
  * objects, arrays and strings take the walk. A Uint8Array keeps the loud STA4084 -- its index
  * keys are not walked yet. A closure answers [] (its own properties are not walked yet). */
 jsrt_value jsrt_object_keys(jsrt_value v) {
-  if (jsrt_is_nullish(v)) {
-    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
+  if (reject_nullish_object(v)) {
     return JSRT_UNDEFINED;
   }
   if (jsrt_is_uint8array(v)) {
@@ -184,10 +201,30 @@ jsrt_value jsrt_object_for_in_keys(jsrt_value v) {
 
 /* getOwnPropertyNames answers the same list as keys for every object the subset can build: both
  * layouts hold only string-keyed, enumerable own properties -- a class field and a literal
- * property are both, and neither layout has a way to spell anything else. The two entry points
- * diverge when non-enumerable properties become expressible, which is the object model's job,
- * not this walk's. */
-jsrt_value jsrt_object_get_own_property_names(jsrt_value v) { return collect(v, OBJ_KEYS); }
+ * property are both. A standard error is the exception: its slots are non-enumerable own keys. */
+jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
+  if (!jsrt_is_error(v)) {
+    return collect(v, OBJ_KEYS);
+  }
+  /* A standard error is the one fixed layout with non-enumerable own keys: `message` and a present
+   * `cause` lead, as §20.5.1.1 defines them first; Node's `stack` has no counterpart here. */
+  JSRT_FRAME(2);
+  JSRT_LOCAL(0) = jsrt_array_new(0, NULL);
+  JSRT_LOCAL(1) = key_string("message");
+  jsrt_array_push(JSRT_LOCAL(0), JSRT_LOCAL(1));
+  if (!jsrt_error_slot_absent(jsrt_as_object(v), JSRT_ERROR_SLOT_CAUSE)) {
+    JSRT_LOCAL(1) = key_string("cause");
+    jsrt_array_push(JSRT_LOCAL(0), JSRT_LOCAL(1));
+  }
+  JSRT_LOCAL(1) = collect(v, OBJ_KEYS);
+  const JSRTArray *rest = jsrt_as_array(JSRT_LOCAL(1));
+  for (uint32_t i = 0; i < rest->length; i++) {
+    jsrt_array_push(JSRT_LOCAL(0), rest->elements[i]);
+  }
+  const jsrt_value names = JSRT_LOCAL(0);
+  JSRT_FRAME_POP();
+  return names;
+}
 
 /* Object.hasOwn (§20.1.2.13). The shape chain and the class descriptor each list exactly the own
  * properties, so "own" needs no prototype question asked -- neither layout HAS a prototype the
@@ -205,10 +242,11 @@ jsrt_value jsrt_object_has_own(jsrt_value v, jsrt_value key) {
     return jsrt_bool(jsrt_has_prop_value(v, key));
   }
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-    if (is_private_field(fixed->cls->fields[i])) {
+    const char *own = jsrt_fixed_own_key(fixed->cls, i);
+    if (own == NULL || jsrt_error_slot_absent(fixed, i)) {
       continue;
     }
-    if (jsrt_string_equals(key_string(fixed->cls->fields[i]), key)) {
+    if (jsrt_string_equals(key_string(own), key)) {
       return JSRT_TRUE;
     }
   }
@@ -438,8 +476,8 @@ void jsrt_spread_order_src(uint32_t *order, uint32_t *count, uint32_t cap, jsrt_
   }
   const JSRTObject *fixed = jsrt_as_object(src);
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-    const char *key = fixed->cls->fields[jsrt_class_key_slot(fixed->cls, i)];
-    if (key != NULL && !is_private_field(key)) {
+    const char *key = jsrt_fixed_own_key(fixed->cls, jsrt_class_key_slot(fixed->cls, i));
+    if (key != NULL) {
       uint32_t slot = 0;
       if (dst_slot_of(dc, key, &slot)) {
         order_append(order, count, cap, slot);
@@ -568,24 +606,227 @@ jsrt_value jsrt_dynobj_spread(jsrt_value dst, jsrt_value src) {
   const JSRTObject *fixed = jsrt_as_object(src);
   for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
     const uint32_t slot = jsrt_class_key_slot(fixed->cls, i);
-    const char *key = fixed->cls->fields[slot];
-    if (key == NULL) {
-      continue;
-    }
-    /* A method on an object literal IS an own enumerable property (plan.md §8 step 12c S-C):
-     * its bound closure rides a `#method:`-prefixed hidden slot, which every reflective walk
-     * filters -- but a spread copies own keys, so the closure is stored as data under the
-     * unprefixed name, exactly as a dynamic literal's own method entry does. The closure keeps
-     * its construction-site environment with the call-site receiver, which is what makes
-     * `this` answer the copy. Any other `#` slot is a `#private` field: storage, not a
-     * property, and never copied. */
-    if (strncmp(key, "#method:", 8) == 0) {
-      jsrt_set_prop(dst, key + 8, fixed->fields[slot], NULL);
-    } else if (!is_private_field(key)) {
+    /* An object literal's method is copied as data under its own name, exactly as a dynamic
+     * literal's own method entry is (plan.md §8 step 12c S-C); the closure keeps its
+     * construction-site environment with the call-site receiver, which is what makes `this`
+     * answer the copy. A class method and a `#private` field are not own properties. */
+    const char *key = jsrt_fixed_own_key(fixed->cls, slot);
+    if (key != NULL && !jsrt_error_slot_hidden(fixed->cls, slot)) {
       jsrt_set_prop(dst, key, fixed->fields[slot], NULL);
     }
   }
   /* The undeclared properties follow the declared ones, as they enumerate (docs/VALUE.md §4.24). */
   copy_extras(dst, src, NULL);
   return dst;
+}
+
+static void descriptor_put(jsrt_value desc, const char *key, jsrt_value value) {
+  jsrt_set_prop(desc, key, value, NULL);
+}
+
+static bool object_reflect_target(jsrt_value v) {
+  return jsrt_is(v, JSRT_TAG_OBJECT) || jsrt_is(v, JSRT_TAG_ARRAY);
+}
+
+static void define_from_descriptor(jsrt_value obj, const char *key, jsrt_value desc) {
+  if (!jsrt_is_object(desc)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Property description must be an object");
+    return;
+  }
+  jsrt_value get = JSRT_UNDEFINED;
+  jsrt_value set = JSRT_UNDEFINED;
+  if (jsrt_has_prop(desc, "get")) {
+    get = jsrt_get_prop(desc, "get", NULL);
+  }
+  if (jsrt_has_prop(desc, "set")) {
+    set = jsrt_get_prop(desc, "set", NULL);
+  }
+  if (get != JSRT_UNDEFINED || set != JSRT_UNDEFINED) {
+    jsrt_define_accessor(obj, key, get, set);
+    return;
+  }
+  jsrt_set_prop(obj, key, jsrt_get_prop(desc, "value", NULL), NULL);
+}
+
+static jsrt_value own_property_slot(jsrt_value obj, const char *key, bool *found) {
+  *found = false;
+  if (jsrt_is_dynobj(obj)) {
+    JSRTDynObject *o = (JSRTDynObject *)jsrt_ptr(obj);
+    const JSRTShape *hit = jsrt_shape_find(o->shape, key);
+    if (hit == NULL) {
+      return JSRT_UNDEFINED;
+    }
+    *found = true;
+    return o->slots[hit->offset];
+  }
+  if (jsrt_is(obj, JSRT_TAG_OBJECT) && !jsrt_is_dynobj(obj)) {
+    const JSRTObject *fixed = jsrt_as_object(obj);
+    for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
+      const char *own = jsrt_fixed_own_key(fixed->cls, i);
+      if (own != NULL && !jsrt_error_slot_absent(fixed, i) && strcmp(own, key) == 0) {
+        *found = true;
+        return fixed->fields[i];
+      }
+    }
+    jsrt_value slot = JSRT_UNDEFINED;
+    const JSRTDynObject *extras = jsrt_fixed_extras(obj);
+    if (extras != NULL && shape_slot_hit(&slot, extras->slots, extras->shape, key)) {
+      *found = true;
+      return slot;
+    }
+  }
+  if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
+    JSRTArray *arr = jsrt_as_array(obj);
+    jsrt_value slot = JSRT_UNDEFINED;
+    if (shape_slot_hit(&slot, arr->slots, arr->shape, key)) {
+      *found = true;
+      return slot;
+    }
+  }
+  return JSRT_UNDEFINED;
+}
+
+static jsrt_value make_property_descriptor(jsrt_value slot) {
+  JSRT_FRAME(1);
+  JSRT_LOCAL(0) = jsrt_dynobj_new();
+  if (jsrt_is_accessor_cell(slot)) {
+    const JSRTAccessorCell *cell = (const JSRTAccessorCell *)jsrt_ptr(slot);
+    descriptor_put(JSRT_LOCAL(0), "get", cell->get);
+    descriptor_put(JSRT_LOCAL(0), "set", cell->set);
+  } else {
+    descriptor_put(JSRT_LOCAL(0), "value", slot);
+    descriptor_put(JSRT_LOCAL(0), "writable", JSRT_TRUE);
+  }
+  descriptor_put(JSRT_LOCAL(0), "enumerable", JSRT_TRUE);
+  descriptor_put(JSRT_LOCAL(0), "configurable", JSRT_TRUE);
+  const jsrt_value out = JSRT_LOCAL(0);
+  JSRT_FRAME_POP();
+  return out;
+}
+
+jsrt_value jsrt_object_create_props(jsrt_value proto, jsrt_value props) {
+  jsrt_value o;
+  if (proto == JSRT_NULL) {
+    o = jsrt_null_proto_new();
+  } else {
+    if (!jsrt_is_object(proto)) {
+      jsrt_throw_error(&jsrt_class_type_error, "Object prototype may only be an Object or null");
+      return JSRT_UNDEFINED;
+    }
+    o = jsrt_dynobj_new();
+    ((JSRTDynObject *)jsrt_ptr(o))->proto = proto;
+  }
+  if (props != JSRT_UNDEFINED && !jsrt_is_nullish(props)) {
+    (void)jsrt_object_define_properties(o, props);
+  }
+  return o;
+}
+
+jsrt_value jsrt_object_define_property(jsrt_value obj, jsrt_value key, jsrt_value desc) {
+  if (!object_reflect_target(obj)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Object.defineProperty called on non-object");
+    return JSRT_UNDEFINED;
+  }
+  const char *k = jsrt_shape_key(jsrt_to_string(key));
+  define_from_descriptor(obj, k, desc);
+  return obj;
+}
+
+jsrt_value jsrt_object_define_properties(jsrt_value obj, jsrt_value props) {
+  if (!object_reflect_target(obj)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Object.defineProperties called on non-object");
+    return JSRT_UNDEFINED;
+  }
+  const jsrt_value keys = jsrt_object_keys(props);
+  JSRT_FRAME(2);
+  JSRT_LOCAL(0) = keys;
+  const JSRTArray *arr = (const JSRTArray *)jsrt_ptr(keys);
+  for (uint32_t i = 0; i < arr->length; i++) {
+    const jsrt_value k = arr->elements[i];
+    JSRT_LOCAL(1) = jsrt_get_prop_value(props, k, NULL);
+    char *key = jsrt_shape_key_ephemeral(jsrt_to_string(k));
+    define_from_descriptor(obj, key, JSRT_LOCAL(1));
+    free(key);
+    if (jsrt_pending()) {
+      JSRT_FRAME_POP();
+      return JSRT_UNDEFINED;
+    }
+  }
+  JSRT_FRAME_POP();
+  return obj;
+}
+
+jsrt_value jsrt_object_get_own_property_descriptor(jsrt_value obj, jsrt_value key) {
+  if (!object_reflect_target(obj)) {
+    return JSRT_UNDEFINED;
+  }
+  if (!jsrt_truthy(jsrt_object_has_own(obj, key))) {
+    return JSRT_UNDEFINED;
+  }
+  char *k = jsrt_shape_key_ephemeral(jsrt_to_string(key));
+  bool found = false;
+  const jsrt_value slot = own_property_slot(obj, k, &found);
+  free(k);
+  return found ? make_property_descriptor(slot) : JSRT_UNDEFINED;
+}
+
+jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj) {
+  if (!object_reflect_target(obj)) {
+    return JSRT_UNDEFINED;
+  }
+  const jsrt_value names = jsrt_object_get_own_property_names(obj);
+  JSRT_FRAME(2);
+  JSRT_LOCAL(0) = jsrt_dynobj_new();
+  JSRT_LOCAL(1) = names;
+  const JSRTArray *arr = (const JSRTArray *)jsrt_ptr(names);
+  for (uint32_t i = 0; i < arr->length; i++) {
+    const jsrt_value k = arr->elements[i];
+    const jsrt_value desc = jsrt_object_get_own_property_descriptor(obj, k);
+    if (desc != JSRT_UNDEFINED) {
+      char *key = jsrt_shape_key_ephemeral(jsrt_to_string(k));
+      descriptor_put(JSRT_LOCAL(0), key, desc);
+      free(key);
+    }
+  }
+  const jsrt_value out = JSRT_LOCAL(0);
+  JSRT_FRAME_POP();
+  return out;
+}
+
+jsrt_value jsrt_object_get_prototype_of(jsrt_value v) {
+  if (reject_nullish_object(v)) {
+    return JSRT_UNDEFINED;
+  }
+  if (jsrt_is_dynobj(v)) {
+    const jsrt_value p = ((JSRTDynObject *)jsrt_ptr(v))->proto;
+    return p == 0 ? JSRT_NULL : p;
+  }
+  if (jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_null_proto) {
+    return JSRT_NULL;
+  }
+  if (jsrt_is(v, JSRT_TAG_ARRAY)) {
+    return jsrt_builtin_proto("Array");
+  }
+  if (jsrt_is(v, JSRT_TAG_OBJECT)) {
+    return jsrt_builtin_proto("Object");
+  }
+  return JSRT_NULL;
+}
+
+jsrt_value jsrt_object_set_prototype_of(jsrt_value obj, jsrt_value proto) {
+  if (!object_reflect_target(obj)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Object.setPrototypeOf called on non-object");
+    return JSRT_UNDEFINED;
+  }
+  if (proto != JSRT_NULL && !jsrt_is_nullish(proto) && !jsrt_is_object(proto)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Object prototype may only be an Object or null");
+    return JSRT_UNDEFINED;
+  }
+  if (!jsrt_is_dynobj(obj)) {
+    jsrt_throw_error(&jsrt_class_type_error,
+                     "Object.setPrototypeOf is not supported on this object");
+    return JSRT_UNDEFINED;
+  }
+  ((JSRTDynObject *)jsrt_ptr(obj))->proto = proto == JSRT_NULL ? 0 : proto;
+  return obj;
 }

@@ -35,11 +35,37 @@ function shadowName(source: string): string {
  * spawn-per-fixture callers, for whom the module state was fresh every time. */
 export function resetShadowCounter(): void {
   shadowCounter = 0;
+  classDescriptorCounter = 0;
+}
+
+let classDescriptorCounter = 0;
+
+/** A file-unique HIR key for a class whose evaluation can repeat. */
+export function freshClassDescriptorName(source: string): string {
+  classDescriptorCounter += 1;
+  return `\u0000class:${source}#${String(classDescriptorCounter)}`;
 }
 
 /** The tag inside a shadow HIR name: the full form is NUL + `shadow:<source>#<counter>` (see
  * `shadowName` above). Kept as a named constant so no other module must spell the NUL byte. */
 const SHADOW_TAG = 'shadow:';
+const CLASS_DESCRIPTOR_TAG = 'class:';
+
+function taggedHirSource(name: string, tag: string): string | undefined {
+  if (name.charCodeAt(0) !== 0 || !name.startsWith(tag, 1)) {
+    return undefined;
+  }
+  const hash = name.lastIndexOf('#');
+  if (hash < 1 + tag.length) {
+    return undefined;
+  }
+  return name.slice(1 + tag.length, hash);
+}
+
+/** Source spelling for a `freshClassDescriptorName` HIR key, if `name` is one. */
+export function classDescriptorSource(name: string): string | undefined {
+  return taggedHirSource(name, CLASS_DESCRIPTOR_TAG);
+}
 
 /** The source name a shadow HIR name was minted for, or `undefined` when `name` is not one.
  *
@@ -48,14 +74,7 @@ const SHADOW_TAG = 'shadow:';
  * under this source name, and the override question is asked of source-level families, so both
  * need the way back. */
 export function shadowSource(name: string): string | undefined {
-  if (name.charCodeAt(0) !== 0 || !name.startsWith(SHADOW_TAG, 1)) {
-    return undefined;
-  }
-  const hash = name.lastIndexOf('#');
-  if (hash < 1 + SHADOW_TAG.length) {
-    return undefined;
-  }
-  return name.slice(1 + SHADOW_TAG.length, hash);
+  return taggedHirSource(name, SHADOW_TAG);
 }
 
 export class Scope {

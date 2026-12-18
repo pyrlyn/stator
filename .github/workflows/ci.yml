@@ -154,7 +154,7 @@ jobs:
       # shellcheck comes from the runner image.
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: "2026.11.15"
+          version: "2026.12.4"
           install_args: github:jdx/jactionlint@2.6.0
       - run: jactionlint --color
 
@@ -202,12 +202,10 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: ignore
 
-  # Zig suites (pyrlyn/stator#339). These never ran in CI: setup already installs the pinned Zig,
-  # but no job called zig-core, interp, engine or zigdiff. needs: nothing, so the job starts with
-  # static/frontend and does not wait on them. interp:test and engine:test link libjsrt.a, so the
-  # runtime archive is built first (zig-core does not need it). engine:test includes a GC-stress
-  # pass with a 5-minute budget per script, so it lives on nightly.yml; the PR job keeps core,
-  # interp and zigdiff.
+  # Zig suites (pyrlyn/stator#339). setup installs the pinned Zig; this job has no `needs`, so it
+  # starts with stage 1. interp:test and zigdiff link libjsrt.a, so the runtime archive is built
+  # first (zig-core does not need it). engine:test includes a GC-stress pass with a 5-minute budget
+  # per script, so it lives on nightly.yml; pull requests keep core, interp and zigdiff.
 
   zig:
     name: zig suites
@@ -600,6 +598,8 @@ jobs:
         env:
           STATOR_COMPILE_JOBS: '2'
         run: pnpm exec vitest run packages/tests/unit/compile-jobs.test.ts
+      - name: statorc pack smoke (#359)
+        run: pnpm run test:pack
 
   # plan/T35: the goldens with gcc as the C compiler (`CC=gcc`), runtime archive included, so a
   # clang-only flag or a gcc-only warning in the runtime or the emitted C fails here. Not a
@@ -625,6 +625,41 @@ jobs:
       - name: golden tests with CC=gcc
         run: pnpm run test:golden
 
+  # Full correctness heartbeat (pyrlyn/stator#358). Fails when any required job was skipped or
+  # cancelled, so a green run cannot come from `SKIP_CI_TESTS`-style shortcuts (plan-notes 416).
+  # The `protect-main` ruleset still requires only stage-1 + Windows frontend legs (plan-notes
+  # 370); add `correctness gate` there when release commits must prove every job below ran.
+
+  correctness-gate:
+    name: correctness gate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    needs:
+      - test262
+      - test262-report
+      - static
+      - frontend-coverage
+      - frontend
+      - frontend-desktop
+      - runtime
+      - runtime-macos
+      - asan
+      - asan-macos
+      - intl
+      - intl-macos
+      - ffi
+      - ffi-macos
+      - zig
+    if: always()
+    steps:
+      - *checkout
+      - name: Require executed correctness suites
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          MACOS_CI_DISABLED: ${{ vars.MACOS_CI_DISABLED }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/ci-correctness-gate.ts
+
   revert-on-failure:
     name: revert-on-failure
     needs:
@@ -643,6 +678,7 @@ jobs:
       - ffi
       - ffi-macos
       - zig
+      - correctness-gate
     if: >-
       always()
       && github.event_name == 'push'

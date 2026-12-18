@@ -923,9 +923,10 @@ fn objectThis(c: *Checker, fnode: *Node) *Type {
     var cur: ?*Node = fnode;
     while (cur) |x| : (cur = x.parent) {
         if (x.data == .object_lit) {
-            if (contextualType(c, x)) |t| {
-                if (!T.isAny(t)) return c.t_err;
-            }
+            // tsc's `getContextualThisParameterType`: with no `ThisType<T>`, `this` is the widened
+            // contextual type of the literal (`any` stays `any`), and the literal's own type only
+            // when it has none.
+            if (contextualType(c, x)) |t| return if (T.isAny(t)) t else c.t_err;
             return checkSilent(c, x);
         }
     }

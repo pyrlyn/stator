@@ -6,12 +6,19 @@ import type {
   ForOfStatement,
   Span,
   Statement,
+  SuperCall,
   SwitchStatement,
   TryStatement,
 } from '../hir/nodes.ts';
 import { consoleMayThrow } from '../hir/nodes.ts';
 import type { TryFinallyScope } from './types.ts';
-import { cNameLiteral, ITER_KINDS, indexSetCall, receiverCall } from './helpers.ts';
+import {
+  cNameLiteral,
+  freshClassObjectExpr,
+  ITER_KINDS,
+  indexSetCall,
+  receiverCall,
+} from './helpers.ts';
 
 /** Opens a `while`-shaped loop with `cond` already captured. A compact condition stays on the
  * `while (...)` line; one that needed statements becomes `while (1)` plus a goto test. */
@@ -89,6 +96,21 @@ function emitFinallyDispatch(
     emitter.indent--;
     emitter.appendLine('}', span);
   }
+}
+
+/** Roots the receiver and `super(...)` arguments into the contiguous argv the call uses. */
+function superCallArgvParts(emitter: Emitter, stmt: SuperCall, base: number): string[] {
+  const parts: string[] = [];
+  emitter.sequencePart(parts, stmt.receiver, stmt.span, (v) => `${emitter.slotAt(base)} = ${v}`);
+  stmt.args.forEach((arg, index) => {
+    emitter.sequencePart(
+      parts,
+      arg,
+      stmt.span,
+      (v) => `${emitter.slotAt(base + 1 + index)} = ${v}`,
+    );
+  });
+  return parts;
 }
 
 export function emitStatement(emitter: Emitter, stmt: Statement): void {
@@ -441,7 +463,8 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
     case 'field-assignment': {
       emitter.emitFieldWrite(
         stmt,
-        (target, value) => `jsrt_object_set(${target}, ${stmt.slot}, ${value})`,
+        (target, value) =>
+          `jsrt_object_set_field(${target}, ${stmt.slot}, ${cNameLiteral(stmt.field)}, ${value})`,
         'field assignment was not registered during counting',
       );
       break;
@@ -461,6 +484,18 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
     }
 
     case 'super-call': {
+      if (stmt.builtinCtor !== undefined) {
+        const base = emitter.callSlots.get(stmt);
+        if (base === undefined) {
+          throw new Error('super call was not registered during counting');
+        }
+        const parts = superCallArgvParts(emitter, stmt, base);
+        const messageSlot = stmt.args.length === 0 ? 'JSRT_UNDEFINED' : emitter.slotAt(base + 1);
+        parts.push(`jsrt_error_super_init(${emitter.slotAt(base)}, ${messageSlot})`);
+        emitter.flushParts(parts, stmt.span);
+        emitter.emitPendingCheck(stmt.span);
+        break;
+      }
       // A base with nothing to run emits nothing -- and reserves nothing at counting time, by
       // the matching guard there -- so this check comes before the slot lookup, not after it.
       const ctor = emitter.classAt(stmt.className).ctor;
@@ -473,21 +508,7 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
       if (base === undefined) {
         throw new Error('super call was not registered during counting');
       }
-      const parts: string[] = [];
-      emitter.sequencePart(
-        parts,
-        stmt.receiver,
-        stmt.span,
-        (v) => `${emitter.slotAt(base)} = ${v}`,
-      );
-      stmt.args.forEach((arg, index) => {
-        emitter.sequencePart(
-          parts,
-          arg,
-          stmt.span,
-          (v) => `${emitter.slotAt(base + 1 + index)} = ${v}`,
-        );
-      });
+      const parts = superCallArgvParts(emitter, stmt, base);
       parts.push(
         receiverCall(emitter.closureValue(ctor.fn), emitter.slotAt(base), stmt.args.length),
       );
@@ -504,6 +525,18 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
       // source order: a static is live from the class declaration onward, not before.
       for (const decl of stmt.statics) {
         emitter.emitStatement(decl);
+      }
+      if (stmt.valueBinding !== undefined) {
+        const bindingSlot = emitter.slotMap.get(stmt.valueBinding);
+        if (bindingSlot === undefined) {
+          throw new Error(
+            `class value binding ${stmt.valueBinding} was not registered during counting`,
+          );
+        }
+        emitter.appendLine(
+          `${emitter.slotAt(bindingSlot)} = ${freshClassObjectExpr(emitter, stmt.name)};`,
+          stmt.span,
+        );
       }
       break;
 

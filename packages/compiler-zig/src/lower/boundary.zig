@@ -9,6 +9,7 @@ const H = c.H;
 const gt = c.gt;
 const narrowing = c.narrowing;
 const expressions = @import("expressions.zig");
+const calls = @import("calls.zig");
 
 pub fn checkCallArgs(l: *Lower, signature: ?*const HType, args: []const Expression, node: *Node) []const Expression {
     const sites = callArguments(node);
@@ -102,6 +103,7 @@ fn effectiveValueType(l: *Lower, node: *Node, known_dynamic: *const Names, known
             },
             .array_lit => if (expressions.emptyArrayContextType(l, current)) |contextual| return contextual,
             .call => {
+                if (calls.isDynamicResultObjectStatic(l, current)) return c.hUnknown(false);
                 if (known_return.count() > 0) {
                     if (calledFunctionFQN(l, current)) |fqn| {
                         if (known_return.contains(fqn)) return c.hUnknown(false);

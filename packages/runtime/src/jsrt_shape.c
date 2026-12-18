@@ -63,6 +63,35 @@ bool jsrt_key_is_array_index(const char *key, uint32_t *value) {
  * are jsrt_alloc.zig. What stays here is property SEMANTICS over that table: inline caches,
  * accessors, the fixed-layout fallbacks and every TypeError the language names. */
 
+static int32_t method_index(const JSRTClass *cls, const char *key) {
+  if (cls->method_names == NULL || cls->methods == NULL) {
+    return -1;
+  }
+  for (uint32_t i = 0; i < cls->method_count; i++) {
+    if (cls->method_names[i] != NULL && strcmp(cls->method_names[i], key) == 0) {
+      return (int32_t)i;
+    }
+  }
+  return -1;
+}
+
+const char *jsrt_fixed_own_key(const JSRTClass *cls, uint32_t slot) {
+  const char *key = cls->fields != NULL && slot < cls->field_count ? cls->fields[slot] : NULL;
+  if (key == NULL || key[0] != '#') {
+    return key;
+  }
+  /* An object literal's method IS an own enumerable property (ECMA-262 §13.2.5.5
+   * PropertyDefinitionEvaluation defines it on the object): its bound closure rides a hidden
+   * `#method:<name>` slot. A class method is not -- it lives on the prototype -- and a class's
+   * capturing method rides the same kind of slot, so the descriptor's method table, which names
+   * every method the class declares, tells the two apart. Any other `#` slot is a `#private`
+   * field: storage, not a property. */
+  if (strncmp(key, "#method:", 8) == 0 && method_index(cls, key + 8) < 0) {
+    return key + 8;
+  }
+  return NULL;
+}
+
 /* Whether slot `a` enumerates before slot `b` of the same fixed layout. Canonical array-index
  * keys come first in ascending numeric order; ordinary keys never move relative to each other,
  * so the sort below is stable by construction and needs no tie-breaker (two distinct canonical
@@ -70,8 +99,8 @@ bool jsrt_key_is_array_index(const char *key, uint32_t *value) {
 static bool fixed_before(const JSRTClass *cls, uint32_t a, uint32_t b) {
   uint32_t ai = 0;
   uint32_t bi = 0;
-  const bool a_is_index = jsrt_key_is_array_index(cls->fields[a], &ai);
-  const bool b_is_index = jsrt_key_is_array_index(cls->fields[b], &bi);
+  const bool a_is_index = jsrt_key_is_array_index(jsrt_fixed_own_key(cls, a), &ai);
+  const bool b_is_index = jsrt_key_is_array_index(jsrt_fixed_own_key(cls, b), &bi);
   if (a_is_index != b_is_index) {
     return a_is_index;
   }
@@ -89,10 +118,9 @@ uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out) {
   if (cls->fields != NULL) {
     for (uint32_t i = 0; i < n; i++) {
       const uint32_t slot = jsrt_class_key_slot(cls, i);
-      const char *key = slot < n ? cls->fields[slot] : NULL;
-      /* `#private` slots are storage, not properties -- every reflective walk filters them,
-       * and the filter lives here once rather than in each caller. */
-      if (key != NULL && key[0] != '#') {
+      /* Hidden slots are storage, not properties -- every reflective walk filters them, and the
+       * filter lives here once rather than in each caller. */
+      if (jsrt_fixed_own_key(cls, slot) != NULL && !jsrt_error_slot_hidden(cls, slot)) {
         order[m++] = slot;
       }
     }
@@ -129,7 +157,7 @@ bool jsrt_is_fixed_object(jsrt_value v) {
          cls != &jsrt_class_set && cls != &jsrt_class_weakmap && cls != &jsrt_class_weakset &&
          cls != &jsrt_class_regexp && cls != &jsrt_class_iterator &&
          cls != &jsrt_class_generator && !jsrt_class_is_uint8array(cls) &&
-         cls != &jsrt_class_arraybuffer && cls != &jsrt_class_accessor;
+         cls != &jsrt_class_arraybuffer && cls != &jsrt_class_accessor && cls != &jsrt_class_bigint;
 }
 
 JSRTDynObject *jsrt_fixed_extras(jsrt_value v) {
@@ -245,7 +273,43 @@ static bool fixed_set(jsrt_value obj, const char *key, jsrt_value value) {
   return true;
 }
 
-static bool fixed_has(jsrt_value obj, const char *key) { return fixed_slot(obj, key) >= 0; }
+static bool fixed_has(jsrt_value obj, const char *key) {
+  const int32_t slot = fixed_slot(obj, key);
+  if (slot >= 0) {
+    return !jsrt_error_slot_absent(jsrt_as_object(obj), (uint32_t)slot);
+  }
+  /* An object literal's own method, under the name its hidden slot answers. */
+  const JSRTClass *cls = jsrt_as_object(obj)->cls;
+  for (uint32_t i = 0; i < cls->field_count; i++) {
+    const char *own = jsrt_fixed_own_key(cls, i);
+    if (own != NULL && own != cls->fields[i] && strcmp(own, key) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Own keys on a fixed layout: declared slots, methods and accessor halves, then overflow extras. */
+static bool fixed_own_has(jsrt_value obj, const char *key) {
+  if (fixed_has(obj, key)) {
+    return true;
+  }
+  bool found = false;
+  (void)fixed_method_get(obj, key, &found);
+  if (found) {
+    return true;
+  }
+  (void)fixed_member_get(obj, "get ", key, &found);
+  if (found) {
+    return true;
+  }
+  (void)fixed_member_get(obj, "set ", key, &found);
+  if (found) {
+    return true;
+  }
+  const JSRTDynObject *extras = jsrt_fixed_extras(obj);
+  return extras != NULL && jsrt_shape_find(extras->shape, key) != NULL;
+}
 
 /* The property table, as the two receivers that own one both expose it: a dynamic object keeps it
  * inline, an array keeps it beside its elements. Everything below walks this view, so a match
@@ -336,6 +400,31 @@ static bool accessor_write(jsrt_value slot, const char *key, jsrt_value recv, js
   }
   jsrt_call_with_this(cell->set, recv, 1, &value);
   return true;
+}
+
+static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC *ic,
+                       bool honor_accessor);
+
+/* Overflow slots belong to the fixed receiver for accessor get/set: the table object is only
+ * storage; `this` inside a getter installed by Object.defineProperty is the host (plan T8). */
+static jsrt_value fixed_extras_get(jsrt_value fixed, const JSRTDynObject *extras, const char *key) {
+  const JSRTShape *hit = jsrt_shape_find(extras->shape, key);
+  if (hit == NULL) {
+    return JSRT_UNDEFINED;
+  }
+  return accessor_read(extras->slots[hit->offset], fixed);
+}
+
+static void fixed_extras_set(jsrt_value fixed, JSRTDynObject *extras, const char *key,
+                             jsrt_value value, bool honor_accessor) {
+  const JSRTShape *hit = jsrt_shape_find(extras->shape, key);
+  if (hit != NULL && honor_accessor &&
+      accessor_write(extras->slots[hit->offset], key, fixed, value)) {
+    return;
+  }
+  /* Data writes and new keys go through the overflow table's own `store_prop`, which honors its
+   * `frozen` bit (Object.freeze copies it from the owner in jsrt_object_freeze). */
+  store_prop(extras_value(extras), key, value, NULL, honor_accessor);
 }
 
 /* `fn.length` on a statically-typed function value: the declared arity, which never counts
@@ -604,7 +693,7 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
       /* An undeclared OWN property shadows a method the prototype would answer. */
       const JSRTDynObject *extras = jsrt_fixed_extras(obj);
       if (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL) {
-        return jsrt_get_prop(extras_value(extras), key, NULL);
+        return fixed_extras_get(obj, extras, key);
       }
       bool found = false;
       jsrt_value method = fixed_method_get(obj, key, &found);
@@ -672,18 +761,6 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
 }
 
 /* `key`'s index in a class's method table, or -1. */
-static int32_t method_index(const JSRTClass *cls, const char *key) {
-  if (cls->method_names == NULL || cls->methods == NULL) {
-    return -1;
-  }
-  for (uint32_t i = 0; i < cls->method_count; i++) {
-    if (cls->method_names[i] != NULL && strcmp(cls->method_names[i], key) == 0) {
-      return (int32_t)i;
-    }
-  }
-  return -1;
-}
-
 /* The OWN `constructor` of a dynamic prototype object, by name: a `constructor` key written on
  * it, else the hidden one `F.prototype` carries; "" for neither, or for a value that is not a
  * function -- util.format reads the own descriptor's value and asks for a function's name. */
@@ -735,7 +812,7 @@ static bool fixed_user_get(jsrt_value obj, const char *key, jsrt_value *out, con
   }
   const JSRTDynObject *extras = jsrt_fixed_extras(obj);
   if (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL) {
-    *out = jsrt_get_prop(extras_value(extras), key, NULL);
+    *out = fixed_extras_get(obj, extras, key);
     return true;
   }
   const int32_t index = method_index(o->cls, key);
@@ -841,9 +918,7 @@ bool jsrt_has_prop(jsrt_value obj, const char *key) {
   }
   if (!has_prop_table(obj)) {
     if (jsrt_is(obj, JSRT_TAG_OBJECT)) {
-      const JSRTDynObject *extras = jsrt_fixed_extras(obj);
-      return fixed_has(obj, key) ||
-             (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL);
+      return fixed_own_has(obj, key);
     }
     if (jsrt_is(obj, JSRT_TAG_STRING)) {
       if (strcmp(key, "length") == 0) {
@@ -1049,7 +1124,7 @@ static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC
           jsrt_gc_write(o);
           o->extras = extras;
         }
-        store_prop(extras_value(o->extras), key, value, NULL, honor_accessor);
+        fixed_extras_set(obj, o->extras, key, value, honor_accessor);
         return;
       }
       jsrt_panic(

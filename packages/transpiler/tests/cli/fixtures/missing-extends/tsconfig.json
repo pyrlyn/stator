@@ -1,0 +1,7 @@
+{
+  "extends": "./nope.json",
+  "compilerOptions": {
+    "strict": true
+  },
+  "files": ["app.ts"]
+}
