@@ -249,7 +249,11 @@ sloppy code: a CommonJS file outside every "use strict" prologue and class body 
 - **GC roots.** Each interpreted call publishes its window of the value stack (§2, as built) as a
   `JSRTFrame`, so the collector traces locals and operands exactly like a compiled function's
   `JSRT_FRAME`. Environments are GC objects reachable from the closures that capture them.
-  Function templates, bytecode and IC tables live as long as the process. A compiled `eval`
+  The bytecode compiler owns every template until the root is returned. A failed
+  compilation releases all its templates, including completed children, bytecode, literal
+  bytes and IC tables. Interned names remain with the shape table. No native code has
+  been generated at this point. Published templates and their tables live as long as
+  the process. A compiled `eval`
   string's template is never freed (T14.3): a closure the eval code made may still point at it,
   and nothing tracks which ones do. A program that evaluates new strings in a loop grows.
 - **`this`, `new.target`, `arguments`.** `this` is the receiver slot of the call convention

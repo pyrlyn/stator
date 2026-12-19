@@ -15375,3 +15375,12 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 428. Reclaim unpublished templates on failure (#365, T85)
+
+Compiling two nested functions before an unsupported BigInt literal left 555 bytes
+in 10 permanent allocations on macOS arm64. A closure cannot have escaped from that
+graph. The compiler now tracks allocations through root publication and unwinds
+them on failure, including partial initialization. Successful compilations still
+retain their templates and any native mappings. Reclamation after publication
+requires tracking live closures and executing code.
