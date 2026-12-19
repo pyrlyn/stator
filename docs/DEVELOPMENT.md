@@ -36,3 +36,16 @@ just -f packages/engine/justfile -d packages/engine interp                # libj
 Dev runs TypeScript directly on the pinned Node — no `pnpm run build` step for the CLI. GitHub Actions (`.github/workflows/ci.yml`) runs the same steps fanned out across jobs and platforms on pull requests and pushes to `main`, plus Test262, FFI, ICU, the Zig suites (`zig-core:test`, `interp:test`, `test:zigdiff`; `engine:test` is nightly) and the gcc goldens. The `correctness gate` job fails if any of those suites was skipped instead of executed (issue #358); see `docs/TOOLCHAIN.md` for which checks are required to merge versus full correctness. `.github/workflows/nightly.yml` runs the differential fuzzer, the engine tests and the impact map daily, and the benchmark weekly.
 
 Self-hosting plan (V-style bootstrap): [SELF-HOSTING.md](SELF-HOSTING.md).
+
+## Reading benchmark comparisons
+
+`pnpm run bench:record` still checks the full Stator set against the previous recording
+on this host. In the comparison table, read each reference and Stator **on the same row**.
+Both geometric means use only successful, output-matched runs with positive finite times
+for the same program keys. The JSON records those keys and omissions per reference under
+`comparisons`. A missing engine or empty intersection has no mean. The separate
+`statorOnly` list includes native startup and FFI.
+
+These are best-of-five process wall times including startup. Compilation, peak RSS and
+binary size have separate fields. See [engine benchmarks](ENGINE.md#4-tests-and-benchmark)
+for the warmed protocol. Old generated tables without a shared count used independent sets.

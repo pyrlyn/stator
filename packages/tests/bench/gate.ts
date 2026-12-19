@@ -80,3 +80,45 @@ export function regressionGate(
   }
   return { failures, added };
 }
+
+type VerifiedTime = TimedProgram & { readonly output: string };
+
+/** Cross-engine means share a denominator. Keep the full same-host regression series separate. */
+export function pairedRuntime(
+  eligible: readonly string[],
+  stator: readonly VerifiedTime[],
+  reference: readonly VerifiedTime[],
+): {
+  programs: string[];
+  excluded: string[];
+  statorMs: number | null;
+  referenceMs: number | null;
+} {
+  const index = (rows: readonly VerifiedTime[]) =>
+    new Map(
+      rows
+        .filter((row) => Number.isFinite(row.runtimeMsBest) && row.runtimeMsBest > 0)
+        .map((row) => [row.program, row] as const),
+    );
+  const left = index(stator);
+  const right = index(reference);
+  const ours: VerifiedTime[] = [];
+  const theirs: VerifiedTime[] = [];
+  const excluded: string[] = [];
+  for (const key of eligible) {
+    const a = left.get(key);
+    const b = right.get(key);
+    if (a === undefined || b === undefined || a.output !== b.output) {
+      excluded.push(key);
+      continue;
+    }
+    ours.push(a);
+    theirs.push(b);
+  }
+  return {
+    programs: ours.map((m) => m.program),
+    excluded,
+    statorMs: ours.length === 0 ? null : geomean(ours),
+    referenceMs: theirs.length === 0 ? null : geomean(theirs),
+  };
+}

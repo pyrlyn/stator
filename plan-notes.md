@@ -15375,3 +15375,10 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 423. Pair process-time means per reference (T80, #364)
+
+At 161535b0 the recorder printed 40.00 ms for synthetic Stator times of 4 and 400 ms,
+against 4.00 ms for a reference timing only the first program. That common case took
+the same time. Exclude Stator-only inputs via engineAgnostic and compute both process
+means from one verified intersection. Preserve every Stator regression measurement.
