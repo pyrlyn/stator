@@ -727,6 +727,8 @@ history:
 
 ~~**Task 6.2a — Pin the ground truth's invocation.**~~ ✅ **landed 2026-09-08** — evidence in [done.md](done.md) → Phase 6.
 
+### T81. Exercise the installed interpreter archive through statorc/api → [`plan/T81`](plan/T81/task.md)
+
 ~~**Task 6.3 — Benchmark harness.**~~ ✅ **built 2026-09-02, hardened 2026-09-03** — evidence in
 [done.md](done.md) → Phase 6. Five compute programs (fib, nbody, JSON round-trip, string churn, and
 the empty startup floor) verified against Node at record time so a wrong answer computed quickly

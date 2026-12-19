@@ -15375,3 +15375,11 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 424. Install the interpreter archive in the smoke artifact (T81, #359)
+
+At 161535b0 test:pack passed, but compiling eval through that installed API returned
+STA0011. The smoke required libjsrt_interp.a locally and never staged it. Include it
+in the file list and stage outside the workspace. Test a real interpreter link, both
+sides of a mixed boundary and the strict CLI from the same tarball. Only Linux x64
+schedules this smoke in ci.yml.
