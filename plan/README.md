@@ -8,6 +8,8 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 `plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T77. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
 
+[T82](T82/task.md) covers emit export assignments in nodenext commonjs files (#361).
+
 ### Decisions
 
 - The tasks moved here from `plan.md` with their ids. `plan.md` had two cards numbered T35; "Choose the C compiler" kept T35 and "Compiler subset: drive `packages/compiler` to `static`/`dynamic`" became T61, the next free id. The self-hosting series is T61 and T36–T40.

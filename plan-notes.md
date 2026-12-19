@@ -15375,3 +15375,10 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 425. NodeNext export assignment (T82, #361)
+
+On 161535b0 both compilers exited 0 but Stator emitted export default into a CommonJS
+.js file and Node 26.7.0 rejected it. Pinned tsc 7.0.2 emitted module.exports.
+Use the existing implied_cjs decision from project.zig. Test the .js, .cjs and
+.mjs file tree and require results independently of checker diagnostics.

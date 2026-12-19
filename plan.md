@@ -725,6 +725,8 @@ history:
   pre-minimization program in `tests/differential/corpus/`. Fixing the bug without landing the
   fixture is how the same divergence returns.
 
+### T82. Emit export assignments in NodeNext CommonJS files → [`plan/T82`](plan/T82/task.md)
+
 ~~**Task 6.2a — Pin the ground truth's invocation.**~~ ✅ **landed 2026-09-08** — evidence in [done.md](done.md) → Phase 6.
 
 ~~**Task 6.3 — Benchmark harness.**~~ ✅ **built 2026-09-02, hardened 2026-09-03** — evidence in
