@@ -12270,7 +12270,7 @@ function templateObject(
   const held = sites.values.get(node);
   if (held !== undefined) return held;
   const tpl = node.template;
-  const parts = ts.isTemplateExpression(tpl)
+  const parts: ts.TemplateLiteralLikeNode[] = ts.isTemplateExpression(tpl)
     ? [tpl.head, ...tpl.templateSpans.map((s) => s.literal)]
     : [tpl];
   const literal = (value: string): Expression => ({
@@ -12280,23 +12280,24 @@ function templateObject(
     value,
   });
   const type = hArray(hUnknown(false));
-  const cooked: ArrayLiteral = {
-    kind: 'array-literal',
-    type,
-    span,
-    elements: parts.map((part): Expression =>
+  const values: Expression[] = [];
+  const spellings: Expression[] = [];
+  for (const part of parts) {
+    values.push(
       frontendTypes.invalidTemplateEscape(part)
         ? { kind: 'undefined-literal', type: H_UNDEFINED, span }
         : literal(part.text),
-    ),
-  };
+    );
+    spellings.push(
+      literal((part.rawText ?? part.text).replaceAll('\r\n', '\n').replaceAll('\r', '\n')),
+    );
+  }
+  const cooked: ArrayLiteral = { kind: 'array-literal', type, span, elements: values };
   const raw: ArrayLiteral = {
     kind: 'array-literal',
     type: hArray(H_STRING),
     span,
-    elements: parts.map((part) =>
-      literal((part.rawText ?? part.text).replaceAll('\r\n', '\n').replaceAll('\r', '\n')),
-    ),
+    elements: spellings,
   };
   const site = holdInTemp(
     globalCallNode('%template', [cooked, raw], type, span),
