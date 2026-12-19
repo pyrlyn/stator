@@ -6,6 +6,8 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ## Stator compiler
 
+[T87](T87/task.md) covers Zig parity for Promise constructor reads (#399).
+
 `plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T77. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
 
 [T83](T83/task.md) covers resolve a promise without an argument (#387).

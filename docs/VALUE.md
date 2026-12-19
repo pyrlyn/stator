@@ -1800,6 +1800,11 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
   `DataView`, the typed arrays, `Promise`, `Function`) lowers to the global-call `%ctor`
   (`jsrt_builtin_ctor_value`), and `X.prototype` to `%proto`. Each name is interned once per process,
   so `===` is identity, as in Node. The result is typed Unknown.
+- **`Promise.prototype.constructor` (T87).** A plain read of the global spelling lowers
+  directly to `%ctor("Promise")` in both compilers. This preserves identity without
+  constructing a prototype object. A local binding called `Promise` keeps its own value.
+  Calls and writes do not get this shortcut. A statically known promise instance's
+  `.constructor` is still STA1216. The dynamic property lookup below applies to untyped receivers.
 - **`.constructor`.** `jsrt_get_prop` answers `constructor` for arrays, typed arrays, ArrayBuffer,
   Map/Set/WeakMap/WeakSet, Date, RegExp, Promise and the number/string/boolean primitives with the
   interned constructor. Ordinary (dynamic or literal-layout) objects answer `Object`. A class

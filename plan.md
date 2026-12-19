@@ -676,6 +676,11 @@ rejections. The same iterator dispatch serves both modes (docs/VALUE.md §4.13).
 This extension is specific to the combinator. The step 8 restrictions on static
 `for-of` over handwritten cursors are unchanged.
 
+### T87. Read the global Promise prototype constructor in Zig → [`plan/T87`](plan/T87/task.md)
+
+A plain `Promise.prototype.constructor` read denotes the same interned constructor
+as `Promise` in both frontends. See docs/VALUE.md §4.27.
+
 ---
 
 ## 9. Phase 6 — Conformance and differential fuzzing (starts after Phase 3; Test262 needs Phase 5; then forever) — **D2 · P2**
