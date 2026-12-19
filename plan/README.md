@@ -16,6 +16,8 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ### Card groups
 
+[T80](T80/task.md) covers cross-engine benchmark denominators.
+
 **Full local test throughput ([T72](T72/done.md)).** Creator-directed optimization of the
 complete local test run, preserving every fixture and comparison; uses the existing process
 sharding and records before/after timings.

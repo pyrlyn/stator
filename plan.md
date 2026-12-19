@@ -707,6 +707,11 @@ not history:
   `_FIXTURE.js` files — which INTERPRETING.md says are not tests — as tests with unreadable headers
   (plan-notes 176).
 
+### T80. Compare process times on common benchmark inputs → [`plan/T80`](plan/T80/task.md)
+
+Cross-engine means use the same output-verified, engine-agnostic programs for each pair.
+The same-host Stator regression gate continues to include all programs.
+
 ~~**Task 6.2 — Differential fuzzing.**~~ ✅ **built 2026-09-02, hardened 2026-09-03** — evidence in
 [done.md](done.md) → Phase 6. `packages/tests/differential/` generates type-directed programs from
 one seeded xorshift, weights the grammar at the regions the golden suite cannot enumerate, runs them
