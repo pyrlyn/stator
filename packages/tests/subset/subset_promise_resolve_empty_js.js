@@ -1,4 +1,4 @@
 // @mode: js
 // @verdict: static
 
-Promise.resolve();
+void Promise.resolve();
