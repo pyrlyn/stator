@@ -1,7 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { build, withDiagnosticCapture } from '../../compiler/src/cli/build.ts';
 import { generateProgram, XorShift32 } from '../differential/generate.ts';
@@ -134,4 +136,51 @@ test('withDiagnosticCapture stores plain diagnostic text instead of printing via
   assert.equal(result, 1);
   assert.match(stderr, /STA1101/);
   assert.ok(!stderr.includes('\u001b['), 'capture must not contain ANSI from ink');
+});
+
+test('Test262 aggregate requires every pinned shard even when the pass ratchet is met', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stator-shards-'));
+  const runner = new URL('../test262/run.ts', import.meta.url);
+  const { commit } = JSON.parse(readFileSync(new URL('pin.json', runner), 'utf8')) as {
+    commit: string;
+  };
+  const { passed } = JSON.parse(readFileSync(new URL('ratchet.json', runner), 'utf8')) as {
+    passed: number;
+  };
+  const aggregate = () =>
+    spawnSync(process.execPath, [fileURLToPath(runner), '--aggregate', root], {
+      encoding: 'utf8',
+      env: { ...process.env, STATOR_TEST262_WRITE_RESULTS: '0' },
+    });
+  try {
+    const sub = join(root, 'other');
+    mkdirSync(sub);
+    const results = Array.from({ length: passed }, (_, index) => ({
+      path: `case-${String(index)}.js`,
+      verdict: 'passed',
+      features: [],
+    }));
+    writeFileSync(join(root, 'results-1-of-2.json'), JSON.stringify({ commit, results }));
+    const duplicate = join(sub, 'results-1-of-2.json');
+    const second = join(sub, 'results-2-of-2.json');
+    const body = JSON.stringify({
+      commit,
+      results: [{ path: 'other.js', verdict: 'passed', features: [] }],
+    });
+    writeFileSync(duplicate, body);
+    const bad = aggregate();
+    assert.equal(bad.status, 1, bad.stdout);
+    assert.match(bad.stderr, /missing shard.*2/);
+    rmSync(duplicate);
+    writeFileSync(second, JSON.stringify({ commit, results: [] }));
+    assert.match(aggregate().stderr, /nonempty results/);
+    writeFileSync(second, JSON.stringify({ commit: 'stale', results }));
+    assert.match(aggregate().stderr, /expected Test262 commit/);
+    writeFileSync(second, body);
+    const good = aggregate();
+    assert.equal(good.status, 0, good.stderr);
+    assert.match(good.stdout, /merged 2 shard/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
