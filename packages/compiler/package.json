@@ -11,6 +11,7 @@
     "dist",
     "schema",
     "runtime",
+    "engine/build/lib/libjsrt_interp.a",
     "std",
     "node"
   ],
