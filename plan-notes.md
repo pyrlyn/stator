@@ -15375,3 +15375,12 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 430. Promise prototype constructor identity (#399, T87)
+
+At 161535b0 the #412 JS golden prints true through the main compiler but
+`statorc-zig explain --mode=js --json` reports STA1216 at 1:11. The plain
+global read already has an interned value, so both the gate and lowering
+can use the builtin classifier. The TypeScript member gate separately accepted
+`Promise.resolve(1).constructor`, which reached STA4031 during lowering.
+Removing that broader exception keeps unsupported reads at STA1216.

@@ -6265,19 +6265,6 @@ function gateMemberAccess(
     if (Object.hasOwn(PROMISE_STATICS, member)) {
       return calleeOnlyMember(access, 'a Promise method');
     }
-    // `Promise.prototype.constructor` is the only landed `prototype` member read (§26.2.7).
-    if (
-      member === 'prototype' &&
-      ts.isPropertyAccessExpression(access.parent) &&
-      access.parent.expression === access &&
-      access.parent.name.text === 'constructor' &&
-      !(
-        ts.isCallExpression(access.parent.parent) &&
-        access.parent.parent.expression === access.parent
-      )
-    ) {
-      return { kind: 'accept' };
-    }
     return notYet(`Promise.${member} is not yet supported`, 5);
   }
 
@@ -6288,10 +6275,6 @@ function gateMemberAccess(
     const member = access.name.text;
     if (member === 'then' || member === 'catch' || member === 'finally') {
       return calleeOnlyMember(access, `Promise.prototype.${member}`);
-    }
-    // `Promise.prototype.constructor` is `Promise` (§26.2.7); a read is an ordinary property get.
-    if (member === 'constructor') {
-      return { kind: 'accept' };
     }
     return {
       kind: 'not-yet',
@@ -7362,9 +7345,7 @@ export function builtinValueOf(
     node.name.text === 'constructor' &&
     ts.isPropertyAccessExpression(base) &&
     base.name.text === 'prototype' &&
-    ts.isIdentifier(base.expression) &&
-    base.expression.text === 'Promise' &&
-    isGlobalNamed(base.expression, checker, 'Promise') &&
+    isGlobalPromise(base.expression, checker) &&
     isPlainValuePosition(node)
   ) {
     return { row: '%ctor', name: 'Promise' };
