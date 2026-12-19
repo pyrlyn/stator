@@ -332,7 +332,7 @@ Node accepts one (`path`, `fs/promises`); a bare built-in is never a package (do
 | Feature | `ts` mode | `js` mode | Notes |
 |---|---|---|---|
 | `.tsx`, `.jsx` JSX syntax | error(STA1111) | error(STA1111) | JSX deferred; `.tsx` and `.jsx` files rejected in both modes. React and JSX-using libraries out of scope for MVP. (A `.js` file in `ts` mode is a different diagnostic: STA1002, which points at `--mode=js`.) |
-| Decorators **[proposed]** | error(STA1112) | error(STA1112) | Decorators (TC39 stage 3) are a v1 non-goal in both modes. A `never` code, not a `not-yet` one: no phase currently promises them. |
+| Decorators | error(STA1112) | error(STA1112) | Decorators (TC39 stage 3) are a v1 non-goal in both modes. A `never` code, not a `not-yet` one: no phase currently promises them. |
 
 ---
 

@@ -207,6 +207,7 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
         .property_decl, .static_block => return accept,
         .new_expr => return call_.gateNew(g, node),
         .this_expr => return member.gateThis(g, node),
+        .decorator => return api.never("STA1112", "decorators are not supported in v1"),
         .with_stmt => return api.never("STA1109", "with statements are not allowed — ESM is always strict mode"),
         .await_expr => return fn_.gateAwait(g, node),
         .yield_expr => return fn_.gateYield(g, node),

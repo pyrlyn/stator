@@ -1131,3 +1131,16 @@ test('build rejects a transitive TSX file even without JSX syntax', async () => 
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('build rejects decorators before checking their call signature', async () => {
+  const entry = join(REPO, 'tests', 'subset', 'subset_decorators_ts.ts');
+  const work = mkdtempSync(join(tmpdir(), 'stator-decorator-'));
+  try {
+    const built = await stator('build', entry, '--emit=c', '-o', join(work, 'out.c'));
+    assert.notEqual(built.status, 0);
+    assert.match(built.stderr, /STA1112/);
+    assert.doesNotMatch(built.stderr, /STA0012/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

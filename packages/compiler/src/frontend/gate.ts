@@ -594,6 +594,9 @@ function gateConstruct(
       return gateThis(node, typeChecker, mode);
     /* jscpd:ignore-end */
 
+    case ts.SyntaxKind.Decorator:
+      return { kind: 'never', code: 'STA1112', message: 'decorators are not supported in v1' };
+
     // Permanently rejected in BOTH modes, by design -- ESM is always strict and `with`
     // is illegal in strict mode, so this is the language's restriction, not Stator's
     // (docs/SUBSET.md, docs/DIAGNOSTICS.md STA1109). STA1107 is prototype mutation;

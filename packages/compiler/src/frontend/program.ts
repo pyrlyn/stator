@@ -888,6 +888,15 @@ function createProgramUncached(
   for (const diag of tsDiagnostics) {
     // build reports checker errors before running the gate. JSX typing cannot change STA1111.
     if (diag.file !== undefined && hasJsxExtension(diag.file.fileName)) continue;
+    // A decorator is rejected before its signature matters (STA1112), even in build.
+    if (
+      diag.file !== undefined &&
+      diag.start !== undefined &&
+      diag.file.text[diag.start] === '@' &&
+      innermostAt(diag.file, diag.start, ts.isDecorator) !== undefined
+    ) {
+      continue;
+    }
     // A free `__filename` or `__dirname` is the gate's STA1110 (plan-notes 316), in both modes:
     // the checker's "cannot find name" would make it an STA0012 type error in ts mode and silent
     // in js mode, where Node either defines it (CommonJS) or throws. The vendor module's reads
