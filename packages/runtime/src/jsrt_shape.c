@@ -1201,8 +1201,10 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
       answer = false;
     } else if (jsrt_key_is_array_index(k, &index)) {
       answer = jsrt_array_delete(obj, index);
-    } else if (strcmp(k, "raw") == 0 && jsrt_as_array(obj)->shape != NULL) {
-      answer = jsrt_array_writable(jsrt_as_array(obj));
+    }
+    if (!answer) {
+      free(k);
+      return false;
     }
   } else if (!has_prop_table(obj)) {
     /* A fixed layout is slots at compile-time offsets; a missing one has no encoding. Deleting a
@@ -1239,6 +1241,11 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
      * not there succeeds. Only an existing non-configurable property raises. */
     free(k);
     return true;
+  }
+  /* A pending exception does not unwind C. Reject an existing frozen slot before removal. */
+  if (jsrt_is(obj, JSRT_TAG_ARRAY) && !jsrt_array_writable(jsrt_as_array(obj))) {
+    free(k);
+    return false;
   }
   if (jsrt_is_dynobj(obj) && ((JSRTDynObject *)jsrt_ptr(obj))->frozen) {
     char msg[256];
