@@ -12,7 +12,7 @@
     "greeting": "link:./greeting"
   },
   "devDependencies": {
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vite-stator": "workspace:*"
   }
 }
