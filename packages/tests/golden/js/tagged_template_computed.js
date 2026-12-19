@@ -1,5 +1,9 @@
 function receiver(obj) { console.log('receiver'); return obj; }
-function key(name) { console.log('key', name); return name; }
+function key(name) {
+  console.log('key', name);
+  if (name === 'bad') throw new Error('key');
+  return name;
+}
 function hole(n) { console.log('hole', n); return n; }
 const owner = {
   prefix: 'ok',
@@ -10,8 +14,7 @@ function apply(obj, name, n) { return receiver(obj)[key(name)]`:${hole(n)}!`; }
 console.log(apply(owner, 'tag', 2), apply(owner, 'other', 3));
 console.log(owner['tag']`#${4}.`);
 console.log(owner[key('tag')]`#${5}.`);
-function badKey() { throw new Error('key'); }
-try { owner[badKey()]`${hole(6)}`; } catch (e) { console.log(e.message); }
+try { owner[key('bad')]`${hole(6)}`; } catch (e) { console.log(e.message); }
 try { apply(owner, 'missing', 7); } catch (e) { console.log(e.name); }
 function fail() { throw new Error('late'); }
 function replace(obj) { obj.tag = fail; return 8; }
