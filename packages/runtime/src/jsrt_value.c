@@ -389,6 +389,14 @@ jsrt_value jsrt_array_get(jsrt_value array, jsrt_value index) {
 
 /* The write both entry points share; `sparse` is whether the skipped indices of a write past the
  * end may become holes (docs/VALUE.md §4.4). */
+bool jsrt_array_writable(const JSRTArray *a) {
+  if (!a->template_frozen) {
+    return true;
+  }
+  jsrt_throw_error(&jsrt_class_type_error, "Cannot modify a frozen template array");
+  return false;
+}
+
 static void array_store(jsrt_value array, jsrt_value index, jsrt_value element, bool sparse) {
   if (!jsrt_is(array, JSRT_TAG_ARRAY)) {
     /* Same degradation as the read: nullish throws Node's setting-message, a primitive throws
@@ -397,6 +405,7 @@ static void array_store(jsrt_value array, jsrt_value index, jsrt_value element, 
     return;
   }
   JSRTArray *a = jsrt_as_array(array);
+  if (!jsrt_array_writable(a)) return;
   uint32_t i = 0;
   if (!index_of(index, &i)) {
     /* A non-index key is a named property. The subset has no property table, so the store is
@@ -437,6 +446,7 @@ void jsrt_array_set_sparse(jsrt_value array, jsrt_value index, jsrt_value elemen
 bool jsrt_array_delete(jsrt_value array, uint32_t index) {
   JSRTArray *a = jsrt_as_array(array);
   if (index < a->length) {
+    if (!jsrt_array_writable(a)) return false;
     jsrt_gc_write(a);
     a->elements[index] = JSRT_HOLE;
   }

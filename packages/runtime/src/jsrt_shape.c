@@ -1024,6 +1024,7 @@ static void write_own_slot(jsrt_value *slot, const char *key, jsrt_value obj, js
  * which is what makes `o.x = v` on an accessor a call. */
 static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC *ic,
                        bool honor_accessor) {
+  if (jsrt_is(obj, JSRT_TAG_ARRAY) && !jsrt_array_writable(jsrt_as_array(obj))) return;
   if (jsrt_is_nullish(obj)) {
     char message[256];
     snprintf(message, sizeof message, "Cannot set properties of %s (setting '%s')",
@@ -1200,6 +1201,8 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
       answer = false;
     } else if (jsrt_key_is_array_index(k, &index)) {
       answer = jsrt_array_delete(obj, index);
+    } else if (strcmp(k, "raw") == 0 && jsrt_as_array(obj)->shape != NULL) {
+      answer = jsrt_array_writable(jsrt_as_array(obj));
     }
   } else if (!has_prop_table(obj)) {
     /* A fixed layout is slots at compile-time offsets; a missing one has no encoding. Deleting a

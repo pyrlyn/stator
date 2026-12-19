@@ -629,7 +629,9 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       const base = requireCallBase(emitter, expr);
       const method = emitter.slotAt(base + 1 + expr.args.length);
       const parts: string[] = [];
-      emitter.beginCall(parts, expr.target, expr.args, expr.span, base);
+      // Read and root the method before evaluating arguments. A substitution can
+      // replace the property, and a throwing getter must skip every argument.
+      emitter.sequencePart(parts, expr.target, expr.span, (v) => `${emitter.slotAt(base)} = ${v}`);
       parts.push(
         expr.kind === 'field-call'
           ? `${method} = jsrt_object_get_field(${emitter.slotAt(base)}, ${expr.slot}, ${cNameLiteral(expr.field)})`
@@ -638,6 +640,10 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       emitter.flushParts(parts, expr.span);
       if (expr.kind === 'dyn-method-call') {
         emitter.emitPendingCheck(expr.span);
+      }
+      emitter.sequenceArgs(parts, expr.args, expr.span, base, 1);
+      emitter.flushParts(parts, expr.span);
+      if (expr.kind === 'dyn-method-call') {
         if (expr.notFunction !== undefined) {
           emitter.appendLine(
             `if (!jsrt_is(${method}, JSRT_TAG_CLOSURE)) { jsrt_throw_error(&jsrt_class_type_error, "${emitter.escapeCString(`${expr.notFunction} is not a function`)}"); }`,

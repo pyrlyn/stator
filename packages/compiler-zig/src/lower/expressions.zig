@@ -321,6 +321,7 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
             const end = std.mem.lastIndexOfScalar(u8, text, '/') orelse 0;
             return l.ex(.regexp_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .source = text[1..end], .flags = text[end + 1 ..] });
         },
+        .tagged_template => return calls.lowerTaggedTemplate(l, node, b),
         .template_expr => return lowerTemplate(l, node, b),
         .prop_access => if (try lowerPropertyAccess(l, node, b)) |read| return read,
         .array_lit => return arrays.lowerArrayLiteralExpression(l, node, b),

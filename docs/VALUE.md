@@ -426,6 +426,22 @@ member, because the buffer grows and a flexible member cannot move without inval
 `jsrt_value` that boxes the header. The header's address is therefore stable for the array's whole
 life, which is what lets the emitter hold an array in a frame slot across a push.
 
+### Template objects (T88)
+
+In `js` mode each supported tagged template site owns a module binding.
+Repeated calls share the same frozen array, even inside a function. Equal
+text at two sites creates two objects. The array contains the cooked text
+(or `undefined` for an invalid escape). Its non-enumerable `raw` slot holds
+a second frozen array with escapes preserved. Both normalize source CR and
+CRLF to LF. The ordinary array trace visits the slot, keeping both arrays live.
+
+The runtime marks just these two arrays with `template_frozen` after installing
+the slot. Indexed and named writes and mutating array operations reject changes
+with `TypeError` under Stator's strict write policy. General array freezing and
+reflection on property descriptors are outside this contract. The call reads
+the tag before evaluating substitutions left to right, preserving the receiver
+for a named method. Substitutions keep their values without string conversion.
+
 ### Holes (plan.md §11c T11.4 step 4b)
 
 An index below `length` can be ABSENT: `new Array(3)`, `a[5] = 1` on a shorter array, and

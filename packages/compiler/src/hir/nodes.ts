@@ -911,6 +911,7 @@ export const GLOBAL_CALLS = {
   // is the builtin's name as a string literal, and the runtime interns one value per name, so
   // `ctor === Date` and `o === Object.prototype` compare identities exactly.
   '%ctor': { arity: 1, fn: 'jsrt_builtin_ctor_value', result: 'unknown', throws: false },
+  '%template': { arity: 2, fn: 'jsrt_template_object', result: 'array', throws: false },
   '%proto': { arity: 1, fn: 'jsrt_builtin_proto_value', result: 'unknown', throws: false },
   '%objectProto': {
     arity: 1,

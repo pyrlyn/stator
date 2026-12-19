@@ -16,6 +16,8 @@
  * it is CALLED in the HIR. They differ only for a renamed binding, and every declaration records
  * both, so a reference can ask for the spelling without knowing whether a rename happened. */
 
+import type ts from 'typescript';
+import type { Identifier, Statement } from '../hir/nodes.ts';
 import type { HType } from '../hir/types.ts';
 
 /** A HIR name no source can spell: no identifier may contain U+0000, so this can never collide
@@ -78,6 +80,11 @@ export function shadowSource(name: string): string | undefined {
 }
 
 export class Scope {
+  // A site belongs to the module even when lowered inside a closure or specialization.
+  readonly templateSites: {
+    readonly statements: Statement[];
+    readonly values: Map<ts.TaggedTemplateExpression, Identifier>;
+  };
   /** Bindings this scope itself holds. A lookup walks the parent chain; a write never leaves
    * home, so a block's declaration cannot touch its parent's map the way a copy-then-write
    * could only avoid by copying everything first (plan.md §12). */
@@ -115,6 +122,7 @@ export class Scope {
 
   private constructor(parent: Scope | null, unitDeclared: Set<string>) {
     this.parent = parent;
+    this.templateSites = parent?.templateSites ?? { statements: [], values: new Map() };
     this.unitDeclared = unitDeclared;
     this.ownTypes = new Map();
     this.ownHirNames = new Map();

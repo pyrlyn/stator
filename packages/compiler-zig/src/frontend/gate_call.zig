@@ -230,7 +230,7 @@ fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
     if (args.len != shape.arity or argument == null) {
         return g.notYet(g.fmt("Object.{s} with other than {d} arguments is not yet supported", .{ method, shape.arity }), 5);
     }
-    const unknown_keys = eql(method, "keys") and hirKind(g, argument.?) == .unknown;
+    const unknown_query = (eql(method, "keys") or (g.mode == .js and eql(method, "isFrozen"))) and hirKind(g, argument.?) == .unknown;
     const unknown_reflect =
         (eql(method, "defineProperties") or
             eql(method, "getOwnPropertyDescriptor") or
@@ -239,7 +239,7 @@ fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
             eql(method, "getPrototypeOf") or
             eql(method, "setPrototypeOf")) and
         hirKind(g, argument.?) == .unknown;
-    if (!unknown_keys and !unknown_reflect and !globals.acceptsObjectArgument(g, shape.receiver, argument.?)) {
+    if (!unknown_query and !unknown_reflect and !globals.acceptsObjectArgument(g, shape.receiver, argument.?)) {
         return g.notYet(g.fmt("Object.{s} on this argument type is not yet supported", .{method}), 5);
     }
     if (shape.second == .none) return accept;

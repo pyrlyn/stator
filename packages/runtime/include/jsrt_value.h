@@ -1508,11 +1508,14 @@ typedef struct JSRTArray {
   JSRTShape *shape;
   jsrt_value *slots;
   uint32_t slot_capacity;
+  bool template_frozen; /* Both template arrays. The only possible named slot is hidden raw. */
 } JSRTArray;
 
 /* Build an array from `count` initial elements; `items` may be NULL when `count` is 0. Returns an
  * already-boxed value because the header is reachable only through it. */
 jsrt_value jsrt_array_new(uint32_t count, const jsrt_value *items);
+jsrt_value jsrt_template_object(jsrt_value cooked, jsrt_value raw);
+bool jsrt_array_writable(const JSRTArray *a);
 
 /* The element-slot state of an absent index: undefined's tag with a payload no `undefined` VALUE
  * ever carries, so a collector scans it as an immediate and bit equality never mistakes it for

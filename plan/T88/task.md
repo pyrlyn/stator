@@ -1,0 +1,22 @@
+---
+status: in progress
+priority: P1
+complexity: 3
+readiness: 0%
+agent: OpenAI / GPT-6
+---
+
+# T88. JavaScript tagged template calls (#391)
+
+## Steps
+
+1. Reproduce STA1214 with both CLIs and pin the JS and strict TS verdicts.
+2. Lower each template site once. Use the shared call and array paths for the
+   receiver, uncoerced substitutions and frozen cooked and raw strings.
+3. Compare identity, escaping, evaluation order, throws and native output with
+   pinned Node, then compare all Zig stages with the reference frontend.
+
+## Check
+
+Run the tagged subset and golden fixtures, runtime and Zig tests, zigdiff,
+ASan and GC stress, pnpm run ci and paired pnpm run bench:record.

@@ -70,3 +70,12 @@ console.log('' + []);
   console.log(array);
   console.log(array.length);
 }
+
+function inspectTemplate(strings: TemplateStringsArray): void {
+  console.log(strings);
+  console.log(Object.keys(strings));
+  console.log(strings.raw);
+  console.log(Object.isFrozen(strings));
+  console.log(Object.isFrozen(strings.raw));
+}
+inspectTemplate`a\n`;

@@ -43,6 +43,7 @@ import {
   globalTypeofOf,
   isGlobalArray,
   isUserClassMember,
+  skipParens,
 } from '../frontend/gate.ts';
 import { numberConstant } from '../frontend/gate.ts';
 import type { GlobalFunction } from '../frontend/gate.ts';
@@ -732,7 +733,7 @@ export function lowerProgram(
       type: H_UNDEFINED,
       span: makeSpan(0, entry.getEnd(), entry),
       fileName: entry.fileName,
-      statements,
+      statements: [...bindings.templateSites.statements, ...statements],
       isAsync: moduleAwaits,
       envVars,
     };
@@ -1155,11 +1156,13 @@ function lowerStatement(
 function checkCallArgs(
   signature: HType | undefined,
   args: Expression[],
-  node: ts.CallExpression | ts.NewExpression,
+  node: ts.TaggedTemplateExpression | ts.CallExpression | ts.NewExpression,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
 ): Expression[] {
-  const sites = node.arguments ?? [];
+  const sites = ts.isTaggedTemplateExpression(node)
+    ? templateArguments(node)
+    : (node.arguments ?? []);
   const callee = sites.some(ts.isSpreadElement) ? undefined : calleeParameters(node, checker);
   const declared =
     callee !== undefined &&
@@ -1448,12 +1451,12 @@ function paramTouchesMethod(fn: ts.Node, param: ts.Symbol, checker: ts.TypeCheck
  * than in `node.arguments`. Anything without a static declaration (a dynamic call, an
  * element-access callee, a builtin) has no parameters to widen. */
 function calleeParameters(
-  node: ts.CallExpression | ts.NewExpression,
+  node: ts.TaggedTemplateExpression | ts.CallExpression | ts.NewExpression,
   checker: ts.TypeChecker,
 ):
   | { readonly declaration: ts.Node; readonly parameters: readonly ts.ParameterDeclaration[] }
   | undefined {
-  const callee = node.expression;
+  const callee = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
   if (isFunctionLike(callee)) {
     return { declaration: callee, parameters: callee.parameters };
   }
@@ -5810,6 +5813,9 @@ function lowerExpression(
 
   // `` `no holes` `` carries no substitutions, so it IS a string literal -- distinguishing it
   // from one below the frontend would be preserving syntax, not meaning.
+  if (ts.isTaggedTemplateExpression(node)) {
+    return lowerTaggedTemplate(node, sourceFile, checker, bindings, diagnostics);
+  }
   if (ts.isNoSubstitutionTemplateLiteral(node)) {
     return {
       kind: 'string-literal',
@@ -8677,7 +8683,7 @@ function notFunctionSubject(callee: ts.Expression, sourceFile: ts.SourceFile): s
  * lowering invariant: mirroring its `fn`-or-Unknown rule here is what makes that code
  * unreachable rather than merely untested. */
 function nonFunctionCall(
-  node: ts.CallExpression,
+  node: ts.TaggedTemplateExpression | ts.CallExpression,
   calleeNode: ts.Expression,
   callee: Expression,
   args: readonly Expression[],
@@ -11395,7 +11401,7 @@ function declaringClassOfProperty(
 /** The `method-call` node both the private-field and named-method paths build after resolving
  * a slot. One constructor so span, type and argument checking cannot drift. */
 function methodCallAtSlot(
-  node: ts.CallExpression,
+  node: ts.CallExpression | ts.TaggedTemplateExpression,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
@@ -12248,6 +12254,130 @@ function lowerNewCallArgs(
   return { span, args };
 }
 
+function templateArguments(node: ts.TaggedTemplateExpression): readonly ts.Expression[] {
+  const tpl = node.template;
+  return ts.isTemplateExpression(tpl)
+    ? [tpl, ...tpl.templateSpans.map((s) => s.expression)]
+    : [tpl];
+}
+
+function templateObject(
+  node: ts.TaggedTemplateExpression,
+  span: Span,
+  bindings: Scope,
+): Identifier {
+  const sites = bindings.templateSites;
+  const held = sites.values.get(node);
+  if (held !== undefined) return held;
+  const tpl = node.template;
+  const parts = ts.isTemplateExpression(tpl)
+    ? [tpl.head, ...tpl.templateSpans.map((s) => s.literal)]
+    : [tpl];
+  const literal = (value: string): Expression => ({
+    kind: 'string-literal',
+    type: H_STRING,
+    span,
+    value,
+  });
+  const type = hArray(hUnknown(false));
+  const cooked: ArrayLiteral = {
+    kind: 'array-literal',
+    type,
+    span,
+    elements: parts.map((part): Expression =>
+      frontendTypes.invalidTemplateEscape(part)
+        ? { kind: 'undefined-literal', type: H_UNDEFINED, span }
+        : literal(part.text),
+    ),
+  };
+  const raw: ArrayLiteral = {
+    kind: 'array-literal',
+    type: hArray(H_STRING),
+    span,
+    elements: parts.map((part) =>
+      literal((part.rawText ?? part.text).replaceAll('\r\n', '\n').replaceAll('\r', '\n')),
+    ),
+  };
+  const site = holdInTemp(
+    globalCallNode('%template', [cooked, raw], type, span),
+    span,
+    bindings,
+    sites.statements,
+  );
+  sites.values.set(node, site);
+  return site;
+}
+
+function lowerTaggedTemplate(
+  node: ts.TaggedTemplateExpression,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  bindings: Scope,
+  diagnostics: Diagnostic[],
+): Expression | null {
+  const span = nodeSpan(node, sourceFile);
+  const site = templateObject(node, span, bindings);
+  const tag = skipParens(node.tag);
+  const target = lowerExpression(
+    ts.isPropertyAccessExpression(tag) ? tag.expression : tag,
+    sourceFile,
+    checker,
+    bindings,
+    diagnostics,
+  );
+  if (target === null) return null;
+  const holes = lowerArguments(
+    templateArguments(node).slice(1),
+    sourceFile,
+    checker,
+    bindings,
+    diagnostics,
+  );
+  if (holes === null) return null;
+  const args = [site, ...holes];
+  const type = typeAt(node, checker, bindings);
+  if (ts.isPropertyAccessExpression(tag)) {
+    const name = tag.name.text;
+    const layout = classLayoutOf(target.type);
+    const slot = layout?.methods.findIndex((m) => m.name === name) ?? -1;
+    if (layout !== undefined && slot >= 0) {
+      const owner =
+        declaringClassName(tag.expression, name, checker, bindings, sourceFile) ?? layout.name;
+      return methodCallAtSlot(
+        node,
+        sourceFile,
+        checker,
+        bindings,
+        target,
+        owner,
+        name,
+        slot,
+        isOverridden(layout.name, name, checker) ? 'virtual' : 'direct',
+        args,
+      );
+    }
+    return {
+      kind: 'dyn-method-call',
+      target,
+      method: name,
+      type,
+      span,
+      args: checkCallArgs(undefined, args, node, sourceFile, checker),
+      notFunction: notFunctionSubject(tag, sourceFile),
+    };
+  }
+  if (target.type.kind !== 'fn' && target.type.kind !== 'unknown') {
+    return nonFunctionCall(node, tag, target, args, sourceFile);
+  }
+  return {
+    kind: 'call',
+    type,
+    span,
+    callee: target,
+    args: checkCallArgs(target.type, args, node, sourceFile, checker),
+  };
+}
+
 function lowerArguments(
   nodes: readonly ts.Expression[] | undefined,
   sourceFile: ts.SourceFile,
@@ -12422,6 +12552,7 @@ function globalFunctionNode(
       }
       return globalCallNode(name, args, created, span);
     case 'Array.from':
+    case '%template':
     case '...':
       return globalCallNode(
         name,

@@ -372,7 +372,10 @@ fn gateShapeMember(g: *Gate, access: *Node, name: []const u8, is_callee: bool) R
     }
     if (shape.* == .object) {
         for (shape.object.fields) |f| if (eql(f.name, name)) return accept;
-        for (shape.object.methods) |m| if (eql(m.name, name)) return globals.calleeOnlyMember(g, access, "a method");
+        for (shape.object.methods) |m| if (eql(m.name, name)) {
+            if (g.mode == .js and access.parent != null and access.parent.?.data == .tagged_template and access.parent.?.data.tagged_template.tag == access) return accept;
+            return globals.calleeOnlyMember(g, access, "a method");
+        };
         if (g.mode == .js and types.isUndeclaredMemberRead(g, access)) return accept;
         if (g.mode == .js and types.isOrdinaryObjectOverflowMember(g, access)) return accept;
         return g.notYet("a property that is not a field of the shape is not yet supported", 5);

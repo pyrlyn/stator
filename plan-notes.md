@@ -15375,3 +15375,16 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 431. Tagged template calls in JS mode (T88, #391)
+
+At `161535b0`, `stator build --mode=js tag.js` and the Zig driver refused
+the issue example at 2:13 with STA1214. Node 26.7.0 printed `n=1`. The
+ordinary interpolation row cannot describe a call that receives a stable
+array and unchanged values. Plan §8 T88 and SUBSET now distinguish them.
+
+The `tagged_template_order.js` fixture also reproduced a shared emitter bug.
+Replacing the method in the first substitution invoked the replacement
+and threw `Error: tag`. Node kept the original and returned 13. Both emitters
+now root the loaded method before evaluating arguments. The callable check
+still follows argument evaluation. Strict TS keeps STA1214.

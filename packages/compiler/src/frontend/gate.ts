@@ -406,6 +406,17 @@ function gateConstruct(
     return { kind: 'accept' };
   }
 
+  if (mode === 'js' && ts.isTaggedTemplateExpression(node)) {
+    const tag = skipParens(node.tag);
+    if (
+      !ts.isElementAccessExpression(tag) &&
+      !(ts.isPropertyAccessExpression(tag) && tag.expression.kind === ts.SyntaxKind.SuperKeyword) &&
+      dynamicCodeGeneration(tag, typeChecker) === undefined
+    ) {
+      return { kind: 'accept' };
+    }
+  }
+
   if (ACCEPTED_NODE_KINDS.has(kind)) {
     return { kind: 'accept' };
   }
@@ -3056,8 +3067,8 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
           5,
         );
       }
-      const unknownKeys =
-        method === 'keys' &&
+      const unknownQuery =
+        (method === 'keys' || (mode === 'js' && method === 'isFrozen')) &&
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
           'unknown';
       const unknownReflectTarget =
@@ -3070,7 +3081,7 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
           'unknown';
       if (
-        !unknownKeys &&
+        !unknownQuery &&
         !unknownReflectTarget &&
         !acceptsObjectArgument(shape.receiver, argument, typeChecker)
       ) {
@@ -3996,7 +4007,7 @@ function outSlotInValuePosition(what: string): GateResult {
   };
 }
 
-function skipParens(expression: ts.Expression): ts.Expression {
+export function skipParens(expression: ts.Expression): ts.Expression {
   let current = expression;
   while (ts.isParenthesizedExpression(current)) {
     current = current.expression;
@@ -6612,6 +6623,12 @@ function gateMemberAccess(
         return { kind: 'accept' };
       }
       if (shape.methods.some((m) => m.name === access.name.text)) {
+        if (
+          mode === 'js' &&
+          ts.isTaggedTemplateExpression(access.parent) &&
+          access.parent.tag === access
+        )
+          return { kind: 'accept' };
         return calleeOnlyMember(access, 'a method');
       }
       // A name the layout never declared: `js` mode reads it from the overflow table, which

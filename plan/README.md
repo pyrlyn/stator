@@ -6,6 +6,8 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ## Stator compiler
 
+[T88](T88/task.md) covers JavaScript tagged template calls (#391).
+
 `plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T77. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
 
 ### Decisions

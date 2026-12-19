@@ -2480,3 +2480,11 @@ export function hasExplicitAny(node: ts.Node): boolean {
   }
   return false;
 }
+
+/** Pinned TypeScript supplies both fields at runtime but omits them from its declarations.
+ * Reuse the scanner's decision, including malformed escapes with plausible cooked text. */
+export function invalidTemplateEscape(part: ts.TemplateLiteralLikeNode): boolean {
+  const token = part as ts.TemplateLiteralLikeNode & { readonly templateFlags?: number };
+  const flags = ts.TokenFlags as typeof ts.TokenFlags & { readonly ContainsInvalidEscape: number };
+  return ((token.templateFlags ?? 0) & flags.ContainsInvalidEscape) !== 0;
+}

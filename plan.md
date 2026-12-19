@@ -667,6 +667,11 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 46. ~~**The decl×return combination needs a joint fixpoint**~~ ✅ **landed 2026-09-15** (`4445956`; evidence in [done.md](done.md) → Phase 5 wave 7).
 **Check:** a mixed graph (typed `.ts` entry importing an untyped `.js` lib) compiles under `--mode=js` and matches Node byte-for-byte; a `js`-only program using `var`/hoisting/`==` matches Node; `stator explain` shows static/dynamic split per function; `ts`-mode behavior and binary sizes unchanged (regression-checked against Phase 3 baselines).
 
+### T88. JavaScript tagged template calls → [`plan/T88`](plan/T88/task.md)
+
+Each JavaScript tag receives one frozen template object per source site,
+followed by the substitutions in order. See docs/VALUE.md §4.4.
+
 ---
 
 ## 9. Phase 6 — Conformance and differential fuzzing (starts after Phase 3; Test262 needs Phase 5; then forever) — **D2 · P2**

@@ -143,6 +143,11 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
     if (isToken(node)) return accept;
     if (gateModuleSyntax(g, node)) |result| return result;
     if (globals.isBuiltinValueOrPart(g, node)) return accept;
+    if (g.mode == .js and node.data == .tagged_template) {
+        const tag = api.skipParens(node.data.tagged_template.tag);
+        if (tag.data != .elem_access and !(tag.data == .prop_access and tag.data.prop_access.expr.data == .super_expr) and
+            dynamicCodeGeneration(g, tag) == null) return accept;
+    }
     switch (node.data) {
         .source_file, .var_stmt, .expr_stmt, .block, .lazy_body, .if_stmt, .while_stmt, .do_stmt, .for_stmt, .switch_stmt, .case_clause, .default_clause => return accept,
         .break_stmt, .continue_stmt, .throw_stmt, .try_stmt => return accept,

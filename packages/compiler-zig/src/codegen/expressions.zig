@@ -121,10 +121,10 @@ fn beginSlotCall(e: *Emitter, expr: anytype, head: Expression, args: []const Exp
 
 const ReceiverCall = struct { base: usize, receiver: []const u8, method: []const u8 };
 
-/// The method is read into the slot after the arguments once they are evaluated, as JavaScript
-/// orders a member call. `x` is a `DynMethodCall` or a `FieldCall`.
+/// Root the method past the argument slots before any argument can replace it.
+/// `x` is a `DynMethodCall` or a `FieldCall`.
 fn readReceiverMethod(e: *Emitter, x: anytype, kind: []const u8) Error!ReceiverCall {
-    var call = try beginSlotCall(e, x, x.target, x.args, kind);
+    var call = try beginSlotCall(e, x, x.target, &.{}, kind);
     const method = try e.slotAt(call.base + 1 + x.args.len);
     const read = switch (@TypeOf(x)) {
         *const nodes.DynMethodCall => try e.fmt("jsrt_get_prop({s}, {s}, &{s})", .{ call.head, try literals.cNameLiteral(e.arena, x.method), try e.icSite() }),
@@ -132,6 +132,9 @@ fn readReceiverMethod(e: *Emitter, x: anytype, kind: []const u8) Error!ReceiverC
         else => @compileError("readReceiverMethod takes a receiver call"),
     };
     try call.parts.append(e.arena, try e.fmt("{s} = {s}", .{ method, read }));
+    try e.flushParts(&call.parts, x.span);
+    if (@TypeOf(x) == *const nodes.DynMethodCall) try e.emitPendingCheck(x.span);
+    _ = try e.sequenceArgs(&call.parts, x.args, x.span, call.base, 1);
     try e.flushParts(&call.parts, x.span);
     return .{ .base = call.base, .receiver = call.head, .method = method };
 }
@@ -333,7 +336,6 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .dyn_method_call => |x| {
             const call = try readReceiverMethod(e, x, "dyn-method-call");
-            try e.emitPendingCheck(x.span);
             if (x.not_function) |not_function| {
                 const message = try literals.escapeCString(e.arena, try e.fmt("{s} is not a function", .{not_function}));
                 try e.line(x.span, "if (!jsrt_is({s}, JSRT_TAG_CLOSURE)) {{ jsrt_throw_error(&jsrt_class_type_error, \"{s}\"); }}", .{ call.method, message });

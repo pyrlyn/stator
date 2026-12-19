@@ -79,7 +79,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
    * every declared key: its keys were all added after construction. */
   const JSRTDynObject *table = dynamic ? dyn : jsrt_fixed_extras(v);
   JSRTShape *shape =
-      table != NULL ? table->shape : (array && arr != NULL ? arr->shape : NULL);
+      table != NULL ? table->shape : (array && arr != NULL && !arr->template_frozen ? arr->shape : NULL);
   jsrt_value *slots =
       table != NULL ? table->slots : (array && arr != NULL ? arr->slots : NULL);
   const uint32_t shape_count = shape == NULL ? 0 : jsrt_shape_property_count(shape);
@@ -371,6 +371,9 @@ jsrt_value jsrt_object_freeze(jsrt_value v) {
 }
 
 jsrt_value jsrt_object_is_frozen(jsrt_value v) {
+  if (jsrt_is(v, JSRT_TAG_ARRAY)) {
+    return jsrt_bool(jsrt_as_array(v)->template_frozen);
+  }
   if (jsrt_is_dynobj(v)) {
     return jsrt_bool(((const JSRTDynObject *)jsrt_ptr(v))->frozen);
   }
@@ -378,7 +381,7 @@ jsrt_value jsrt_object_is_frozen(jsrt_value v) {
     return jsrt_bool(jsrt_as_object(v)->frozen);
   }
   /* Primitives are frozen. Builtin objects this landing does not mark are not. */
-  return jsrt_is(v, JSRT_TAG_OBJECT) || jsrt_is(v, JSRT_TAG_ARRAY) ? JSRT_FALSE : JSRT_TRUE;
+  return jsrt_is(v, JSRT_TAG_OBJECT) ? JSRT_FALSE : JSRT_TRUE;
 }
 
 /* ---------------------------------------------------------------- spread order
