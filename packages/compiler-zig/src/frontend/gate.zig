@@ -145,8 +145,7 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
     if (globals.isBuiltinValueOrPart(g, node)) return accept;
     if (g.mode == .js and node.data == .tagged_template) {
         const tag = api.skipParens(node.data.tagged_template.tag);
-        if (tag.data != .elem_access and !(tag.data == .prop_access and tag.data.prop_access.expr.data == .super_expr) and
-            dynamicCodeGeneration(g, tag) == null) return accept;
+        if (dynamicCodeGeneration(g, tag) == null) return accept;
     }
     switch (node.data) {
         .source_file, .var_stmt, .expr_stmt, .block, .lazy_body, .if_stmt, .while_stmt, .do_stmt, .for_stmt, .switch_stmt, .case_clause, .default_clause => return accept,
@@ -188,6 +187,7 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
             const parent = node.parent orelse return accept;
             if (parent.data == .call and parent.data.call.callee == node) return accept;
             if (parent.data == .prop_access and parent.data.prop_access.expr == node) return accept;
+            if (g.mode == .js and parent.data == .elem_access and parent.data.elem_access.expr == node and api.isTemplateTag(parent)) return accept;
             return g.notYet("super as a value is not yet supported", 5);
         },
         .heritage_clause, .expr_with_type_args, .template_expr, .template_span => return accept,

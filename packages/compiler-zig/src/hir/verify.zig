@@ -733,7 +733,7 @@ const Verifier = struct {
                 // A spread call has no typed arm to bypass. A declared field called by name reads
                 // a fixed slot through `jsrt_get_prop`, and an array the checker widened to `any`
                 // answers the bound Array.prototype method.
-                const legal = node.spread == true or
+                const legal = node.key != null or node.spread == true or
                     target_type.* == .unknown or
                     target_type.* == .@"fn" or
                     undeclaredMember(target_type, node.method) or

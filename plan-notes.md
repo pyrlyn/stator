@@ -15388,3 +15388,16 @@ Replacing the method in the first substitution invoked the replacement
 and threw `Error: tag`. Node kept the original and returned 13. Both emitters
 now root the loaded method before evaluating arguments. The callable check
 still follows argument evaluation. Strict TS keeps STA1214.
+
+### T88 follow-up. Computed tag lookup and inherited receivers (#391)
+
+At `e4508ec7` both CLIs refused computed and `super` tags with STA1214.
+The first implementation of `tagged_template_static.js` printed
+`override child:1 child:2 child#3`. Node 26.7.0 printed
+`override child:1 leaf:2 leaf#3`. A static body forwarding `super` as a
+tag needs the calling class even without an explicit `this` read.
+
+The computed fixture also checks that throwing key conversion stops lookup.
+Both binaries ran a getter named by the fallback empty string after the throw
+until the shared property read checked the pending exception. Named calls
+still use their inline cache. Computed reads use the evaluated key each time.

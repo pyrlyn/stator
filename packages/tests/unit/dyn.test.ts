@@ -59,3 +59,23 @@ test('the emitter writes the non-closure check before a dyn-method-call (plan-no
     /jsrt_throw_error\(&jsrt_class_type_error/,
   );
 });
+
+test('a computed tag evaluates one key and retains the lexical super lookup origin', () => {
+  const source = [
+    'class B { tag(parts) { return parts; } }',
+    'class C extends B { run(k) { return super[k]`base`; } }',
+    'function apply(o, k) { return o[k]`own`; }',
+  ].join('\n');
+  const { module, diagnostics } = lowerSource(source, '/test.js');
+  assert.deepEqual(diagnostics, []);
+  const calls = hirNodes(module).filter((n) => n.kind === 'dyn-method-call');
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.ok('key' in call);
+    assert.equal((call.key as { kind: string }).kind, 'identifier');
+  }
+  assert.equal(calls.filter((call) => 'superHome' in call && call.superHome === 'C').length, 1);
+  const c = emitC(module);
+  assert.equal(c.match(/jsrt_super_get_prop_value\(/g)?.length, 1);
+  assert.equal(c.match(/jsrt_dyn_index_get\(/g)?.length, 1);
+});

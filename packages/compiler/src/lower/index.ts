@@ -6303,7 +6303,8 @@ function lowerExpression(
   // function that reads it (whose parameter zero is the dynamic receiver) — and every such
   // parameter list starts with that parameter. There is no `this` node in the HIR because there
   // is nothing left for one to mean.
-  if (node.kind === ts.SyntaxKind.ThisKeyword) {
+  // A super tag uses this as its receiver. The lookup origin is carried separately.
+  if (node.kind === ts.SyntaxKind.ThisKeyword || node.kind === ts.SyntaxKind.SuperKeyword) {
     // A bare `this` in a static method no subclass reaches is the defining class's one object.
     const self =
       bindings.get(RECEIVER) === undefined ? frontendTypes.staticThisClass(node) : undefined;
@@ -12319,14 +12320,16 @@ function lowerTaggedTemplate(
   const span = nodeSpan(node, sourceFile);
   const site = templateObject(node, span, bindings);
   const tag = skipParens(node.tag);
-  const target = lowerExpression(
-    ts.isPropertyAccessExpression(tag) ? tag.expression : tag,
-    sourceFile,
-    checker,
-    bindings,
-    diagnostics,
-  );
+  const member = ts.isPropertyAccessExpression(tag) || ts.isElementAccessExpression(tag);
+  const receiver = member ? tag.expression : tag;
+  const viaSuper = receiver.kind === ts.SyntaxKind.SuperKeyword;
+  const staticHome = viaSuper ? frontendTypes.staticThisClass(receiver) : undefined;
+  const target = lowerExpression(receiver, sourceFile, checker, bindings, diagnostics);
   if (target === null) return null;
+  const key = ts.isElementAccessExpression(tag)
+    ? lowerExpression(tag.argumentExpression, sourceFile, checker, bindings, diagnostics)
+    : undefined;
+  if (key === null) return null;
   const holes = lowerArguments(
     templateArguments(node).slice(1),
     sourceFile,
@@ -12337,11 +12340,11 @@ function lowerTaggedTemplate(
   if (holes === null) return null;
   const args = [site, ...holes];
   const type = typeAt(node, checker, bindings);
-  if (ts.isPropertyAccessExpression(tag)) {
-    const name = tag.name.text;
+  if (member) {
+    const name = ts.isPropertyAccessExpression(tag) ? tag.name.text : '';
     const layout = classLayoutOf(target.type);
     const slot = layout?.methods.findIndex((m) => m.name === name) ?? -1;
-    if (layout !== undefined && slot >= 0) {
+    if (layout !== undefined && slot >= 0 && key === undefined && staticHome === undefined) {
       const owner =
         declaringClassName(tag.expression, name, checker, bindings, sourceFile) ?? layout.name;
       return methodCallAtSlot(
@@ -12353,14 +12356,21 @@ function lowerTaggedTemplate(
         owner,
         name,
         slot,
-        isOverridden(layout.name, name, checker) ? 'virtual' : 'direct',
+        !viaSuper && isOverridden(layout.name, name, checker) ? 'virtual' : 'direct',
         args,
       );
     }
+    const superHome =
+      staticHome !== undefined ? hirClassName(staticHome) : viaSuper ? layout?.name : undefined;
     return {
       kind: 'dyn-method-call',
       target,
       method: name,
+      ...(key !== undefined && { key }),
+      ...(superHome !== undefined && {
+        superHome,
+        key: key ?? { kind: 'string-literal' as const, type: H_STRING, span, value: name },
+      }),
       type,
       span,
       args: checkCallArgs(undefined, args, node, sourceFile, checker),

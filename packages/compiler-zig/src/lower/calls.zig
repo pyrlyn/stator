@@ -137,23 +137,37 @@ pub fn lowerTaggedTemplate(l: *Lower, node: *Node, b: *Scope) E!Expression {
     const span = l.span(node);
     const site = templateObject(l, node, b);
     const tag = api.skipParens(node.data.tagged_template.tag);
-    const target = try lowerExpression(l, if (tag.data == .prop_access) tag.data.prop_access.expr else tag, b);
+    const receiver = switch (tag.data) {
+        .prop_access => |x| x.expr,
+        .elem_access => |x| x.expr,
+        else => tag,
+    };
+    const via_super = receiver.data == .super_expr;
+    const static_home = if (via_super) gt.staticThisClass(receiver) else null;
+    const target = try lowerExpression(l, receiver, b);
+    const key = if (tag.data == .elem_access) try lowerExpression(l, tag.data.elem_access.index, b) else null;
     const sites = boundary.templateArguments(l, node);
     const args = l.a.alloc(Expression, sites.len) catch c.oom();
     args[0] = site;
     @memcpy(args[1..], try lowerArguments(l, sites[1..], b, null));
     const t = typeAt(l, node, b);
-    if (tag.data == .prop_access) {
-        const name = members.propertyText(tag);
+    if (tag.data == .prop_access or tag.data == .elem_access) {
+        const name = if (tag.data == .prop_access) members.propertyText(tag) else "";
         const ct = target.getType();
-        if (H.classLayoutOf(ct)) |layout| {
+        var super_home: ?[]const u8 = null;
+        if (static_home) |home| {
+            super_home = members.hirClassName(l, home);
+        } else if (H.classLayoutOf(ct)) |layout| {
             const slot = members.methodSlot(ct, name);
-            if (slot >= 0) {
-                const owner = members.declaringClassName(l, tag.data.prop_access.expr, name, b) orelse layout.name;
-                return methodCallAtSlot(l, node, target, owner, name, slot, members.dispatchOf(l, layout.name, name), args, b);
+            if (slot >= 0 and key == null) {
+                const owner = members.declaringClassName(l, receiver, name, b) orelse layout.name;
+                return methodCallAtSlot(l, node, target, owner, name, slot, if (via_super) .direct else members.dispatchOf(l, layout.name, name), args, b);
             }
+            if (via_super) super_home = layout.name;
         }
         return l.ex(.dyn_method_call, .{
+            .key = if (super_home != null and key == null) l.string(span, name) else key,
+            .super_home = super_home,
             .type = t,
             .span = span,
             .target = target,

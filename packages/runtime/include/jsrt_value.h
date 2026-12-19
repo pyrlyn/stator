@@ -597,6 +597,7 @@ size_t jsrt_shape_intern_count(void);
  * not enter the intern table. `jsrt_get_prop_value` runs ToString; `jsrt_has_prop_value` requires
  * a string (the caller already did ToPropertyKey). */
 jsrt_value jsrt_get_prop_value(jsrt_value obj, jsrt_value name, JSRTIC *ic);
+jsrt_value jsrt_super_get_prop_value(jsrt_value receiver, const JSRTClass *home, jsrt_value name);
 bool jsrt_has_prop_value(jsrt_value obj, jsrt_value name);
 /* Reading a property the object does not have is `undefined` -- that IS the semantics of an
  * optional property. A miss is never cached: the same object can gain the key later. */

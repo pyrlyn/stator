@@ -440,7 +440,19 @@ the slot. Indexed and named writes and mutating array operations reject changes
 with `TypeError` under Stator's strict write policy. General array freezing and
 reflection on property descriptors are outside this contract. The call reads
 the tag before evaluating substitutions left to right, preserving the receiver
-for a named method. Substitutions keep their values without string conversion.
+for named and computed methods. Substitutions keep their values without string conversion.
+
+For a computed tag, the receiver and key run once in source order. The key
+and then the resolved function occupy the same rooted frame slot. A throwing
+key or getter prevents all substitutions. A non-callable result throws after
+the substitutions. Each evaluation reads the current method, even though the
+template object itself is shared.
+
+In an instance or static method of a derived class, `super.tag` and `super[key]`
+start lookup on the parent of the class defining the method. The call keeps
+the actual `this`, including a further subclass inheriting that method. This
+uses the existing class descriptors and method tables. It does not add
+object-literal prototype mutation, general symbol keys or a new interpreter path.
 
 ### Holes (plan.md §11c T11.4 step 4b)
 

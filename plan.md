@@ -670,7 +670,9 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 ### T88. JavaScript tagged template calls → [`plan/T88`](plan/T88/task.md)
 
 Each JavaScript tag receives one frozen template object per source site,
-followed by the substitutions in order. See docs/VALUE.md §4.4.
+followed by the substitutions in order. A method tag reads its key and
+callable once before those substitutions. Class `super` lookup begins at the
+lexical parent and forwards the actual receiver. See docs/VALUE.md §4.4.
 
 ---
 

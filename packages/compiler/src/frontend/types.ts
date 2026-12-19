@@ -2009,6 +2009,12 @@ function staticThisContext(
   return undefined;
 }
 
+export function isTemplateTag(access: ts.Expression): boolean {
+  let outer = access;
+  while (ts.isParenthesizedExpression(outer.parent)) outer = outer.parent;
+  return ts.isTaggedTemplateExpression(outer.parent) && outer.parent.tag === outer;
+}
+
 /** Whether a function owns a `this` that needs binding (a plain function's dynamic receiver, a
  * static method's reached-through class): some `this` in its subtree whose nearest non-arrow
  * function is this node. Arrows pass the read through (they own nothing), so
@@ -2025,7 +2031,13 @@ export function readsOwnThis(
     if (found) {
       return;
     }
-    if (n.kind === ts.SyntaxKind.ThisKeyword) {
+    // An inherited static method that only calls a super tag still forwards this.
+    if (
+      n.kind === ts.SyntaxKind.ThisKeyword ||
+      (n.kind === ts.SyntaxKind.SuperKeyword &&
+        (ts.isPropertyAccessExpression(n.parent) || ts.isElementAccessExpression(n.parent)) &&
+        isTemplateTag(n.parent))
+    ) {
       for (let c: ts.Node | undefined = n.parent; c !== undefined; c = c.parent) {
         if (ts.isArrowFunction(c)) {
           continue;

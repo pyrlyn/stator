@@ -408,11 +408,7 @@ function gateConstruct(
 
   if (mode === 'js' && ts.isTaggedTemplateExpression(node)) {
     const tag = skipParens(node.tag);
-    if (
-      !ts.isElementAccessExpression(tag) &&
-      !(ts.isPropertyAccessExpression(tag) && tag.expression.kind === ts.SyntaxKind.SuperKeyword) &&
-      dynamicCodeGeneration(tag, typeChecker) === undefined
-    ) {
+    if (dynamicCodeGeneration(tag, typeChecker) === undefined) {
       return { kind: 'accept' };
     }
   }
@@ -530,6 +526,13 @@ function gateConstruct(
       if (ts.isCallExpression(node.parent) && node.parent.expression === node) {
         return { kind: 'accept' };
       }
+      if (
+        mode === 'js' &&
+        ts.isElementAccessExpression(node.parent) &&
+        node.parent.expression === node &&
+        frontendTypes.isTemplateTag(node.parent)
+      )
+        return { kind: 'accept' };
       return ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node
         ? { kind: 'accept' }
         : notYet('super as a value is not yet supported', 5);
@@ -6104,7 +6107,9 @@ function staticBlockUsesSuper(
  * the checker's own error gets there first anyway, so refusing here is only the safe default,
  * never a new diagnostic. A field initializer counts: the lowering moves it into the
  * constructor, where the receiver is a parameter. */
-function superValueHasReceiver(access: ts.PropertyAccessExpression): boolean {
+function superValueHasReceiver(
+  access: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+): boolean {
   for (let n: ts.Node | undefined = access.parent; n !== undefined; n = n.parent) {
     if (isReceiverMember(n)) {
       return !frontendTypes.isStaticMember(n);
@@ -6623,12 +6628,7 @@ function gateMemberAccess(
         return { kind: 'accept' };
       }
       if (shape.methods.some((m) => m.name === access.name.text)) {
-        if (
-          mode === 'js' &&
-          ts.isTaggedTemplateExpression(access.parent) &&
-          access.parent.tag === access
-        )
-          return { kind: 'accept' };
+        if (mode === 'js' && frontendTypes.isTemplateTag(access)) return { kind: 'accept' };
         return calleeOnlyMember(access, 'a method');
       }
       // A name the layout never declared: `js` mode reads it from the overflow table, which
@@ -6695,6 +6695,20 @@ function gateElementAccess(
   checker: ts.TypeChecker,
   mode: Mode,
 ): GateResult {
+  if (mode === 'js' && frontendTypes.isTemplateTag(access)) {
+    if (access.expression.kind === ts.SyntaxKind.SuperKeyword) {
+      const owner = frontendTypes.staticThisClass(access);
+      const base =
+        owner === undefined
+          ? frontendTypes.classLikeOf(checker.getTypeAtLocation(access.expression))
+          : frontendTypes.baseClassOf(owner, checker);
+      if (base === undefined || (owner === undefined && !superValueHasReceiver(access))) {
+        return notYet('a computed super tag requires a derived class receiver', 5);
+      }
+    }
+    if (!frontendTypes.isSymbolIteratorKey(access.argumentExpression, checker))
+      return { kind: 'accept' };
+  }
   const chained = optionalChainElementReceiver(access, checker);
   if (chained !== undefined) {
     return chained;

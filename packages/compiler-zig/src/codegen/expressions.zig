@@ -127,7 +127,11 @@ fn readReceiverMethod(e: *Emitter, x: anytype, kind: []const u8) Error!ReceiverC
     var call = try beginSlotCall(e, x, x.target, &.{}, kind);
     const method = try e.slotAt(call.base + 1 + x.args.len);
     const read = switch (@TypeOf(x)) {
-        *const nodes.DynMethodCall => try e.fmt("jsrt_get_prop({s}, {s}, &{s})", .{ call.head, try literals.cNameLiteral(e.arena, x.method), try e.icSite() }),
+        *const nodes.DynMethodCall => if (x.key) |key| blk: {
+            _ = try e.sequenceAssign(&call.parts, key, x.span, call.base + 1 + x.args.len);
+            if (x.super_home) |home| break :blk try e.fmt("jsrt_super_get_prop_value({s}, {s}, {s})", .{ call.head, try classDescriptor(e, home), method });
+            break :blk try e.fmt("jsrt_dyn_index_get({s}, {s}, NULL)", .{ call.head, method });
+        } else try e.fmt("jsrt_get_prop({s}, {s}, &{s})", .{ call.head, try literals.cNameLiteral(e.arena, x.method), try e.icSite() }),
         *const nodes.FieldCall => try e.fmt("jsrt_object_get_field({s}, {d}, {s})", .{ call.head, x.slot, try literals.cNameLiteral(e.arena, x.field) }),
         else => @compileError("readReceiverMethod takes a receiver call"),
     };

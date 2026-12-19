@@ -16,6 +16,9 @@ agent: OpenAI / GPT-6
 3. Compare identity, escaping, evaluation order, throws and native output with
    pinned Node, then compare all Zig stages with the reference frontend.
 
+4. Extend calls to computed keys and super. Check key evaluation, lookup before holes,
+   the original receiver, inherited overrides and failures against both native drivers.
+
 ## Check
 
 Run the tagged subset and golden fixtures, runtime and Zig tests, zigdiff,

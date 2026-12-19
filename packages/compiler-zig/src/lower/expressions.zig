@@ -327,7 +327,7 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
         .array_lit => return arrays.lowerArrayLiteralExpression(l, node, b),
         .elem_access => return lowerElementAccess(l, node, b),
         .true_lit, .false_lit => return l.ex(.boolean_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = node.data == .true_lit }),
-        .this_expr => {
+        .this_expr, .super_expr => {
             // A bare `this` in a static method no subclass reaches is that class's one object.
             if (b.get(members.RECEIVER) == null) if (gt.staticThisClass(node)) |owner| {
                 return l.ex(.class_value, .{

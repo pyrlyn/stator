@@ -506,6 +506,10 @@ export interface MethodCall extends Node {
  * argument zero, which is where a method body's `this` parameter reads it from. */
 export interface DynMethodCall extends Node {
   readonly kind: 'dyn-method-call';
+  /** A computed read evaluates the key once before arguments. The method slot roots it.
+   * A super read starts at the lexical home class's parent, retaining target as this. */
+  readonly key?: Expression;
+  readonly superHome?: string;
   readonly target: Expression;
   readonly method: string;
   readonly args: readonly Expression[];

@@ -211,6 +211,8 @@ pub const MethodCall = struct {
 };
 
 pub const DynMethodCall = struct {
+    key: ?Expression = null,
+    super_home: ?[]const u8 = null,
     type: *const HType,
     span: Span,
     target: Expression,
