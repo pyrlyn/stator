@@ -152,6 +152,17 @@ console.log(x);
   }
 });
 
+test('only the ambient Promise.prototype.constructor lowers to an interned value', () => {
+  const { module, diagnostics } = lowerSource(
+    'function read(Promise) { return Promise.prototype.constructor; }',
+    '/shadow.js',
+  );
+  assert.deepEqual(diagnostics, []);
+  const kinds = hirNodes(module).map((node) => node.kind);
+  assert.equal(kinds.includes('global-call'), false);
+  assert.equal(kinds.filter((kind) => kind === 'dyn-field-access').length, 2);
+});
+
 test('multiple identifiers in expression', () => {
   const source = `
 let x: number = 1;
