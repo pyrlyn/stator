@@ -1603,6 +1603,8 @@ Startup, JIT compilation and warmed execution are separate measurements. T74 own
 compilation cost; T67.1 retains the optimizing tier. Benchmark claims name the corpus, compiler
 tier, measurement boundaries and host, and preserve the same observable JavaScript results.
 
+### T85. Release unpublished bytecode after compilation fails → [`plan/T85`](plan/T85/task.md)
+
 ### T67.2. `stator-engine build --target=wasm`: JavaScript and TypeScript to WebAssembly → [`plan/T67.2`](plan/T67.2/task.md)
 
 ### T67.3. A WebAssembly runtime in the engine: `.wasm` modules run from JavaScript and TypeScript → [`plan/T67.3`](plan/T67.3/task.md)

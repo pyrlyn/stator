@@ -349,7 +349,7 @@ pub const Kind = enum(u8) {
     }
 };
 
-/// One compiled function. Immortal once made: the closures made from it hold it by a raw pointer
+/// One compiled function. Immortal once published: the closures made from it hold it by a raw pointer
 /// the collector does not follow, and it holds no collected value itself — string constants are
 /// bytes, made into strings lazily in each activation, and keys are interned by the shape table.
 pub const Template = struct {
