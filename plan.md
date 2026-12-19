@@ -669,6 +669,8 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 
 ---
 
+### T83. Resolve a Promise without an argument → [`plan/T83`](plan/T83/task.md)
+
 ## 9. Phase 6 — Conformance and differential fuzzing (starts after Phase 3; Test262 needs Phase 5; then forever) — **D2 · P2**
 
 This phase produces no language features. It produces **evidence** — a conformance number, a
