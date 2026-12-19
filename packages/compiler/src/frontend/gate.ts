@@ -6,6 +6,7 @@ import type {
   DateOperation,
   DateStatic,
   ErrorClass,
+  PromiseStaticMethod,
   RegExpOperation,
 } from '../hir/nodes.ts';
 import { BIGINT_OPS, COLLECTION_OPS, GLOBAL_CALLS, NUMBER_OPS } from '../hir/nodes.ts';
@@ -3115,9 +3116,7 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         ? dateNotYet(`Date.${method} with ${String(call.arguments.length)} arguments`, 5)
         : { kind: 'accept' };
     }
-    // The Promise namespace calls. `all` wants an ARRAY specifically -- the runtime walks one,
-    // and every other iterable is the Symbol.iterator protocol -- while `resolve` and `reject`
-    // take any value at all, which is why neither checks the argument's type.
+    // GetIterator runs inside Promise.all so an abrupt completion rejects its promise.
     if (isGlobalPromise(callee.expression, typeChecker)) {
       const method = callee.name.text;
       if (!Object.hasOwn(PROMISE_STATICS, method)) {
@@ -3129,12 +3128,6 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       const [argument] = call.arguments;
       if (argument === undefined || ts.isSpreadElement(argument)) {
         return notYet('a spread argument to a Promise method is not yet supported', 5);
-      }
-      if (
-        PROMISE_STATICS[method as keyof typeof PROMISE_STATICS].array &&
-        !isArrayOrTuple(typeChecker.getTypeAtLocation(argument), typeChecker)
-      ) {
-        return notYet('Promise.all over a non-array is not yet supported', 5);
       }
       return { kind: 'accept' };
     }
@@ -7116,18 +7109,13 @@ const OBJECT_STATIC_OWNER: Readonly<Record<string, number>> = {
   isSealed: 5,
 };
 
-/** The `Promise` namespace calls that lower as `promise-static`. `all` additionally requires an
- * ARRAY: the runtime walks one, and any other iterable is the Symbol.iterator protocol.
- * `.then`/`.catch`/`.finally` and `new Promise` are gated separately (Phase 5 step 11). */
+/** The namespace calls that lower as `promise-static`. */
 export const PROMISE_STATICS = {
-  all: { array: true },
-  reject: { array: false },
-  resolve: { array: false },
-} as const satisfies Record<string, { readonly array: boolean }>;
+  all: true,
+  reject: true,
+  resolve: true,
+} as const satisfies Record<PromiseStaticMethod, true>;
 
-/** An array literal written straight into `Promise.all([...])` types as a TUPLE, not an array --
- * the contextual parameter is an iterable, and the checker keeps the more precise answer. Both
- * are one contiguous run of elements at run time, which is the only property this asks about. */
 function isArrayOrTuple(type: ts.Type, checker: ts.TypeChecker): boolean {
   return checker.isArrayType(type) || checker.isTupleType(type);
 }

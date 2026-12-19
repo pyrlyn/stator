@@ -174,12 +174,8 @@ pub fn acceptsObjectArgument(g: *Gate, want: ObjectWant, argument: *Node) bool {
     };
 }
 
-pub const PromiseStatic = struct { array: bool };
-
-pub fn promiseStatic(name: []const u8) ?PromiseStatic {
-    if (eql(name, "all")) return .{ .array = true };
-    if (eql(name, "reject") or eql(name, "resolve")) return .{ .array = false };
-    return null;
+pub fn promiseStatic(name: []const u8) ?N.PromiseStaticMethod {
+    return std.meta.stringToEnum(N.PromiseStaticMethod, name);
 }
 
 pub fn isArrayOrTuple(g: *Gate, t: *Type) bool {
@@ -350,12 +346,12 @@ pub fn gateGlobalArguments(g: *Gate, name: GlobalFunction, node: *Node) Result {
 
 const global_objects = [_][]const u8{ "globalThis", "JSON", "Math", "Reflect", "Atomics", "Intl" };
 const global_callables = [_][]const u8{
-    "Object",      "Function",    "Array",             "String",       "Number",             "Boolean",       "Symbol",               "BigInt",               "Date",
-    "RegExp",      "Map",         "Set",               "WeakMap",      "WeakSet",            "WeakRef",       "FinalizationRegistry", "Promise",
-    "Proxy",       "ArrayBuffer", "SharedArrayBuffer", "DataView",     "Int8Array",          "Uint8Array",    "Uint8ClampedArray",    "Int16Array",
-    "Uint16Array", "Int32Array",  "Uint32Array",       "Float32Array", "Float64Array",       "BigInt64Array", "BigUint64Array",       "Error",
-    "EvalError",   "RangeError",  "ReferenceError",    "SyntaxError",  "TypeError",          "URIError",      "AggregateError",       "parseInt",
-    "parseFloat",  "isNaN",       "isFinite",          "encodeURI",    "encodeURIComponent", "decodeURI",     "decodeURIComponent",
+    "Object",             "Function",          "Array",              "String",         "Number",         "Boolean",           "Symbol",               "BigInt",      "Date",
+    "RegExp",             "Map",               "Set",                "WeakMap",        "WeakSet",        "WeakRef",           "FinalizationRegistry", "Promise",     "Proxy",
+    "ArrayBuffer",        "SharedArrayBuffer", "DataView",           "Int8Array",      "Uint8Array",     "Uint8ClampedArray", "Int16Array",           "Uint16Array", "Int32Array",
+    "Uint32Array",        "Float32Array",      "Float64Array",       "BigInt64Array",  "BigUint64Array", "Error",             "EvalError",            "RangeError",  "ReferenceError",
+    "SyntaxError",        "TypeError",         "URIError",           "AggregateError", "parseInt",       "parseFloat",        "isNaN",                "isFinite",    "encodeURI",
+    "encodeURIComponent", "decodeURI",         "decodeURIComponent",
 };
 
 pub fn globalTypeofOf(g: *Gate, node: *Node) bool {

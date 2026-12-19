@@ -1113,8 +1113,8 @@ export interface ObjectStaticCall extends Node {
   readonly args: readonly Expression[];
 }
 
-/** The `Promise` namespace calls the subset can spell. `all` takes an ARRAY -- the only iterable
- * the runtime walks -- and settles with an array of the same length in INPUT order; `resolve` and
+/** The `Promise` namespace calls the subset can spell. `all` takes a synchronous iterable
+ * and fulfills with an array in iteration order; `resolve` and
  * `reject` are the two one-argument constructors that need no executor.
  *
  * `.then` / `.catch` / `.finally` / `new Promise(executor)` are `PromiseMethodCall` and
