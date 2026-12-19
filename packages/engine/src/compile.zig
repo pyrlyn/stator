@@ -148,16 +148,10 @@ const Compiler = struct {
         const p = comp.perm;
         for (comp.unpublished.items) |t| {
             for (t.strings) |str| p.free(str);
-            p.free(t.strings);
-            p.free(t.code);
-            p.free(t.numbers);
             // Interned names belong to the shape table. Children have their own list entries.
-            p.free(t.keys);
-            p.free(t.funcs);
-            p.free(t.ics);
-            p.free(t.global_ics);
-            p.free(t.transitions);
-            p.free(t.handlers);
+            inline for (.{ "strings", "code", "numbers", "keys", "funcs", "ics", "global_ics", "transitions", "handlers" }) |field| {
+                p.free(@field(t, field));
+            }
             p.destroy(t);
         }
         return switch (e) {
@@ -251,15 +245,6 @@ const Fn = struct {
         try fs.comp.unpublished.ensureUnusedCapacity(fs.alloc(), 1);
         const t = try p.create(Template);
         t.* = .{
-            .code = &.{},
-            .strings = &.{},
-            .numbers = &.{},
-            .keys = &.{},
-            .funcs = &.{},
-            .ics = &.{},
-            .global_ics = &.{},
-            .transitions = &.{},
-            .handlers = &.{},
             .nlocals = fs.nlocals,
             .max_stack = @intCast(fs.max_depth + 2),
             .window_size = @max(16, bc.header + @as(usize, fs.nlocals) + @as(usize, @intCast(fs.max_depth + 2)) + fs.strings.items.len + 2 * fs.nics),
