@@ -191,6 +191,9 @@ fn gateJson(g: *Gate, method: []const u8, args: []const *Node) Result {
 }
 
 fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
+    if (g.mode == .ts and eql(method, "setPrototypeOf")) {
+        return api.never("STA1107", "prototype mutation is not supported in ts mode — Object.setPrototypeOf, __proto__, and similar are incompatible with static shape analysis");
+    }
     const shape = globals.objectStatic(method) orelse {
         return g.notYet(g.fmt("Object.{s} is not yet supported", .{method}), globals.objectStaticOwner(method) orelse 5);
     };

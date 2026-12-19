@@ -3000,6 +3000,14 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
     // approximated. `fromEntries` is the mirror: it iterates, so it wants the array.
     if (isGlobalObject(callee.expression, typeChecker)) {
       const method = callee.name.text;
+      if (mode === 'ts' && method === 'setPrototypeOf') {
+        return {
+          kind: 'never',
+          code: 'STA1107',
+          message:
+            'prototype mutation is not supported in ts mode — Object.setPrototypeOf, __proto__, and similar are incompatible with static shape analysis',
+        };
+      }
       if (!Object.hasOwn(OBJECT_STATICS, method)) {
         return notYet(`Object.${method} is not yet supported`, OBJECT_STATIC_OWNER[method] ?? 5);
       }

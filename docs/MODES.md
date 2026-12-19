@@ -126,7 +126,7 @@ Inside checked `ts` code, types are trusted fully. At boundaries where typed and
 
 - `eval`, `new Function`: dynamic since T14.3 — the interpreter runs them
   (`docs/INTERPRETER.md` §3). A direct `eval` in sloppy CommonJS code stays `STA1206`.
-- `Proxy`: `STA1203`. Prototype mutation: `STA1204`. `delete` on a statically-shaped object: `STA1205`.
+- `Proxy`: `STA1203`. `Object.setPrototypeOf` works on dynamic objects. Writes to `__proto__` remain deferred (`STA1204`). `delete` on a statically-shaped object: `STA1205`.
 
 These are constructs `ts` mode rejects permanently, which is the clearest illustration of what a
 mode is: identical code, identical pipeline below the gate, different policy. In `ts` mode the

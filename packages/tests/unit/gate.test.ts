@@ -1532,3 +1532,10 @@ test('top-level await is accepted; await in a non-async function is not', () => 
   assert.deepEqual(codesFor('const x = await Promise.resolve(1);\nconsole.log(x);\n', 'js'), []);
   assert.deepEqual(codesFor('function f() { return await Promise.resolve(1); }\n'), ['STA1214']);
 });
+
+test('only the global Object.setPrototypeOf mutates the prototype at the gate', () => {
+  const local =
+    'function local(Object: { setPrototypeOf: () => void }) { Object.setPrototypeOf(); }';
+  assert.ok(!codesFor(local).includes('STA1107'));
+  assert.deepEqual(codesFor('Object.setPrototypeOf({}, null);'), ['STA1107']);
+});
