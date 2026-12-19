@@ -273,13 +273,10 @@ fn gateDateStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
 }
 
 fn gatePromiseStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
-    const static = globals.promiseStatic(method) orelse return g.notYet(g.fmt("Promise.{s} is not yet supported", .{method}), 5);
+    _ = globals.promiseStatic(method) orelse return g.notYet(g.fmt("Promise.{s} is not yet supported", .{method}), 5);
     if (args.len != 1) return g.notYet(g.fmt("Promise.{s} with other than one argument is not yet supported", .{method}), 5);
     const argument = args[0];
     if (argument.data == .spread_elem) return g.notYet("a spread argument to a Promise method is not yet supported", 5);
-    if (static.array and !globals.isArrayOrTuple(g, g.typeAt(argument))) {
-        return g.notYet("Promise.all over a non-array is not yet supported", 5);
-    }
     return accept;
 }
 

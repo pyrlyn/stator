@@ -2,6 +2,10 @@
 
 A TypeScript compiler written in Zig.
 
+In checked JavaScript an open object literal without `length` cannot satisfy an array
+or tuple constraint merely by allowing new properties. This lets overloads such as
+`Promise.all` infer the element type of an iterable object (T86).
+
 `noEmit` and `noEmitOnError` follow the [tsc contract](https://www.typescriptlang.org/tsconfig/noEmitOnError.html): the default is to emit despite type errors; with `noEmitOnError` set, diagnostics block all output. Before any file or directory is written, the build validates the full output plan (duplicate destinations, input overwrites, and explicit `rootDir` violations) and reports stable `TS5055` / `TS5056` / `TS6059` diagnostics.
 
 ```bash

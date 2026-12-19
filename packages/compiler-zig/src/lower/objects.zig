@@ -116,7 +116,7 @@ fn collect(l: *Lower, node: *Node, s: *State, b: *Scope) E!void {
             .func => |f| switch (f.kind) {
                 .method => {
                     const name = f.name;
-                    if (name == null or (name.?.data != .identifier and name.?.data != .string_lit)) return l.internal(property, "STA4068", "object literal method with a key that is not a name");
+                    if (name == null or (name.?.data != .identifier and name.?.data != .string_lit and !gt.isGlobalSymbolIteratorName(l.g, name.?))) return l.internal(property, "STA4068", "object literal method with a key that is not a name");
                     l.push(&s.methods, Method{ .at = @intCast(s.entries.items.len), .order = index, .node = property });
                 },
                 .getter, .setter => try collectAccessor(l, property, s, b),

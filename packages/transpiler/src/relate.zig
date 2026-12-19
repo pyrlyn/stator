@@ -428,7 +428,12 @@ fn structured(c: *Checker, s: *Type, t: *Type, rel: Relation) bool {
         else => d.getApparent(c, s),
     };
     if (src.data == .obj and src.data.obj.kind == .mapped and src.vars) return genericMappedRelated(c, src, t, rel);
-    if (src.data == .obj and src.data.obj.open) return true;
+    if (src.data == .obj and src.data.obj.open) {
+        // An open JS literal can acquire properties, but an absent length cannot satisfy
+        // an array or tuple constraint. Otherwise Promise.all selects its array overload.
+        if (src.data.obj.literal != null and !src.data.obj.spread and (c.isArrayType(t) or T.isTupleType(t)) and d.getProp(c, src, "length") == null) return false;
+        return true;
+    }
     if (src.data != .obj and src.data != .inter) return false;
     return relateObjects(c, src, t, rel);
 }

@@ -52,6 +52,7 @@ comptime {
     _ = @import("jsrt_shape.zig");
     _ = @import("jsrt_alloc.zig");
     _ = @import("jsrt_typed.zig");
+    _ = @import("jsrt_promise_all.zig");
     _ = @import("jsrt_stack.zig");
     _ = @import("jsrt_string_mem.zig");
 }

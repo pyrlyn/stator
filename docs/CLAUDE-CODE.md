@@ -84,7 +84,7 @@ Each one is a reduced program, checked against open issues before it was filed. 
 | [#384](https://github.com/pyrlyn/stator/issues/384) | `async function*` reported as STA1201, while a generator method explains as `static` (115) |
 | [#385](https://github.com/pyrlyn/stator/issues/385) | Destructuring in `for-of` (530) |
 | [#386](https://github.com/pyrlyn/stator/issues/386) | `new Set(iterable)` / `new Map(iterable)` (528 and 76) |
-| [#387](https://github.com/pyrlyn/stator/issues/387) | `Promise.resolve()` with no argument, `Promise.race`, `Promise.all` of a non-array |
+| [#387](https://github.com/pyrlyn/stator/issues/387) | `Promise.resolve()` with no argument, `Promise.race`. T86 now handles synchronous iterables in `Promise.all`. |
 | [#388](https://github.com/pyrlyn/stator/issues/388) | Property assignment and method calls on ordinary objects (1235 method calls, 194 assignments) |
 | [#389](https://github.com/pyrlyn/stator/issues/389) | `delete` on a static shape (STA1205 ×28) |
 | [#390](https://github.com/pyrlyn/stator/issues/390) | `import()` with a computed specifier (STA1207 ×1) |

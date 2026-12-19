@@ -15375,3 +15375,21 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 429. Promise.all and synchronous iterator records (#387, T86)
+
+At 161535b0 the JS CLI rejected `Promise.all(new Set([1, 2]))` with STA1214.
+Node 26.7.0 printed 1,2. The array-only assumption was repeated in both frontends,
+both HIR verifiers and the runtime. GetIterator must run inside the combinator so
+an exception rejects its promise. Eagerly collecting the entire input would also
+leave a rejected element unhandled when a later step throws.
+
+The shared iterator dispatch can now capture an ordinary next method for this
+consumer. A computed Symbol.iterator on an object literal formerly hit STA4068.
+Both compilers reuse the existing well-known name. The new collection fixture
+also exposed a double visit of the iterable in the Zig verifier's mutant checks.
+
+The checker accepted an open JS literal as a readonly array and then rejected
+the valid Promise<number[]> assignment. In tests/fixtures/js-iterable-array,
+tsc 7.0.2 reports only TS2740 at a.js:8:7. Checking for the required length
+before accepting an open literal as an array restores this overload choice.
