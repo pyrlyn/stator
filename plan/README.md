@@ -16,6 +16,9 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ### Card groups
 
+**Zig optimizer parity ([T79](T79/task.md)).** Diagnose the intermittent mismatch
+between the optimized HIR dump and the TypeScript oracle.
+
 **Full local test throughput ([T72](T72/done.md)).** Creator-directed optimization of the
 complete local test run, preserving every fixture and comparison; uses the existing process
 sharding and records before/after timings.
