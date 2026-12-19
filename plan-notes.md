@@ -15375,3 +15375,10 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 427. Count VM entries in the engine tier check (#363, T84)
+
+On macOS arm64 both variants of the 256-call probe printed 256 in Node and in both
+engine modes under GC stress. Only the handler-free callee compiled. The test now
+checks the VM entry counter with a deliberately interpreted caller, including the
+zero-entry control. This proves one path without inferring the tier from stdout.
