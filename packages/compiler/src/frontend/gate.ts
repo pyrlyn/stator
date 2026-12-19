@@ -5678,6 +5678,22 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   if (dynamicCodeGeneration(node.expression, checker) === 'function') {
     return functionCtorResult(mode);
   }
+  if (isGlobalNamed(node.expression, checker, 'Proxy')) {
+    if (mode === 'ts') {
+      return {
+        kind: 'never',
+        code: 'STA1106',
+        message:
+          'Proxy is not supported in ts mode — metaprogramming is outside the static compilation model',
+      };
+    }
+    return {
+      kind: 'not-yet',
+      code: 'STA1203',
+      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
+      phase: 8,
+    };
+  }
   // Checked before the type-argument rejection below, because `new Map<string, number>()` is how a
   // typed Map is spelled: the arguments fill K and V, which the checker resolves and the HType
   // carries, rather than asking for the generic instantiation the rejection is about.
@@ -5770,16 +5786,6 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   const global = globalFunctionOf(node.expression, checker);
   if (global === 'RegExp' || global === 'Array') {
     return gateGlobalArguments(global, node, checker);
-  }
-  // `new Proxy(target, handler)` is Phase 8's dynamic tier (STA1203), not the generic constructor
-  // refusal — Proxy is a lib global the lowering does not model yet.
-  if (ts.isIdentifier(node.expression) && isGlobalNamed(node.expression, checker, 'Proxy')) {
-    return {
-      kind: 'not-yet',
-      code: 'STA1203',
-      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
-      phase: 8,
-    };
   }
   // `new F(...)` on an ordinary function, or on a value of unknown type -- tsc's
   // `new (NodeConstructor || (NodeConstructor = getNodeConstructor()))(kind)` -- constructs

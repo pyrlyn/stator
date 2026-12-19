@@ -36,7 +36,7 @@ is rejected for using `var`.
 
 - `eval`: `STA1101` — dynamic code execution defeats static analysis outright.
 - `new Function`: `STA1103` — the constructor form of the same thing.
-- `Proxy`, `Reflect`: `STA1106` — every property access becomes an opaque trap call.
+- `new Proxy(...)`: `STA1106` — every property access becomes an opaque trap call.
 - Prototype mutation (`Object.setPrototypeOf`, `__proto__` writes): `STA1107` — shapes are fixed at compile time.
 - `delete` on a class field: `STA1108` — class instances are C structs with a fixed layout.
 - `var` declarations: `STA1104` — function scoping, hoisting, and `undefined` initialization; use `let`/`const`.

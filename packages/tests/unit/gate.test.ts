@@ -1539,3 +1539,10 @@ test('only the global Object.setPrototypeOf mutates the prototype at the gate', 
   assert.ok(!codesFor(local).includes('STA1107'));
   assert.deepEqual(codesFor('Object.setPrototypeOf({}, null);'), ['STA1107']);
 });
+
+test('a global Proxy with type arguments uses the mode policy and a local Proxy does not', () => {
+  const source = 'new Proxy<object>({}, {});';
+  assert.deepEqual(codesFor(source), ['STA1106']);
+  assert.deepEqual(codesFor(source, 'js', '/test.ts'), ['STA1203']);
+  assert.deepEqual(codesFor('export class Proxy {} new Proxy();'), []);
+});
