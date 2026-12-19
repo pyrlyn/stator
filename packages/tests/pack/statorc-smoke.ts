@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodePath } from '../support/node-path.ts';
 
+const NPM = join(dirname(process.execPath), 'npm');
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
 const COMPILER_PKG = join(REPO, 'packages', 'compiler');
@@ -88,7 +89,7 @@ function packTarball(): string {
   pkg.exports['./api'] = './dist/api.js';
   writeFileSync(join(stage.path, 'package.json'), JSON.stringify(pkg));
   const destination = mkdtempSync(join(tmpdir(), 'statorc-artifact-'));
-  const file = execFileSync('npm', ['pack', '--pack-destination', destination], {
+  const file = execFileSync(NPM, ['pack', '--pack-destination', destination], {
     cwd: stage.path,
     encoding: 'utf8',
   })
@@ -106,7 +107,7 @@ function smokeInstalled(tarball: string) {
     join(project, 'package.json'),
     JSON.stringify({ name: 'smoke', type: 'module', private: true }),
   );
-  run('npm', ['install', '--no-save', '--no-audit', '--no-fund', tarball], project);
+  run(NPM, ['install', '--no-save', '--no-audit', '--no-fund', tarball], project);
   const cli = join(project, 'node_modules', '.bin', 'stator');
   run(cli, ['--help'], project);
   cpSync(join(HERE, 'fixture', 'main.ts'), join(project, 'main.ts'));
