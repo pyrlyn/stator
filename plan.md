@@ -667,6 +667,8 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 46. ~~**The decl×return combination needs a joint fixpoint**~~ ✅ **landed 2026-09-15** (`4445956`; evidence in [done.md](done.md) → Phase 5 wave 7).
 **Check:** a mixed graph (typed `.ts` entry importing an untyped `.js` lib) compiles under `--mode=js` and matches Node byte-for-byte; a `js`-only program using `var`/hoisting/`==` matches Node; `stator explain` shows static/dynamic split per function; `ts`-mode behavior and binary sizes unchanged (regression-checked against Phase 3 baselines).
 
+### T83. Resolve a Promise without an argument → [`plan/T83`](plan/T83/task.md)
+
 ### T86. Consume synchronous iterables in Promise.all → [`plan/T86`](plan/T86/task.md)
 
 `Promise.all` subscribes in iteration order and turns iterator exceptions into promise

@@ -15376,6 +15376,12 @@ skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit 
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
 
+## 426. Omitted Promise.resolve input (T83, #387)
+
+On 161535b0 both gates required one argument. The no-argument overload received
+STA1214 in both modes. Supply an undefined literal in the existing promise-static
+node. No ABI or mode change. Promise.race remains deferred. See T86 for iterable inputs.
+
 ## 429. Promise.all and synchronous iterator records (#387, T86)
 
 At 161535b0 the JS CLI rejected `Promise.all(new Set([1, 2]))` with STA1214.
