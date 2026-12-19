@@ -56,11 +56,12 @@ export function runProcess(
     const child = spawn(command, [...args], spawnOptions);
     let stdout = '';
     let stderr = '';
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
+    // A pipe read can split a UTF-8 character in a large HIR dump. Keep one decoder per stream.
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
     });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
     });
     // `error` fires without `close` when the spawn itself failed, and WITH it when the timeout
     // killed a running child. Settling on `close` whenever the child exists keeps a caller's
