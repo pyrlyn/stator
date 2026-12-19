@@ -15375,3 +15375,12 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 422. Transpiler output safety (T79, #360)
+
+At 161535b0 the build checked a destination only against its own source. An allowJs
+project listing app.ts and dist/app.js returned 0 and replaced the latter. Pinned tsc
+7.0.2 with noEmitOnError reported TS5055 and exited 1. A nested symlink to dist-other
+also let the build write a missing subtree outside dist. Compare against all program
+inputs in the common planner, including hard-link aliases, and canonicalize through
+the deepest existing ancestor. The emit runner checks isolated trees at -j 1 and -j 8.

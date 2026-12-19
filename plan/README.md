@@ -65,6 +65,8 @@ The row labelled T20 is a different item from `plan/T20` (the runtime-audit test
 
 ## Stator Transpiler (`packages/transpiler`)
 
+[T79](T79/task.md) covers emit path safety (#360).
+
 https://github.com/pyrlyn/stator-ts
 
 Standalone TypeScript compiler in Zig 0.17 that emits JavaScript, aims for `tsc` compatibility, scans projects in parallel and runs tests on Node or Bun.
