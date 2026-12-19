@@ -1595,6 +1595,8 @@ rule 9, §11a), and it compiles to bytecode (the spike: 2.9× faster than a tree
 
 ### ~~T67. `packages/engine`: the interpreter and a JIT as one engine, with the `stator-engine` CLI~~ → [`plan/T67`](plan/T67/done.md)
 
+### T84. Distinguish native entries from interpreter fallback → [`plan/T84`](plan/T84/task.md)
+
 ### T67.1. The engine's optimizing JIT tier → [`plan/T67.1`](plan/T67.1/task.md)
 
 ### ~~T74. Measure and reduce engine startup and JIT compilation cost~~ → [`plan/T74`](plan/T74/done.md)

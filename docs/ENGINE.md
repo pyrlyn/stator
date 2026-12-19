@@ -41,6 +41,13 @@ its template (`Template.jit`); templates are immortal, so the code is never rele
 it rejects stays rejected and runs in the interpreter. `STATOR_JIT_TRACE=1` prints what happened
 to every template.
 
+A compilation trace alone cannot establish execution. The T84 test in `src/interp.zig`
+keeps the caller interpreted with an exception handler. It counts 256 VM entries into one
+compiled callee, then zero for a callee with its own handler. Both return the same value.
+Direct native-to-native calls bypass this counter. The test skips when the selected backend
+is unavailable. The build must enable AArch64 or x86-64 (SysV only on x86-64, excluding
+Windows). Other hosts run the interpreter.
+
 **What it takes.** `analyze.zig` walks the reachable bytecode, computes the operand-stack depth
 at every instruction and rejects the template when two paths reach an instruction at different
 depths, an opcode is outside the supported set, or the function has exception handlers, is a
