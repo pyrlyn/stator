@@ -1,5 +1,5 @@
 import * as ts from 'typescript';
-import { ambiguousStarExports, namespaceModule } from './modules.ts';
+import { ambiguousStarExports, hasJsxExtension, namespaceModule } from './modules.ts';
 import { hasTypeScriptAnnotation } from './annotation.ts';
 import type {
   ConsoleMethod,
@@ -100,6 +100,21 @@ export function gateProgram(program: ts.Program, mode: Mode, onNode = false): Di
       // declaration's span, in the same commit that lands the call-site verdicts. Lib files carry
       // no marker and are untouched by the walk.
       gateExternDeclarations(sourceFile, typeChecker, mode, diagnostics);
+      continue;
+    }
+
+    if (hasJsxExtension(sourceFile.fileName)) {
+      diagnostics.push(
+        diagnosticFromFile(
+          sourceFile.fileName,
+          1,
+          1,
+          'STA1111',
+          'never',
+          mode,
+          '.tsx and .jsx files are not supported in v1 — JSX is a post-MVP goal',
+        ),
+      );
       continue;
     }
 
@@ -849,7 +864,7 @@ function gateModuleSpecifier(spec: ts.Expression, typeChecker: ts.TypeChecker): 
     // Node ESM never resolves an extensionless relative specifier, and Node is the ground truth
     // the golden tests hold this compiler to. The Bundler-style resolution the checker runs
     // WOULD resolve it, which is exactly why the gate has to say no here.
-    if (std === undefined && !/\.[cm]?[tj]s$/.test(spec.text)) {
+    if (std === undefined && !hasJsxExtension(spec.text) && !/\.[cm]?[tj]s$/.test(spec.text)) {
       return {
         kind: 'never',
         code: 'STA1113',

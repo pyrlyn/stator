@@ -97,6 +97,11 @@ pub fn gateProgram(g: *Gate, prog: *const api.project.Program) void {
             extern_.gateExternDeclarations(g, file);
             continue;
         }
+        if (modules.isJsxFile(file.path)) {
+            const d = report.fromFile(file.path, 1, 1, "STA1111", .never, g.mode, ".tsx and .jsx files are not supported in v1 — JSX is a post-MVP goal", null, null);
+            g.diagnostics.append(g.a, d) catch oom();
+            continue;
+        }
         if (g.mode == .ts and std.mem.endsWith(u8, file.path, ".js")) {
             const d = report.fromFile(file.path, 1, 1, "STA1002", .never, g.mode, ".js files are not allowed in ts mode; use `--mode=js` or convert to .ts", null, null);
             g.diagnostics.append(g.a, d) catch oom();
@@ -342,6 +347,7 @@ fn gateImport(g: *Gate, node: *Node) Result {
 }
 
 fn hasScriptExtension(text: []const u8) bool {
+    if (modules.isJsxFile(text)) return true;
     const dot = std.mem.lastIndexOfScalar(u8, text, '.') orelse return false;
     const extension = text[dot + 1 ..];
     if (extension.len == 2) return (extension[0] == 't' or extension[0] == 'j') and extension[1] == 's';
