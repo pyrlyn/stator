@@ -691,13 +691,15 @@ own output), the noise-floor residue **D2**.
 
 ~~**Task 6.1 — Test262 runner.**~~ ✅ **landed 2026-09-03** — evidence in [done.md](done.md) → Phase 6.
 First pinned number: **2379 passed, 10,513 failed, 40,688 skipped — 18.5%** over `passed + failed`,
-ratcheted in `tests/test262/ratchet.json`. Three rules from it survive here because they are rules,
+ratcheted in `tests/test262/ratchet.json`. Four rules from it survive here because they are rules,
 not history:
 
 - A build that raised **nothing but** `STA12xx` is a **skip attributed to that code**, never a
   failure. §1.3 keeps the never and not-yet ranges disjoint so a test can tell intent from schedule;
   step 4 already said this for negative tests, and it is no less true for positive ones. A build
   that raised anything else stays a failure, so the skip bucket cannot swallow a real refusal.
+- Before applying the ratchet, require exactly one nonempty shard for each index of the
+  declared set, all at the pinned Test262 revision (T78).
 - The **ratchet is the gate**, not `expected-fail.txt`. At 53,580 tests a per-test expectation file
   becomes an artifact nobody reads, and an unreadable list explains nothing. Unexplained failures
   are printed as a bounded sample plus a total; `passed` may not drop and `failed` may not rise.
@@ -902,6 +904,8 @@ status. Explicit shard selectors override automatic selection; filtered runs and
 recording retain their in-process behavior. `STATOR_TEST_JOBS=1` disables automatic sharding.
 
 ### ~~T75. Bench regression coverage: more programs, a per-program gate, both modes~~ → [`plan/T75`](plan/T75/done.md)
+
+### T78. Require a complete Test262 shard set → [`plan/T78`](plan/T78/task.md)
 
 ### ~~T77. Fix reproducible build, benchmark and local CI failures~~ → [`plan/T77`](plan/T77/done.md)
 

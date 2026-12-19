@@ -15375,3 +15375,15 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 421. Verify shard identities before the Test262 ratchet (T78, #358)
+
+At 161535b0 two nested results-1-of-2.json files with disjoint paths and no second
+shard passed the real aggregate command (exit 0, 2378 passes in the regression fixture).
+Count and path uniqueness alone cannot prove coverage. Check the indices, corpus pin
+and nonempty payloads before publishing results. The numeric thresholds stay unchanged.
+
+Static CI omitted the serial gate's Node coverage freshness check. Add that step.
+The effective main rules now include Test262 and Zig, and the nightly workflow was
+disabled at inspection. See docs/TOOLCHAIN.md for the queries. The site install step
+became obsolete with 975113bb (#406).
