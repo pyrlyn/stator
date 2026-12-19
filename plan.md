@@ -901,6 +901,12 @@ still report exactly once, in the original order, with unchanged comparisons and
 status. Explicit shard selectors override automatic selection; filtered runs and test-impact
 recording retain their in-process behavior. `STATOR_TEST_JOBS=1` disables automatic sharding.
 
+### T79. Validate every Stator Transpiler output against the full input set → [`plan/T79`](plan/T79/task.md)
+
+The shared emit planner rejects input overwrites, duplicate destinations and escapes
+from the configured output directory before creating any output. Write errors after
+validation can leave a partial tree.
+
 ### ~~T75. Bench regression coverage: more programs, a per-program gate, both modes~~ → [`plan/T75`](plan/T75/done.md)
 
 ### ~~T77. Fix reproducible build, benchmark and local CI failures~~ → [`plan/T77`](plan/T77/done.md)
