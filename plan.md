@@ -675,7 +675,10 @@ callable once before those substitutions. Class `super` lookup begins at the
 lexical parent and forwards the actual receiver. In JS, `String.raw` reads the
 raw segments and interleaves substitutions with string conversion. The template
 object's own `raw` data property is non-writable, non-enumerable and
-non-configurable. See docs/VALUE.md §4.4.
+non-configurable. The JS call `String.raw()` with no template throws TypeError at
+runtime. JS `Object.hasOwn` accepts an Unknown receiver, checks for nullish values
+before converting the key and tests presence without reading the property.
+See docs/VALUE.md §4.4 and §4.27.
 
 ---
 

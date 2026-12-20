@@ -3070,6 +3070,15 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
           5,
         );
       }
+      // A dynamic own-key query converts the key only after checking the receiver.
+      if (
+        mode === 'js' &&
+        method === 'hasOwn' &&
+        frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown'
+      ) {
+        return { kind: 'accept' };
+      }
       const unknownQuery =
         (method === 'keys' || (mode === 'js' && method === 'isFrozen')) &&
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===

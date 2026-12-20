@@ -448,7 +448,10 @@ direct call and a saved reference share the same implementation. It reads
 `template.raw` and its array-like length once. Each segment and intervening
 substitution is converted in order. A missing substitution contributes nothing,
 excess arguments are ignored after evaluation and a throw stops subsequent
-reads. A nullish template or raw value raises TypeError at runtime.
+reads. A missing or nullish template or raw value raises TypeError at runtime.
+In JS the zero-argument case includes `String.raw()`, `String['raw']()` and a
+direct reference such as `const raw = String.raw; raw()`. The checker still
+reports unrelated missing arguments. Strict TS retains its existing gate.
 
 The call reads
 the tag before evaluating substitutions left to right, preserving the receiver
@@ -1836,6 +1839,13 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
   callee forms. Any other constructor called without `new` throws a TypeError.
 - **`Object.prototype.hasOwnProperty` / `toString`** read as values (`%objectProto`) are closures
   that take their receiver from `call`/`apply`.
+- **`Object.hasOwn(obj, key)` on an Unknown receiver in JS.** A nullish receiver
+  throws TypeError before key conversion. Other receivers use the runtime
+  property key and share the own-property test with `hasOwnProperty.call`.
+  A present `undefined` counts. An array hole, an inherited method or a getter
+  on the prototype does not. A getter on the object counts without being
+  invoked. Template arrays expose their own `length` and the cooked array
+  also owns `raw`. The `in` operator still checks the prototype chain.
 - **`f.call(t, ...args)` / `f.apply(t, list)`** on any plain function value: every closure answers
   both names (§20.2.3.1/3). The result is Unknown. A class object and a spread argument stay
   not-yet (STA1214).

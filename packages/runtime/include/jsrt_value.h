@@ -595,7 +595,7 @@ char *jsrt_shape_key_ephemeral(jsrt_value name);
 size_t jsrt_shape_intern_count(void);
 /* [[Get]] / [[HasProperty]] of a JS key. The conversion is freed before return, so a miss does
  * not enter the intern table. `jsrt_get_prop_value` runs ToString; `jsrt_has_prop_value` requires
- * a string (the caller already did ToPropertyKey). */
+ * a string (the caller already did ToPropertyKey) and reports own keys only. */
 jsrt_value jsrt_get_prop_value(jsrt_value obj, jsrt_value name, JSRTIC *ic);
 jsrt_value jsrt_super_get_prop_value(jsrt_value receiver, const JSRTClass *home, jsrt_value name);
 bool jsrt_has_prop_value(jsrt_value obj, jsrt_value name);

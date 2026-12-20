@@ -19,6 +19,7 @@ agent: OpenAI / GPT-6
 4. Extend calls to computed keys and super. Check key evaluation, lookup before holes,
    the original receiver, inherited overrides and failures against both native drivers.
 5. Route String.raw through the String constructor and check the raw data descriptor, coercions and abrupt completions through both CLIs.
+6. Check zero-argument String.raw and own-key queries on JS Unknown receivers, including exceptions, prototype misses and strict TS refusals.
 
 ## Check
 

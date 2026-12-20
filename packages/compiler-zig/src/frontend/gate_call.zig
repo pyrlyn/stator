@@ -230,6 +230,7 @@ fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
     if (args.len != shape.arity or argument == null) {
         return g.notYet(g.fmt("Object.{s} with other than {d} arguments is not yet supported", .{ method, shape.arity }), 5);
     }
+    if (g.mode == .js and eql(method, "hasOwn") and hirKind(g, argument.?) == .unknown) return accept;
     const unknown_query = (eql(method, "keys") or (g.mode == .js and eql(method, "isFrozen"))) and hirKind(g, argument.?) == .unknown;
     const unknown_reflect =
         (eql(method, "defineProperties") or

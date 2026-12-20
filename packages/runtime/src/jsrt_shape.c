@@ -279,26 +279,20 @@ static bool fixed_set(jsrt_value obj, const char *key, jsrt_value value) {
 }
 
 static bool fixed_has(jsrt_value obj, const char *key) {
-  const int32_t slot = fixed_slot(obj, key);
-  if (slot >= 0) {
-    return !jsrt_error_slot_absent(jsrt_as_object(obj), (uint32_t)slot);
-  }
-  /* An object literal's own method, under the name its hidden slot answers. */
-  const JSRTClass *cls = jsrt_as_object(obj)->cls;
-  for (uint32_t i = 0; i < cls->field_count; i++) {
-    const char *own = jsrt_fixed_own_key(cls, i);
-    if (own != NULL && own != cls->fields[i] && strcmp(own, key) == 0) {
-      return true;
-    }
+  const JSRTObject *fixed = jsrt_as_object(obj);
+  for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
+    const char *own = jsrt_fixed_own_key(fixed->cls, i);
+    if (own != NULL && strcmp(own, key) == 0 && !jsrt_error_slot_absent(fixed, i)) return true;
   }
   return false;
 }
 
-/* Own keys on a fixed layout: declared slots, methods and accessor halves, then overflow extras. */
-static bool fixed_own_has(jsrt_value obj, const char *key) {
-  if (fixed_has(obj, key)) {
-    return true;
-  }
+/* A class method or accessor lives on the prototype. A presence query never invokes it. */
+static bool fixed_has_property(jsrt_value obj, const char *key, bool own_only) {
+  if (fixed_has(obj, key)) return true;
+  const JSRTDynObject *extras = jsrt_fixed_extras(obj);
+  if (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL) return true;
+  if (own_only) return false;
   bool found = false;
   (void)fixed_method_get(obj, key, &found);
   if (found) {
@@ -309,11 +303,7 @@ static bool fixed_own_has(jsrt_value obj, const char *key) {
     return true;
   }
   (void)fixed_member_get(obj, "set ", key, &found);
-  if (found) {
-    return true;
-  }
-  const JSRTDynObject *extras = jsrt_fixed_extras(obj);
-  return extras != NULL && jsrt_shape_find(extras->shape, key) != NULL;
+  return found;
 }
 
 /* The property table, as the two receivers that own one both expose it: a dynamic object keeps it
@@ -374,13 +364,6 @@ jsrt_value jsrt_get_prop_value(jsrt_value obj, jsrt_value name, JSRTIC *ic) {
   const jsrt_value value = jsrt_get_prop(obj, key, ic);
   free(key);
   return value;
-}
-
-bool jsrt_has_prop_value(jsrt_value obj, jsrt_value name) {
-  char *key = shape_key_bytes(name);
-  const bool answer = jsrt_has_prop(obj, key);
-  free(key);
-  return answer;
 }
 
 /* A loaded slot, resolved. An accessor cell becomes a call with the receiver as argument zero --
@@ -925,33 +908,40 @@ bool jsrt_user_get(jsrt_value obj, const char *key, jsrt_value *out, const char 
   return found;
 }
 
-bool jsrt_has_prop(jsrt_value obj, const char *key) {
-  if (jsrt_is_nullish(obj)) {
-    return false;
-  }
+static bool has_property(jsrt_value obj, const char *key, bool own_only) {
+  if (jsrt_is_nullish(obj)) return false;
   if (jsrt_is(obj, JSRT_TAG_CLOSURE)) {
-    /* The same presence `jsrt_get_prop` reads through: a class object's statics (own and
-     * inherited), then the closure's own `length`/`name`. */
     const JSRTClosure *c = jsrt_as_closure(obj);
-    if (c->klass != NULL) {
-      for (const JSRTClass *k = c->klass; k != NULL; k = k->parent) {
-        if (k->statics == NULL) {
-          continue;
-        }
-        for (const JSRTStaticEntry *e = k->statics; e->name != NULL; e++) {
-          if (strcmp(e->name, key) == 0) {
-            return true;
-          }
-        }
-      }
+    if (strcmp(key, "length") == 0 || strcmp(key, "name") == 0) return true;
+    if (strcmp(key, "prototype") == 0 && (c->klass != NULL || c->constructible || c->has_prototype)) {
+      return true;
     }
-    jsrt_value own = JSRT_UNDEFINED;
-    return strcmp(key, "length") == 0 || strcmp(key, "name") == 0 ||
-           (c->klass == NULL && function_own_get(obj, key, &own));
+    for (const JSRTClass *k = c->klass; k != NULL; k = k->parent) {
+      if (statics_entry(k, key, UINT32_MAX) != NULL) return true;
+      if (own_only) break;
+    }
+    return c->props != NULL && jsrt_shape_find(c->props->shape, key) != NULL;
   }
+  /* Canonical indices exclude names like "01". A present undefined value
+   * counts, while a hole does not. Named array slots still use the shape. */
+  if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
+    const JSRTArray *a = jsrt_as_array(obj);
+    uint32_t i = 0;
+    if (strcmp(key, "length") == 0 ||
+        (jsrt_key_is_array_index(key, &i) && i < a->length && a->elements[i] != JSRT_HOLE)) {
+      return true;
+    }
+  }
+  if (jsrt_is_uint8array(obj)) {
+    uint32_t i = 0;
+    if (jsrt_key_is_array_index(key, &i)) return i < jsrt_number_value(jsrt_uint8array_length(obj));
+  }
+  if (jsrt_is_regexp(obj) && strcmp(key, "lastIndex") == 0) return true;
+  if (own_only && jsrt_is_dynobj(obj) && strcmp(key, "constructor") == 0 &&
+      ((const JSRTDynObject *)jsrt_ptr(obj))->ctor != 0) return true;
   if (!has_prop_table(obj)) {
     if (jsrt_is(obj, JSRT_TAG_OBJECT)) {
-      return fixed_own_has(obj, key);
+      return fixed_has_property(obj, key, own_only);
     }
     if (jsrt_is(obj, JSRT_TAG_STRING)) {
       if (strcmp(key, "length") == 0) {
@@ -965,6 +955,17 @@ bool jsrt_has_prop(jsrt_value obj, const char *key) {
   }
   const PropTable o = as_prop_table(obj, "has");
   return jsrt_shape_find(*o.shape, key) != NULL;
+}
+
+bool jsrt_has_prop(jsrt_value obj, const char *key) {
+  return has_property(obj, key, false);
+}
+
+bool jsrt_has_prop_value(jsrt_value obj, jsrt_value name) {
+  char *key = shape_key_bytes(name);
+  const bool answer = has_property(obj, key, true);
+  free(key);
+  return answer;
 }
 
 bool jsrt_in(jsrt_value key, jsrt_value obj) {
@@ -990,21 +991,8 @@ bool jsrt_in(jsrt_value key, jsrt_value obj) {
     jsrt_throw_error(&jsrt_class_type_error, message);
     return false;
   }
-  bool answer = false;
-  if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
-    /* An INDEX test, not a decimal parse: `strtoul` accepts a sign and leading zeros, so `'01' in
-     * a`, `'+1' in a` and `'-0' in a` all answered `true` where Node answers `false`. The canonical
-     * spelling `jsrt_key_is_array_index` is the one test the rest of this file uses. */
-    uint32_t index = 0;
-    const JSRTArray *a = jsrt_as_array(obj);
-    answer = strcmp(k, "length") == 0 || (jsrt_key_is_array_index(k, &index) &&
-                                          index < a->length && a->elements[index] != JSRT_HOLE);
-  }
-  if (!answer) {
-    answer = jsrt_has_prop(obj, k);
-  }
-  /* `in` sees the prototype chain, where `Object.hasOwn` (the other `jsrt_has_prop` caller) must
-   * not: `'get' in new F()` is true when `F.prototype.get` is (§10.1.7.1 OrdinaryHasProperty). */
+  bool answer = jsrt_has_prop(obj, k);
+  /* Only `in` follows a dynamic prototype chain on a miss: `'get' in new F()` is true when `F.prototype.get` is (§10.1.7.1 OrdinaryHasProperty). */
   jsrt_value inherited = JSRT_UNDEFINED;
   if (!answer && jsrt_is_dynobj(obj)) {
     answer = inherited_get(obj, k, obj, &inherited);

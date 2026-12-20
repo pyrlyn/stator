@@ -15412,3 +15412,13 @@ The descriptor reads the existing slot directly. The plural descriptor
 fixture also exposed a lifetime bug. The new object's shape retained a key
 after its temporary buffer was freed. Stored keys now use jsrt_shape_key
 and the result, key list and current descriptor stay rooted during assembly.
+
+### T88 follow-up. Missing templates and own properties on Unknown (#391)
+
+At dfe26e44 both CLIs reported STA0012 for `String.raw()` (TS2555) and
+STA1214 for `Object.hasOwn(s, 'raw')` inside a JS tag. Node 26.7.0 throws a
+catchable TypeError in the first case and returns true in the second.
+The JS exception to TS2555 checks the call site, argument count and ambient
+binding. The same arity diagnostic on an unrelated method remains STA0012.
+The shared presence test distinguishes a hole from an own undefined value.
+Only the prototype-aware query follows inherited statics and prototype members.

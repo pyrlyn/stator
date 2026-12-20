@@ -233,34 +233,13 @@ jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
   return names;
 }
 
-/* Object.hasOwn (§20.1.2.13). The shape chain and the class descriptor each list exactly the own
- * properties, so "own" needs no prototype question asked -- neither layout HAS a prototype the
- * subset can reach. The key arrives as a value because it is an arbitrary expression; the gate
- * has already held it to a string type. */
+/* Object.hasOwn performs ToObject before converting the key. An own query
+ * must never call a getter or consult an inherited method. */
 jsrt_value jsrt_object_has_own(jsrt_value v, jsrt_value key) {
-  if (!jsrt_is(v, JSRT_TAG_OBJECT)) {
-    jsrt_panic("STA4084: Object.hasOwn on a non-object value");
-  }
-  if (!jsrt_is(key, JSRT_TAG_STRING)) {
-    jsrt_panic("STA2005: Object.hasOwn with a non-string key is not yet supported");
-  }
-  const JSRTObject *fixed = (const JSRTObject *)jsrt_ptr(v);
-  if (jsrt_is_dynobj(v)) {
-    return jsrt_bool(jsrt_has_prop_value(v, key));
-  }
-  for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-    const char *own = jsrt_fixed_own_key(fixed->cls, i);
-    if (own == NULL || jsrt_error_slot_absent(fixed, i)) {
-      continue;
-    }
-    if (jsrt_string_equals(key_string(own), key)) {
-      return JSRT_TRUE;
-    }
-  }
-  const JSRTDynObject *extras = jsrt_fixed_extras(v);
-  return extras != NULL ? jsrt_bool(jsrt_has_prop_value(
-                             JSRT_BOX(JSRT_TAG_OBJECT, (uintptr_t)extras), key))
-                        : JSRT_FALSE;
+  if (reject_nullish_object(v)) return JSRT_UNDEFINED;
+  key = jsrt_to_string(key);
+  if (jsrt_pending()) return JSRT_UNDEFINED;
+  return jsrt_bool(jsrt_has_prop_value(v, key));
 }
 
 /* Object.fromEntries (§20.1.2.7) over an ARRAY of pairs -- the iterable form the gate accepts.
