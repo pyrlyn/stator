@@ -90,10 +90,23 @@ ratchet file and is the last `cli.ts` run on the T41 branch:
 | Codegen | 1160/1160 byte-identical; the golden programs built from Zig-emitted C match Node |
 | CLI | 595/609 cases identical: 12 need TS2882 in Stator Transpiler, 2 are `--emit-header` |
 
+## JavaScript packages
+
+The Zig CLI invokes the pinned Node for package imports and CommonJS projects that need a
+bundler. It shares the [adapter and vendor planner](BUNDLER.md#5-the-api) with the TypeScript
+CLI. The planner currently uses the TypeScript API to find import bindings and rewrite Node
+locations. The bridge transfers rewritten sources, input paths and source map segments only.
+Stator Transpiler resolves the virtual files, checks the new graph and supplies the Zig gate
+and lowerer. Plain graphs, TypeScript mode and `--bundler=none` do not need the bridge.
+
+The internal `lower` command now defaults to Vite in JS mode, as `build` and `explain` do.
+`dump-program` continues to compare the unbundled graph. Run
+`node packages/tests/zigdiff/cli.ts bundle` after building both the runtime and the Zig CLI.
+
 ## Not ported
 
-`frontend/vendor.ts` and the bundler adapter path (a program with package imports gets the
-`--bundler=none` answer), the Ink TUI, OpenTelemetry, and `STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
+The vendor planner still needs a native replacement before T41 can remove the TypeScript
+compiler. The remaining CLI work includes the Ink TUI, OpenTelemetry, and `STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
 compiler it has to call the binary through a JSON protocol instead.
 
 ## Enable / disable
