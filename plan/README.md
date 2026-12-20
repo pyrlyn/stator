@@ -43,6 +43,8 @@ snapshot (`vlang/vc`'s `v.c`) bootstraps it with any C compiler, and the result 
 `docs/SELF-HOSTING.md`. `plan.md` §1's "self-hosting the compiler" non-goal is for v1; these cards are
 post-v1 and are worked in card order.
 
+**Zig lowering refusals ([T93](T93/task.md)).** Package and CommonJS graphs, Promise constructor reads and the hand-built fold probe.
+
 **The compiler in Zig on Stator Transpiler (T41).** The Zig compiler replacing `packages/compiler`, on top of Stator Transpiler (`packages/transpiler`).
 
 ### Findings: cloud review (2026-10-08)
