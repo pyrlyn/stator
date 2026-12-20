@@ -243,7 +243,7 @@ const object_proto_value_methods = [_][]const u8{ "hasOwnProperty", "toString" }
 
 pub const BuiltinValue = struct { row: enum { ctor, proto, object_proto }, name: []const u8 };
 
-fn isPlainValuePosition(node: *Node) bool {
+pub fn isPlainValuePosition(node: *Node) bool {
     var child = node;
     var parent = node.parent orelse return false;
     while (parent.data == .paren) {

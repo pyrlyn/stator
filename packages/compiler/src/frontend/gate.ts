@@ -6273,6 +6273,9 @@ function gateMemberAccess(
     'promise'
   ) {
     const member = access.name.text;
+    if (mode === 'js' && member === 'constructor' && isPlainValuePosition(access)) {
+      return { kind: 'accept' };
+    }
     if (member === 'then' || member === 'catch' || member === 'finally') {
       return calleeOnlyMember(access, `Promise.prototype.${member}`);
     }

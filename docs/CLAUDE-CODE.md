@@ -96,7 +96,7 @@ Each one is a reduced program, checked against open issues before it was filed. 
 | [#396](https://github.com/pyrlyn/stator/issues/396) | `new Proxy` reported as STA1214; the subset fixture expects STA1203 |
 | [#397](https://github.com/pyrlyn/stator/issues/397) | `WebAssembly.compile` links, then `WebAssembly is not defined` |
 | [#398](https://github.com/pyrlyn/stator/issues/398) | `createRequire` of a `.node` addon is `MODULE_NOT_FOUND` |
-| [#399](https://github.com/pyrlyn/stator/issues/399) | `Promise.prototype.constructor` (STA1216 ×1 in the original run). Plain reads now work in both compilers (#412, T87). |
+| [#399](https://github.com/pyrlyn/stator/issues/399) | `Promise.prototype.constructor` (STA1216 ×1 in the original run). Both compilers support the plain global read (#412, T87) and JS instance reads such as `Promise.resolve(1).constructor`. |
 
 ## Optimization plan
 

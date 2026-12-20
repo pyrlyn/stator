@@ -670,7 +670,8 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 ### T87. Read the global Promise prototype constructor in Zig → [`plan/T87`](plan/T87/task.md)
 
 A plain `Promise.prototype.constructor` read denotes the same interned constructor
-as `Promise` in both frontends. See docs/VALUE.md §4.27.
+as `Promise` in both frontends. In JS, a plain `p.constructor` read on a known
+Promise evaluates `p` once and uses the runtime property lookup. See docs/VALUE.md §4.27.
 
 ---
 

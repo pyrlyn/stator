@@ -15384,3 +15384,11 @@ global read already has an interned value, so both the gate and lowering
 can use the builtin classifier. The TypeScript member gate separately accepted
 `Promise.resolve(1).constructor`, which reached STA4031 during lowering.
 Removing that broader exception keeps unsupported reads at STA1216.
+
+At c656d593 both public CLIs reject a plain JS instance read at the gate,
+while passing the same Promise to an untyped reader already prints true for
+`p.constructor === Promise`. The runtime recognizes the Promise class in
+`jsrt_builtin_constructor_of`. Use the same dynamic read for known instances
+in JS, with a verifier exception limited to that field and an Unknown result.
+The golden exercises a receiver that logs and can throw. Folding this read to
+the global constructor would lose both effects. Strict TS retains STA1216.

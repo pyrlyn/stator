@@ -13,6 +13,7 @@ agent: OpenAI / GPT-6
 1. Replay the #412 JS golden with both compilers on 161535b0.
 2. Share the ambient constructor classification between the Zig gate and lowering.
 3. Check constructor identity, shadowing and unsupported positions on both public CLIs.
+4. Exercise plain JS instance reads through the dynamic property path, including receiver effects and strict-mode refusals.
 
 ## Check
 
