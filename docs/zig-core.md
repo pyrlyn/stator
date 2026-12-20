@@ -74,6 +74,10 @@ Both ratchet against a `baseline.json` next to them and fail when a count gets w
 reports a stage the binary cannot run as `not ported`, never as passed. On macOS 27 mise's clang
 cannot link against the SDK's `.tbd` files; linking Zig-emitted C used `CC=/usr/bin/clang`.
 
+The `synthetic/folds` probe supplies hand-built HIR. It checks both verifier inputs
+and the optimization result. Only fixtures with source files contribute to the gate and
+lowering counts. Run `pnpm run test:zigdiff --filter=synthetic/folds` to inspect this split.
+
 ## Where it stands
 
 Over `packages/tests/subset` and `packages/tests/golden`, as ratcheted in
