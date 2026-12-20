@@ -894,7 +894,7 @@ prints different bytes while `explain` says `static`, so 6.27 comes first.
 ~~**Task 6.31 — SonarCloud through the shared pyrlyn/ci workflow (plan-notes 358, 361).**~~ ✅
 **landed 2026-10-19** — evidence in [done.md](done.md) → Phase 6 Task 6.31 (plan-notes 361, 362, 363).
 
-### T91. Check the seven remaining lowering differences against both TypeScript versions → [`plan/T91`](plan/T91/task.md)
+### ~~T91. Check the seven remaining lowering differences against both TypeScript versions~~ → [`plan/T91`](plan/T91/done.md)
 
 ### ~~T72. Speed up the full local test run~~ → [`plan/T72`](plan/T72/done.md)
 
