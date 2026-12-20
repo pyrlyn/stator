@@ -1686,7 +1686,7 @@ export function classDisplayName(
 /** The type of `new P()` for a JavaScript constructor function `P`: TypeScript gives the
  * function's symbol the Class flag in a `.js` file whose body assigns to `this`, with no class
  * declaration behind it. */
-function isFunctionConstructorInstance(type: ts.Type): boolean {
+export function isFunctionConstructorInstance(type: ts.Type): boolean {
   const symbol = type.getSymbol();
   if (symbol === undefined || (symbol.flags & ts.SymbolFlags.Class) === 0) {
     return false;

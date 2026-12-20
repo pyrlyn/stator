@@ -227,6 +227,10 @@ the property is a NAME resolved through the shape table at run time, with a per-
   other dynamic call aborts `STA2006`. An `IndexAccess`/`IndexAssignment` on an object target
   takes a string or number index too, besides step 44b's object key: `js` mode's computed key on
   a fixed shape, read and written by name through the same degrading entry points.
+  JavaScript can replace a function constructor's prototype method or a reflected descriptor
+  callback. Its inferred result stays Unknown through binding and assignment. Addition
+  involving this result can switch between numeric addition and string concatenation,
+  so consumers of the sum must also allow either type.
 - **No pending check follows a dynamic access.** `jsrt_get_prop` allocates nothing and runs no
   user code; `jsrt_set_prop` can grow slot storage — which is why its operands sit in rooted
   frame slots. A nullish receiver is a TypeError; a primitive read answers `undefined`; a

@@ -1320,6 +1320,45 @@ const DYNAMIC_RESULT_OBJECT_STATICS: ReadonlySet<string> = new Set<ObjectStaticM
   'setPrototypeOf',
 ]);
 
+// Track only these aliases. A binding widened for an unrelated checker
+// diagnostic can still hold a statically known function when copied.
+const mutableJsAliases = new WeakSet<ts.Symbol>();
+
+/** A JS constructor's prototype methods and reflected descriptor callbacks can be
+ * replaced without changing the signature TypeScript inferred. A bound copy,
+ * a call through it and aliases of the result share that uncertainty. */
+function mutableJsValue(node: ts.Expression, checker: ts.TypeChecker): boolean {
+  if ((node.flags & ts.NodeFlags.JavaScriptFile) === 0) return false;
+  let current = node;
+  for (;;) {
+    if (ts.isParenthesizedExpression(current) || ts.isCallExpression(current)) {
+      current = current.expression;
+      continue;
+    }
+    // Addition can switch between concatenation and numeric addition if the
+    // replacement changes an operand's type. Other arithmetic coerces to number.
+    if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      return mutableJsValue(current.left, checker) || mutableJsValue(current.right, checker);
+    }
+    if (ts.isIdentifier(current)) {
+      const symbol = checker.getSymbolAtLocation(current);
+      return symbol !== undefined && mutableJsAliases.has(symbol);
+    }
+    if (!ts.isPropertyAccessExpression(current)) return false;
+    const obj = current.expression;
+    if (isFunctionProtoCall(current.name.text, obj, checker)) {
+      current = obj;
+      continue;
+    }
+    const receiver = checker.getTypeAtLocation(obj);
+    return (
+      (frontendTypes.isFunctionConstructorInstance(receiver) &&
+        receiver.getCallSignatures().length === 0) ||
+      frontendTypes.isLibInterface(receiver, 'TypedPropertyDescriptor')
+    );
+  }
+}
+
 function effectiveValueType(
   node: ts.Expression,
   checker: ts.TypeChecker,
@@ -1617,9 +1656,13 @@ function collectDynamicSlotsPass(
       checker.getTypeOfSymbolAtLocation(symbol, declaration),
       checker,
     );
-    if (declared.kind !== 'object') {
+    if (declared.kind === 'unknown') return;
+    if (mutableJsValue(value, checker)) {
+      mutableJsAliases.add(symbol);
+      fqns.add(checker.getFullyQualifiedName(symbol));
       return;
     }
+    if (declared.kind !== 'object') return;
     if (
       !staticallySafeValue(effectiveValueType(value, checker, knownDynamic, knownReturn), declared)
     ) {
@@ -12109,6 +12152,13 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
     frontendTypes.tsTypeToHType(checkerTypeAt(node, checker), checker),
     (name) => bindings.get(typeParameterKey(name)),
   );
+  if (
+    type.kind !== 'unknown' &&
+    (ts.isCallExpression(node) || ts.isBinaryExpression(node)) &&
+    mutableJsValue(node, checker)
+  ) {
+    return hUnknown(false);
+  }
   // A narrowing the compiler does not CHECK is not a fact about the value. `getTypeAtLocation`
   // answers with the checker's narrowed type at this use, but an identifier lowers to its BINDING,
   // and the boundary-check that would reconcile them is only inserted for the three types a tag can
