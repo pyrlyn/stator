@@ -43,6 +43,8 @@ post-v1 and are worked in card order.
 
 **The compiler in Zig on Stator Transpiler (T41).** The Zig compiler replacing `packages/compiler`, on top of Stator Transpiler (`packages/transpiler`).
 
+**Collection verifier parity ([T89](T89/task.md)).** Check the order and number of diagnostics for Map and Set constructors with iterable inputs.
+
 ### Findings: cloud review (2026-10-08)
 
 New bugs, dead code and moves from a read-only Cursor cloud review of `main` at `ccf9818` (agent `bc-00769179-8c19-518a-869c-66b0c6473943`; full report: `cloud/stator.md` in the private `listepo/roadmap` repo). They take ids T20–T26, after T17 (`done.md`); T15, T16, T18 and T19 are left free because the review's source list uses those labels for other stator items. Ordered P0, P1, P2. **confirmed** means seen in the tree or in GitHub Actions logs; **suspected** means plausible but not proven. Line numbers are as of the review. Nothing here is scheduled into a phase yet: to take one, give it Steps and a Check per `plan.md` §15.
