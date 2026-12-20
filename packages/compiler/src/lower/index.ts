@@ -626,7 +626,6 @@ export function lowerProgram(
       for (const specialization of specializations) {
         const declaration = lowerSpecialization(
           specialization,
-          sourceFile,
           checker,
           homeScope(specialization.declaration),
           diagnostics,
@@ -645,7 +644,6 @@ export function lowerProgram(
         }
         const declaration = lowerClassSpecialization(
           specialization,
-          sourceFile,
           checker,
           homeScope(specialization.declaration),
           diagnostics,
@@ -671,7 +669,6 @@ export function lowerProgram(
           const lowered = lowerGenericClassDeclaration(
             node,
             classSpecializations.filter((spec) => spec.declaration === node),
-            sourceFile,
             checker,
             scope,
             diagnostics,
@@ -890,14 +887,7 @@ function lowerStatement(
     // holds several declarations, so they are wrapped flat — the same wrapper static blocks use.
     if (isGenericClass(node)) {
       const mine = currentFileClassSpecs.filter((spec) => spec.declaration === node);
-      const lowered = lowerGenericClassDeclaration(
-        node,
-        mine,
-        sourceFile,
-        checker,
-        bindings,
-        diagnostics,
-      );
+      const lowered = lowerGenericClassDeclaration(node, mine, checker, bindings, diagnostics);
       if (lowered === null) {
         return null;
       }
@@ -10255,11 +10245,11 @@ function substituteMembers(type: HObject, lookup: (name: string) => HType | unde
  * enclosing scope where later statements read them. */
 function lowerClassSpecialization(
   spec: ClassSpecialization,
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
 ): ClassDeclaration | Block | null {
+  const sourceFile = spec.declaration.getSourceFile();
   if (spec.staticsOnly) {
     return lowerClass(spec.declaration, sourceFile, checker, bindings, diagnostics, {
       name: spec.name,
@@ -10290,7 +10280,6 @@ function lowerClassSpecialization(
 function lowerGenericClassDeclaration(
   node: ts.ClassDeclaration,
   mine: readonly ClassSpecialization[],
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
@@ -10305,7 +10294,7 @@ function lowerGenericClassDeclaration(
   const ordered = [carrier, ...mine.filter((item) => !item.staticsOnly)];
   const lowered: (ClassDeclaration | Block)[] = [];
   for (const spec of ordered) {
-    const declaration = lowerClassSpecialization(spec, sourceFile, checker, bindings, diagnostics);
+    const declaration = lowerClassSpecialization(spec, checker, bindings, diagnostics);
     if (declaration === null) {
       return null;
     }
@@ -12032,11 +12021,11 @@ function specializationType(specialization: Specialization, checker: ts.TypeChec
  * as Node prints it) — only the binding it is reached through is mangled. */
 function lowerSpecialization(
   specialization: Specialization,
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
 ): FunctionDeclaration | null {
+  const sourceFile = specialization.declaration.getSourceFile();
   const inner = bindings.child();
   for (const [parameter, type] of specialization.substitution) {
     inner.set(typeParameterKey(parameter), type);

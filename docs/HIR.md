@@ -38,6 +38,10 @@ interface Span {
 
 These are UTF-16 offsets because the TypeScript API uses them; the frontend copies them directly from `ts.Node` without conversion. The `line` field is 1-indexed and is computed once during lowering—the emitter never has to recompute it from source text, so source never leaks below the frontend.
 
+When a module specializes an imported generic function or class, spans in the specialized
+body refer to the source file that declares it. The emitted `#line` directives use that
+file and its line numbers.
+
 ### 1.3 Expressions and statements
 
 Expressions produce values; statements do not. An expression-statement wraps an expression and discards its value.
