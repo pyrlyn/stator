@@ -16,6 +16,8 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ### Card groups
 
+**Inference parity ([T91](T91/task.md)).** Compare JavaScript inference with the two pinned TypeScript versions.
+
 **Full local test throughput ([T72](T72/done.md)).** Creator-directed optimization of the
 complete local test run, preserving every fixture and comparison; uses the existing process
 sharding and records before/after timings.
