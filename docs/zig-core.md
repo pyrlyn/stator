@@ -97,7 +97,9 @@ bundler. It shares the [adapter and vendor planner](BUNDLER.md#5-the-api) with t
 CLI. The planner currently uses the TypeScript API to find import bindings and rewrite Node
 locations. The bridge transfers rewritten sources, input paths and source map segments only.
 Stator Transpiler resolves the virtual files, checks the new graph and supplies the Zig gate
-and lowerer. Plain graphs, TypeScript mode and `--bundler=none` do not need the bridge.
+and lowerer. Both CLIs report a global `new Proxy()` in JS package code as
+[`STA1203`](DIAGNOSTICS.md) at the original source location. A local constructor named
+`Proxy` follows ordinary name resolution. Plain graphs, TypeScript mode and `--bundler=none` do not need the bridge.
 
 The internal `lower` command now defaults to Vite in JS mode, as `build` and `explain` do.
 `dump-program` continues to compare the unbundled graph. Run
