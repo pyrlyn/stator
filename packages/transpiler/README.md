@@ -29,6 +29,10 @@ The PGO binary is optimized for the build machine. Training is a one-time build 
 
 `check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`; invalid booleans report `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored.
 
+## JavaScript type inference
+
+- When choosing between function expressions with `?:` or `||`, the checker detects recursive return inference. Under `noImplicitAny` it reports the cycle instead of assuming the fallback's return type.
+
 ## Performance
 
 A two-file project, `tests/fixtures/function-body-across-files`, at default threads. Medians of 150 interleaved rounds on an Apple M3 Max:
