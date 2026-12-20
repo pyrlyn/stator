@@ -18,7 +18,7 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 **Inference parity ([T91](T91/done.md)).** Three JavaScript inference fixes and four differences between the pinned TypeScript versions.
 
-**Lowering reference ([T92](T92/task.md)).** Check constructor and common type inference against the Stator compiler.
+**Lowering reference ([T92](T92/done.md)).** Use TypeScript 6.0.3 as the reference for JavaScript constructors and equivalent types.
 
 **Full local test throughput ([T72](T72/done.md)).** Creator-directed optimization of the
 complete local test run, preserving every fixture and comparison; uses the existing process

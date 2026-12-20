@@ -905,7 +905,7 @@ recording retain their in-process behavior. `STATOR_TEST_JOBS=1` disables automa
 
 ### ~~T75. Bench regression coverage: more programs, a per-program gate, both modes~~ → [`plan/T75`](plan/T75/done.md)
 
-### T92. Unify the lowering reference for JavaScript constructors and equivalent types → [`plan/T92`](plan/T92/task.md)
+### ~~T92. Unify the lowering reference for JavaScript constructors and equivalent types~~ → [`plan/T92`](plan/T92/done.md)
 
 ### ~~T77. Fix reproducible build, benchmark and local CI failures~~ → [`plan/T77`](plan/T77/done.md)
 
