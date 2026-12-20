@@ -1453,6 +1453,7 @@ pub const Binder = struct {
                 if (d.callee.data == .import_kw and d.args.len > 0) b.moduleSpec(d.args[0]);
                 // tsc reads a JavaScript file's `require` as an import when collecting its modules.
                 if (isRequireCall(d) and ast.isJsFile(b.file.path)) b.moduleSpec(d.args[0]);
+                if (isDefineProperty(d) and ast.isJsFile(b.file.path)) b.bindDefinedProperty(n);
                 const saved = b.enterChain(n);
                 const inlined = stripParens(d.callee).data == .func and !d.optional;
                 if (!inlined) {
@@ -1679,9 +1680,22 @@ pub const Binder = struct {
         };
         if (right.data == .object_lit and std.mem.eql(u8, name, "prototype")) return;
         if (chainedValue(right).data == .void_expr) return;
+        b.declareExpando(target, left, name);
+    }
+
+    fn bindDefinedProperty(b: *Binder, n: *Node) void {
+        const args = n.data.call.args;
+        if (args.len != 3 or args[2].data != .object_lit) return;
+        switch (args[1].data) {
+            .string_lit, .numeric_lit, .no_subst_template => b.declareExpando(stripParens(args[0]), n, b.propName(args[1]).?),
+            else => {},
+        }
+    }
+
+    fn declareExpando(b: *Binder, target: *Node, site: *Node, name: []const u8) void {
         const s = b.expandoOwner(target) orelse return;
         if (s.exports == null) s.exports = b.table();
-        _ = b.declare(s.exports.?, s, left, name, F.property | F.assignment, F.none, null);
+        _ = b.declare(s.exports.?, s, site, name, F.property | F.assignment, F.none, null);
     }
 
     /// `f[KEY] = 1`: only the checker can tell what name a constant holds.
@@ -1988,10 +2002,15 @@ fn scanCommonJs(seen: *bool, n: *Node) void {
 
 /// `Object.defineProperty(exports, ...)` exports as surely as an assignment does.
 fn isDefineExports(x: anytype) bool {
-    if (x.args.len == 0 or x.callee.data != .prop_access) return false;
-    const callee = x.callee.data.prop_access;
+    if (x.args.len == 0 or !isDefineProperty(x)) return false;
     const target = stripParens(x.args[0]);
-    return isNamed(callee.expr, "Object") and isNamed(callee.name, "defineProperty") and (isNamed(target, "exports") or isModuleExports(target));
+    return isNamed(target, "exports") or isModuleExports(target);
+}
+
+fn isDefineProperty(x: anytype) bool {
+    if (x.callee.data != .prop_access) return false;
+    const callee = x.callee.data.prop_access;
+    return isNamed(callee.expr, "Object") and isNamed(callee.name, "defineProperty");
 }
 
 fn isNamed(n: *const Node, name: []const u8) bool {

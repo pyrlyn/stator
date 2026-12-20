@@ -50,6 +50,10 @@ The stages talk to the oracle through a JSON dump of the HIR: `packages/tests/zi
 writes the TypeScript compiler's HIR after lowering and after the passes, and `src/hir/json.zig`
 reads it. The format is in `packages/tests/zigdiff/HIR-JSON.md`.
 
+A JavaScript getter can return a known type while the copy exposed by
+`Object.getOwnPropertyDescriptors` can be replaced. Zig lowering keeps the result
+of calling that copy dynamic, including through local aliases and addition.
+
 ## Build, run, test
 
 ```sh

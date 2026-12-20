@@ -5063,7 +5063,7 @@ fn isLiteralish(t: *Type) bool {
     };
 }
 
-fn propNameNode(p: *Node) *Node {
+pub fn propNameNode(p: *Node) *Node {
     return switch (p.data) {
         .property_assign => |x| x.name,
         .shorthand_assign => |x| x.name,

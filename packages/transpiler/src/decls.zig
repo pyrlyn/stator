@@ -1989,6 +1989,7 @@ fn typeOfSymbolWorker(c: *Checker, s: *Symbol) *Type {
             break :blk if (x.question) addMissing(c, t) else t;
         },
         .func => valueObject(c, s),
+        .call => expandoType(c, s),
         .prop_access, .elem_access => if (binder.isThisAssignment(d)) thisPropertyType(c, s) else expandoType(c, s),
         .export_assign => |x| expr.widenInit(c, x.expr, expr.checkSilent(c, x.expr), true),
         else => c.t_err,
@@ -2113,10 +2114,36 @@ fn findThisRead(ctx: *ThisRead, n: *Node) void {
 fn expandoType(c: *Checker, s: *Symbol) *Type {
     var parts = c.newList(*Type);
     for (s.decls) |left| {
+        if (left.data == .call) {
+            const descriptor = expr.checkSilent(c, left.data.call.args[2]);
+            parts.append(c.a, descriptorType(c, descriptor)) catch oom();
+            continue;
+        }
         const value = left.parent.?.data.binary.right;
         parts.append(c.a, expr.widenInit(c, value, expr.checkSilent(c, value), false)) catch oom();
     }
     return c.getUnion(parts.items);
+}
+
+/// Accessors with a setter and writable data properties allow assignment.
+/// A spread or a dynamic flag cannot prove the property is read-only.
+fn readonlyDescriptor(c: *Checker, descriptor: *Node) bool {
+    for (descriptor.data.object_lit.props) |member| {
+        const key = expr.propNameOf(c, expr.propNameNode(member)) orelse return false;
+        if (std.mem.eql(u8, key, "set")) return false;
+        if (std.mem.eql(u8, key, "writable")) {
+            if (member.data != .property_assign or binder.stripParens(member.data.property_assign.value).data != .false_lit) return false;
+        }
+    }
+    return true;
+}
+
+fn descriptorType(c: *Checker, descriptor: *Type) *Type {
+    if (getProp(c, descriptor, "value")) |value| return propType(c, value);
+    const getter = getProp(c, descriptor, "get") orelse return c.t_any;
+    const sigs = callSigs(c, propType(c, getter));
+    if (sigs.len != 1) return c.t_any;
+    return returnOf(c, sigs[0]);
 }
 
 pub fn addOptional(c: *Checker, t: *Type) *Type {
@@ -2906,7 +2933,7 @@ fn propFromSymbol(c: *Checker, s: *Symbol, owner: ?*Type) *Prop {
     var abstract = false;
     var is_static = false;
     if (getterOf(s) orelse d) |n| {
-        readonly = n.mods.readonly;
+        readonly = n.mods.readonly or (n.data == .call and s.flags & F.assignment != 0 and readonlyDescriptor(c, n.data.call.args[2]));
         private = n.mods.private;
         protected = n.mods.protected;
         abstract = n.mods.abstract;
