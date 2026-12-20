@@ -77,5 +77,7 @@ function inspectTemplate(strings: TemplateStringsArray): void {
   console.log(strings.raw);
   console.log(Object.isFrozen(strings));
   console.log(Object.isFrozen(strings.raw));
+  console.log(Object.getOwnPropertyDescriptor(strings, 'raw'));
+  console.log(String.raw(strings));
 }
 inspectTemplate`a\n`;

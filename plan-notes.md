@@ -15401,3 +15401,14 @@ The computed fixture also checks that throwing key conversion stops lookup.
 Both binaries ran a getter named by the fallback empty string after the throw
 until the shared property read checked the pending exception. Named calls
 still use their inline cache. Computed reads use the evaluated key each time.
+
+### T88 follow-up. String.raw and template property descriptors (#391)
+
+At 0c4f2ba8 both JS CLIs refused the String.raw tag with STA1214. Reading
+`Object.getOwnPropertyDescriptor(strings, 'raw').enumerable` reached
+STA4084 in Object.hasOwn on the array. Node 26.7.0 prints false.
+Both compilers now use the ambient String closure and its raw method.
+The descriptor reads the existing slot directly. The plural descriptor
+fixture also exposed a lifetime bug. The new object's shape retained a key
+after its temporary buffer was freed. Stored keys now use jsrt_shape_key
+and the result, key list and current descriptor stay rooted during assembly.

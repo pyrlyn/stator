@@ -79,6 +79,7 @@ fn dynamicSymbolName(l: *Lower, node: *Node) ?*c.Symbol {
 pub fn typeAt(l: *Lower, node: *Node, b: *Scope) *const HType {
     const is_function_declaration = node.data == .func and node.data.func.kind == .decl;
     if (node.data == .identifier or node.data == .param or is_function_declaration) {
+        if (gate_globals.isStringRawReceiver(l.g, node)) return c.hUnknown(false);
         if (node.data == .identifier and assign.isUnresolvableIdentifier(l, node, b)) return c.hUnknown(false);
         if (l.has_runtime_dynamic_symbols) {
             if (dynamicSymbolName(l, node)) |symbol| {

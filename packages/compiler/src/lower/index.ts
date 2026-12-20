@@ -7754,10 +7754,10 @@ function lowerExpression(
         };
       }
 
-      // `String.fromCharCode(...codes)` (plan.md §8 step 19): the one `String` namespace call.
+      // `String.fromCharCode(...codes)` (plan.md §8 step 19) uses a dedicated intrinsic.
       // Variadic in the source and variadic in the node — the arguments lower left to right
       // through the shared global prologue, and the emitter passes the count the runtime
-      // iterates. The gate proved the name; anything else on `String` never reaches here.
+      // iterates. The gate proved the name.
       if (staticCall(isGlobalString, STRING_STATICS)) {
         const prologue = globalPrologue();
         if (prologue === null) {
@@ -12090,6 +12090,7 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
     // An expando namespace has a checker shape, but its runtime read throws instead of producing
     // an object with that layout. Property consumers must agree with the reference-error's type.
     // Parameters skip this: the test names an identifier position, and a parameter has none.
+    if (frontendTypes.isStringRawReceiver(node, checker)) return hUnknown(false);
     if (ts.isIdentifier(node) && isUnresolvableIdentifier(node, checker, bindings)) {
       return hUnknown(false);
     }

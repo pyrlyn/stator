@@ -65,6 +65,13 @@ jsrt_value jsrt_builtin_ctor(const char *name) {
   }
   if (ctor_cache[i] == 0) {
     ctor_cache[i] = jsrt_bound_method(JSRT_UNDEFINED, (uint32_t)i, ctor_call, 1, BUILTIN_NAMES[i]);
+    if (strcmp(name, "String") == 0) {
+      JSRT_FRAME(2);
+      JSRT_LOCAL(0) = ctor_cache[i];
+      JSRT_LOCAL(1) = jsrt_closure_new(jsrt_string_raw, 1, "raw", NULL, false);
+      jsrt_set_prop(JSRT_LOCAL(0), "raw", JSRT_LOCAL(1), NULL);
+      JSRT_FRAME_POP();
+    }
   }
   return ctor_cache[i];
 }
@@ -424,7 +431,7 @@ jsrt_value jsrt_function_bind_method(jsrt_value fn) {
 static jsrt_value builtin_has_own(jsrt_value self, jsrt_value key) {
   const jsrt_value name = jsrt_is(key, JSRT_TAG_STRING) ? key : jsrt_to_string(key);
   if (jsrt_is(self, JSRT_TAG_ARRAY) || jsrt_is(self, JSRT_TAG_STRING)) {
-    const jsrt_value keys = jsrt_object_keys(self);
+    const jsrt_value keys = jsrt_object_get_own_property_names(self);
     const JSRTArray *list = jsrt_as_array(keys);
     char *text = jsrt_shape_key_ephemeral(name);
     bool found = strcmp(text, "length") == 0;

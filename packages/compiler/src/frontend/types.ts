@@ -1740,7 +1740,11 @@ export function isFunctionValueMember(
     return false;
   }
   if (declaredOnlyInDeclarationFiles(checker.getSymbolAtLocation(receiver))) {
-    return false;
+    return (
+      name === 'name' &&
+      ts.isPropertyAccessExpression(receiver) &&
+      isStringRawReceiver(receiver.expression, checker)
+    );
   }
   if (name === 'prototype' || name === 'name') {
     return true;
@@ -2499,4 +2503,15 @@ export function invalidTemplateEscape(part: ts.TemplateLiteralLikeNode): boolean
   const token = part as ts.TemplateLiteralLikeNode & { readonly templateFlags?: number };
   const flags = ts.TokenFlags as typeof ts.TokenFlags & { readonly ContainsInvalidEscape: number };
   return ((token.templateFlags ?? 0) & flags.ContainsInvalidEscape) !== 0;
+}
+
+/** The ambient String is a runtime closure when a tag or a read selects its raw method. */
+export function isStringRawReceiver(node: ts.Node, checker: ts.TypeChecker): boolean {
+  if (!ts.isIdentifier(node) || node.text !== 'String') return false;
+  const access = node.parent;
+  if (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) return false;
+  if (access.expression !== node || !isGlobalNamed(node, checker, 'String')) return false;
+  return ts.isPropertyAccessExpression(access)
+    ? access.name.text === 'raw'
+    : elementStaticKey(access.argumentExpression, checker) === 'raw';
 }

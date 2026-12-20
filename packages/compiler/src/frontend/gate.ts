@@ -3153,12 +3153,10 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       return { kind: 'accept' };
     }
     // The `String` namespace call (plan.md §8 step 19): `String.fromCharCode(...codes)` lands
-    // with any count — the node is variadic and the runtime coerces each argument — while any
-    // other member is deferred BY NAME, so a named built-in is never answered by the catch-all
-    // below. `String(x)` the converter is a different surface (the global-as-function) and is
-    // not decided here.
+    // with any count. The raw method uses the ordinary dynamic call path in JS.
     if (isGlobalString(callee.expression, typeChecker)) {
       const method = callee.name.text;
+      if (mode === 'js' && method === 'raw') return { kind: 'accept' };
       if (!Object.hasOwn(STRING_STATICS, method)) {
         return notYet(`String.${method} is not yet supported`, 5);
       }
@@ -6329,11 +6327,11 @@ function gateMemberAccess(
     return notYet(`JSON.${member} is not yet supported`, 5);
   }
 
-  // The `String` namespace follows the same rules: `fromCharCode` exists only as a callee
-  // (there is no function value to bind), and any other member is deferred by name rather
-  // than by the catch-all below.
+  // String.raw is an own closure on the interned constructor. String.fromCharCode
+  // remains a callee-only intrinsic.
   if (isGlobalString(access.expression, checker)) {
     const member = access.name.text;
+    if (mode === 'js' && member === 'raw') return { kind: 'accept' };
     if (Object.hasOwn(STRING_STATICS, member)) {
       return calleeOnlyMember(access, `String.${member}`);
     }
@@ -6695,6 +6693,8 @@ function gateElementAccess(
   checker: ts.TypeChecker,
   mode: Mode,
 ): GateResult {
+  if (mode === 'js' && frontendTypes.isStringRawReceiver(access.expression, checker))
+    return { kind: 'accept' };
   if (mode === 'js' && frontendTypes.isTemplateTag(access)) {
     if (access.expression.kind === ts.SyntaxKind.SuperKeyword) {
       const owner = frontendTypes.staticThisClass(access);
@@ -7358,6 +7358,7 @@ export function builtinValueOf(
   checker: ts.TypeChecker,
 ): BuiltinValue | undefined {
   if (ts.isIdentifier(node)) {
+    if (frontendTypes.isStringRawReceiver(node, checker)) return { row: '%ctor', name: node.text };
     return BUILTIN_VALUE_NAMES.has(node.text) &&
       isGlobalNamed(node, checker, node.text) &&
       isPlainValuePosition(node)

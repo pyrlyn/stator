@@ -437,8 +437,20 @@ CRLF to LF. The ordinary array trace visits the slot, keeping both arrays live.
 
 The runtime marks just these two arrays with `template_frozen` after installing
 the slot. Indexed and named writes and mutating array operations reject changes
-with `TypeError` under Stator's strict write policy. General array freezing and
-reflection on property descriptors are outside this contract. The call reads
+with `TypeError` under Stator's strict write policy. Both descriptor APIs return
+the original frozen raw array as the value of the cooked array's own `raw`
+property. Its writable, enumerable and configurable flags are false. Only
+`Object.getOwnPropertyNames` includes `length` and `raw` alongside the indices
+when compared with `Object.keys`. The raw array itself has no `raw` property.
+
+In JS, `String.raw` is a function on the builtin String constructor. A tag, a
+direct call and a saved reference share the same implementation. It reads
+`template.raw` and its array-like length once. Each segment and intervening
+substitution is converted in order. A missing substitution contributes nothing,
+excess arguments are ignored after evaluation and a throw stops subsequent
+reads. A nullish template or raw value raises TypeError at runtime.
+
+The call reads
 the tag before evaluating substitutions left to right, preserving the receiver
 for named and computed methods. Substitutions keep their values without string conversion.
 
@@ -1272,9 +1284,9 @@ load on it. No conversion can bridge that (a slot cannot hold "call this on read
 refuses an accessor literal in a position typed as a fixed shape rather than emitting a program
 that reads a raw slot word back as a number. **Implemented 2026-09-04; plan-notes 192.**
 
-**Deliberately not here, and it has an owner.** Property attributes (`enumerable`, `configurable`,
-`writable`), `Object.defineProperty` and `getOwnPropertyDescriptor` are Phase 8's descriptor
-surface. A `JSRTAccessorCell` is two function values, not a property descriptor, and the gap is the
+General enforcement of arbitrary property attributes remains outside this
+subset. The descriptor APIs synthesize flags for supported layouts, including
+the frozen template properties in §4.4. A `JSRTAccessorCell` is two function values, not a property descriptor, and the gap is the
 point: this pair answers "which function runs", never "what may be done to the property".
 
 ## 4.16 A method used as a value is the method's own closure — there is no bound closure (Phase 5 step 12e)

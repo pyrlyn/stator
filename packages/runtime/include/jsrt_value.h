@@ -1516,6 +1516,7 @@ typedef struct JSRTArray {
  * already-boxed value because the header is reachable only through it. */
 jsrt_value jsrt_array_new(uint32_t count, const jsrt_value *items);
 jsrt_value jsrt_template_object(jsrt_value cooked, jsrt_value raw);
+jsrt_value jsrt_string_raw(uint32_t argc, const jsrt_value *argv, JSRTEnv *env);
 bool jsrt_array_writable(const JSRTArray *a);
 
 /* The element-slot state of an absent index: undefined's tag with a payload no `undefined` VALUE

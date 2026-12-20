@@ -88,7 +88,7 @@ Each one is a reduced program, checked against open issues before it was filed. 
 | [#388](https://github.com/pyrlyn/stator/issues/388) | Property assignment and method calls on ordinary objects (1235 method calls, 194 assignments) |
 | [#389](https://github.com/pyrlyn/stator/issues/389) | `delete` on a static shape (STA1205 ×28) |
 | [#390](https://github.com/pyrlyn/stator/issues/390) | `import()` with a computed specifier (STA1207 ×1) |
-| [#391](https://github.com/pyrlyn/stator/issues/391) | Tagged templates (317 in this snapshot). T88 covers functions, named and computed methods, and class `super` tags in JS mode. Bundle count not remeasured. |
+| [#391](https://github.com/pyrlyn/stator/issues/391) | Tagged templates (317 in this snapshot). T88 covers functions, named and computed methods, class `super` tags, `String.raw` and the template’s `raw` descriptor in JS mode. Bundle count not remeasured. |
 | [#392](https://github.com/pyrlyn/stator/issues/392) | `arguments` inside a function, reported as the global `arguments` |
 | [#393](https://github.com/pyrlyn/stator/issues/393) | `node:` modules with no file under `packages/node` |
 | [#394](https://github.com/pyrlyn/stator/issues/394) | Missing members of modules that do have a file (`randomUUID`, `allocUnsafe`, …) |

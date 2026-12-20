@@ -672,7 +672,10 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 Each JavaScript tag receives one frozen template object per source site,
 followed by the substitutions in order. A method tag reads its key and
 callable once before those substitutions. Class `super` lookup begins at the
-lexical parent and forwards the actual receiver. See docs/VALUE.md §4.4.
+lexical parent and forwards the actual receiver. In JS, `String.raw` reads the
+raw segments and interleaves substitutions with string conversion. The template
+object's own `raw` data property is non-writable, non-enumerable and
+non-configurable. See docs/VALUE.md §4.4.
 
 ---
 

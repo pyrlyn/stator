@@ -60,6 +60,17 @@ test('the emitter writes the non-closure check before a dyn-method-call (plan-no
   );
 });
 
+test('a locally bound String keeps its own raw tag', () => {
+  const source = 'function apply(String) { return String.raw`local`; }';
+  const { module, diagnostics } = lowerSource(source, '/test.js');
+  assert.deepEqual(diagnostics, []);
+  const calls = hirNodes(module).filter((n) => n.kind === 'global-call');
+  assert.deepEqual(
+    calls.map((n) => 'name' in n && n.name),
+    ['%template'],
+  );
+});
+
 test('a computed tag evaluates one key and retains the lexical super lookup origin', () => {
   const source = [
     'class B { tag(parts) { return parts; } }',

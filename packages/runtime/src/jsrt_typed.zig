@@ -264,7 +264,7 @@ export fn jsrt_arraybuffer_slice(buffer: Value, start: Value, end: Value) Value 
 /// The element at `i` of an array-like source, converted: ToNumber, then ToUint8 by the caller.
 /// A string answers its code unit as a one-unit string (`new Uint8Array("12")` is a length, but
 /// `set("12")` reads the characters), an array its element, anything else its property.
-fn elementOf(source: Value, i: usize) Value {
+pub fn elementOf(source: Value, i: usize) Value {
     if (c.jsrt_is(source, c.JSRT_TAG_ARRAY)) {
         const a = c.jsrt_as_array(source);
         return if (i < a.*.length) c.jsrt_unhole(a.*.elements[i]) else undefined_value;
@@ -279,7 +279,7 @@ fn elementOf(source: Value, i: usize) Value {
 }
 
 /// The length of an array-like source; null when reading or converting it threw.
-fn lengthOf(source: Value) ?usize {
+pub fn lengthOf(source: Value) ?usize {
     if (c.jsrt_is(source, c.JSRT_TAG_ARRAY)) return c.jsrt_as_array(source).*.length;
     if (c.jsrt_is(source, c.JSRT_TAG_STRING)) return c.jsrt_string_length(source);
     const len = c.jsrt_get_prop(source, "length", null);

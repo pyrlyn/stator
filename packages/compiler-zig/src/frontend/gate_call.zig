@@ -374,6 +374,7 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
     if (globals.isGlobalDate(g, receiver)) return gateDateStatic(g, name, args);
     if (globals.isGlobalPromise(g, receiver)) return gatePromiseStatic(g, name, args);
     if (globals.isGlobalString(g, receiver)) {
+        if (g.mode == .js and eql(name, "raw")) return accept;
         if (!eql(name, "fromCharCode")) return g.notYet(g.fmt("String.{s} is not yet supported", .{name}), 5);
         if (hasSpread(args)) return g.notYet("a spread argument to String.fromCharCode is not yet supported", 5);
         return accept;

@@ -238,6 +238,7 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         return g.notYet(g.fmt("JSON.{s} is not yet supported", .{name}), 5);
     }
     if (globals.isGlobalString(g, receiver)) {
+        if (g.mode == .js and eql(name, "raw")) return accept;
         if (eql(name, "fromCharCode")) return globals.calleeOnlyMember(g, access, g.fmt("String.{s}", .{name}));
         return g.notYet(g.fmt("String.{s} is not yet supported", .{name}), 5);
     }
@@ -387,6 +388,7 @@ fn gateShapeMember(g: *Gate, access: *Node, name: []const u8, is_callee: bool) R
 
 pub fn gateElementAccess(g: *Gate, access: *Node) Result {
     const x = access.data.elem_access;
+    if (g.mode == .js and globals.isStringRawReceiver(g, x.expr)) return accept;
     if (g.mode == .js and api.isTemplateTag(access)) {
         if (x.expr.data == .super_expr) {
             const owner = types.staticThisClass(access);
