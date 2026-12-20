@@ -20,7 +20,7 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 complete local test run, preserving every fixture and comparison; uses the existing process
 sharding and records before/after timings.
 
-**Arguments parity ([T80](T80/task.md)).** Check the JS call frame, function signatures
+**Arguments parity ([T80](T80/done.md)).** Check the JS call frame, function signatures
 and verifier diagnostics across the two compilers.
 
 **The 2026-10-24 roadmap/ideas sweep (T27–T35).**
