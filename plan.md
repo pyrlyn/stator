@@ -905,7 +905,7 @@ recording retain their in-process behavior. `STATOR_TEST_JOBS=1` disables automa
 
 ### ~~T77. Fix reproducible build, benchmark and local CI failures~~ → [`plan/T77`](plan/T77/done.md)
 
-### T89. Align collection constructor verification across compilers → [`plan/T89`](plan/T89/task.md)
+### ~~T89. Align collection constructor verification across compilers~~ → [`plan/T89`](plan/T89/done.md)
 
 **Standing decision — Bun is not a test runner (2026-09-14, plan-notes 241).** Measured on this host (Bun 1.3.14 vs pinned Node 26.x): subset −5%, spawn-heavy unit −37%, in-process parity — while adopting it silently redefines the oracle (`process.execPath`), breaks the lcov pipeline (Node-only flags), and weakens the `erasableSyntaxOnly` runtime guard (Bun transpiles what Node type-stripping refuses). Reopen only with new measured evidence per §15.4. Task 6.5 is the prerequisite that keeps the question askable.
 

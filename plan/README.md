@@ -43,7 +43,7 @@ post-v1 and are worked in card order.
 
 **The compiler in Zig on Stator Transpiler (T41).** The Zig compiler replacing `packages/compiler`, on top of Stator Transpiler (`packages/transpiler`).
 
-**Collection verifier parity ([T89](T89/task.md)).** Check the order and number of diagnostics for Map and Set constructors with iterable inputs.
+**Collection verifier parity ([T89](T89/done.md)).** Check the order and number of diagnostics for Map and Set constructors with iterable inputs.
 
 ### Findings: cloud review (2026-10-08)
 
