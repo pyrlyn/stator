@@ -122,8 +122,6 @@ fn compilerOptions(mode: Mode) project.Options {
         .strict = true,
         // ts mode's `any` is a refusal; js mode's untyped code is what it is for.
         .noImplicitAny = is_ts,
-        // The oracle is tsc 6, and js mode's `let x;` is flow-typed there.
-        .jsVariablesFollowFlow = true,
         .noImplicitThis = is_ts,
         .noImplicitOverride = is_ts,
         .noFallthroughCasesInSwitch = is_ts,
@@ -167,6 +165,7 @@ pub fn load(a: Allocator, io: Io, tp: *pool.ThreadPool, request: Request) Loaded
     config.* = .{
         .root = fspath.dirname(request.entry) orelse "/",
         .options = compilerOptions(request.mode),
+        .typescript6_inference = true,
         .files = roots.items,
         .paths = pathMappings(a, request),
         .paths_base = "/",

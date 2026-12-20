@@ -50,9 +50,15 @@ The stages talk to the oracle through a JSON dump of the HIR: `packages/tests/zi
 writes the TypeScript compiler's HIR after lowering and after the passes, and `src/hir/json.zig`
 reads it. The format is in `packages/tests/zigdiff/HIR-JSON.md`.
 
-A JavaScript getter can return a known type while the copy exposed by
-`Object.getOwnPropertyDescriptors` can be replaced. Zig lowering keeps the result
-of calling that copy dynamic, including through local aliases and addition.
+Both compilers use TypeScript 6.0.3 as the lowering reference (T41). Stator enables
+`Config.typescript6_inference` when it loads a program. Standalone Stator Transpiler
+checks still target TypeScript 7.0.2.
+
+In JavaScript, assigning to `this.x` inside an ordinary function or to `F.prototype.x`
+gives the function an instance type alongside its call signature. The instance stays
+dynamic in HIR because it has no fixed class layout. A JS prototype method or a getter
+copied by `Object.getOwnPropertyDescriptors` can be replaced. Zig lowering keeps the
+result of calling either dynamic through local aliases and addition.
 
 ## Build, run, test
 
