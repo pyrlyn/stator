@@ -1511,7 +1511,7 @@ compiles from.
 
 ### ~~T12.2. `packages/vite-stator`: the default integration~~ → [`plan/T12.2`](plan/T12.2/done.md)
 
-### T93. Resolve the twelve Zig lowering refusals → [`plan/T93`](plan/T93/task.md)
+### ~~T93. Resolve the twelve Zig lowering refusals~~ → [`plan/T93`](plan/T93/done.md)
 
 ### T12.3. `packages/compiler`: Rolldown's output compiles → [`plan/T12.3`](plan/T12.3/task.md)
 

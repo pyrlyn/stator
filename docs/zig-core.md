@@ -80,19 +80,22 @@ lowering counts. Run `pnpm run test:zigdiff --filter=synthetic/folds` to inspect
 
 ## Where it stands
 
-Over `packages/tests/subset` and `packages/tests/golden`, as ratcheted in
-`packages/tests/typediff/baseline.json` and `packages/tests/zigdiff/baseline.json`; the CLI row has no
-ratchet file and is the last `cli.ts` run on the T41 branch:
+The [T93 run](../plan/T93/done.md) compared 1,633 fixtures with the TypeScript compiler.
+These are the results on the T93 branch with T87. The checked-in ratchet thresholds are
+in `packages/tests/zigdiff/baseline.json`.
 
 | Stage | Result |
 | --- | --- |
-| Types (`typediff`, 736 fixtures) | 36886/36886 expression types identical, 0 degraded |
-| Gate | 1483/1520 identical; the rest are Stator Transpiler checks not yet reported (STA0012), JSDoc and bundler cases |
-| Lower | 1139/1161 identical, 11 different, 11 refused (bundler and package paths) |
-| Verifier | 4642/4642 |
-| Passes | 1161/1161 |
-| Codegen | 1160/1160 byte-identical; the golden programs built from Zig-emitted C match Node |
-| CLI | 595/609 cases identical: 12 need TS2882 in Stator Transpiler, 2 are `--emit-header` |
+| Gate | 1,610/1,632 identical, 22 different |
+| Lower | 1,256/1,270 identical, 14 different, 0 refused |
+| Verifier | 5,079/5,082 identical |
+| Passes | 1,271/1,271 identical, including the hand-built fold probe |
+| Codegen | 1,270/1,270 byte-identical |
+| CLI, bundle group | 9/9 identical |
+
+The separate expression-type comparison is tracked by `packages/tests/typediff/baseline.json`.
+The full CLI comparison has no ratchet file. The earlier T41 run matched 595/609 cases,
+with 12 TS2882 cases and two `--emit-header` cases outstanding.
 
 ## JavaScript packages
 
