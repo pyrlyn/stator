@@ -20,3 +20,8 @@ for (const name of names) {
   }
 }
 console.log(import.meta.url.endsWith('/node_module.js'), typeof import.meta.dirname);
+
+const original = path.basename;
+path.basename = () => 'replaced';
+console.log(path.basename('/a/b.txt'));
+path.basename = original;

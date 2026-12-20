@@ -549,7 +549,9 @@ written. Packages are bundled either way. With `--node` in `js` mode the bundle'
 build time and nothing is left to load. An ES module gets the same `require` from
 `createRequire(import.meta.url)`. A free `require`, `module.exports` or `exports` that still
 reaches the gate under `--node` (beside ES-module syntax, or under `--bundler=none`) is `STA1110`,
-as in Node, where an ES module has none of them. `require` is a plain function: `require.resolve`,
+as in Node, where an ES module has none of them. A local JavaScript `require('path')` reads
+members from the object the call returned, including any subsequent replacements. A named
+ES import still reads its export. `require` is a plain function: `require.resolve`,
 `require.cache` and `require.main` are absent (a function with properties is not-yet).
 
 **`__filename`, `__dirname` and `import.meta`** (decided 2026-10-02, plan-notes 312; landed in
