@@ -32,6 +32,7 @@ The PGO binary is optimized for the build machine. Training is a one-time build 
 ## JavaScript type inference
 
 - When choosing between function expressions with `?:` or `||`, the checker detects recursive return inference. Under `noImplicitAny` it reports the cycle instead of assuming the fallback's return type.
+- On JavaScript function declarations, consecutive JSDoc `@overload` blocks with typed parameters and returns supply the public signatures in source order. The implementation annotation types the body.
 
 ## Performance
 

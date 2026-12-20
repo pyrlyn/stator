@@ -2705,6 +2705,10 @@ pub fn sigsOfSymbol(c: *Checker, s: *Symbol, want_ctor: bool) []*Sig {
             const prev = s.decls[i - 1];
             if (prev.data == .func and prev.parent == d.parent and prev.data.func.kind == f.kind and (prev.data.func.body == null or isNextTo(c, prev, d))) continue;
         }
+        if (f.jsdoc_overloads.len != 0) {
+            for (f.jsdoc_overloads) |sig| out.append(c.a, sigOfDecl(c, sig)) catch oom();
+            continue;
+        }
         out.append(c.a, sigOfDecl(c, d)) catch oom();
     }
     cache.put(c.a, s, out.items) catch oom();

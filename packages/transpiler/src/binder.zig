@@ -702,6 +702,7 @@ pub const Binder = struct {
 
     fn bindFunc(b: *Binder, n: *Node) void {
         const f = n.data.func;
+        for (f.jsdoc_overloads) |sig| b.bind(sig);
         const owner = n.parent;
         switch (f.kind) {
             .decl => {
