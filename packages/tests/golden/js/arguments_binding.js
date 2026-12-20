@@ -24,3 +24,12 @@ function withReceiver() {
   console.log(this.id, arguments[0], arguments[uint32Max]);
 }
 withReceiver.call({ id: "receiver" }, 21);
+
+function missing() {
+  return arguments[0] === undefined;
+}
+function invoke() {
+  console.log(count(), missing());
+}
+invoke(7, 8);
+console.log(count(), missing());
