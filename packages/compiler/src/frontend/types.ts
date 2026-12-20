@@ -1683,6 +1683,11 @@ export function classDisplayName(
   return isDefaultExportDeclaration(node) ? DEFAULT_EXPORT_BINDING : undefined;
 }
 
+/** The parser marks both the source file and its nodes, including in-memory sources. */
+export function isJavaScriptNode(node: ts.Node): boolean {
+  return (node.flags & ts.NodeFlags.JavaScriptFile) !== 0;
+}
+
 /** The type of `new P()` for a JavaScript constructor function `P`: TypeScript gives the
  * function's symbol the Class flag in a `.js` file whose body assigns to `this`, with no class
  * declaration behind it. */

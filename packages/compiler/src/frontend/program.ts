@@ -17,7 +17,7 @@ import {
   nodePathMapping,
 } from './node.ts';
 import { classifyStdSpecifier, type StdSpecifier, stdPathMapping } from './std.ts';
-import { evalVisibleDeclarations, isDirectEval, tsTypeToHType } from './types.ts';
+import { evalVisibleDeclarations, isDirectEval, isJavaScriptNode, tsTypeToHType } from './types.ts';
 
 type Mode = 'ts' | 'js';
 
@@ -763,7 +763,7 @@ function runtimeRequireHost(
             ts.getModeForUsageLocation(source, literal, options),
           ),
         );
-      if ((source.flags & ts.NodeFlags.JavaScriptFile) === 0) return resolved;
+      if (!isJavaScriptNode(source)) return resolved;
       return resolved.map((result, index) => {
         const literal = literals[index];
         const call = literal?.parent;

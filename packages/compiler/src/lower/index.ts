@@ -1318,7 +1318,7 @@ const mutableJsAliases = new WeakSet<ts.Symbol>();
  * replaced without changing the signature TypeScript inferred. A bound copy,
  * a call through it and aliases of the result share that uncertainty. */
 function mutableJsValue(node: ts.Expression, checker: ts.TypeChecker): boolean {
-  if ((node.flags & ts.NodeFlags.JavaScriptFile) === 0) return false;
+  if (!frontendTypes.isJavaScriptNode(node)) return false;
   let current = node;
   for (;;) {
     if (ts.isParenthesizedExpression(current) || ts.isCallExpression(current)) {
