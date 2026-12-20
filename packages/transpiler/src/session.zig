@@ -1176,3 +1176,11 @@ test "Stator uses TypeScript 6 function constructor instances" {
         .{ "width", "number" },
     });
 }
+
+test "Stator chooses the earliest resolved equivalent interface as in TypeScript 6" {
+    try checkInferenceFixture("session-type-order", true, &.{
+        .{ "seen", "Circle" },
+        .{ "pair", "Circle[]" },
+        .{ "reversed", "Circle[]" },
+    });
+}

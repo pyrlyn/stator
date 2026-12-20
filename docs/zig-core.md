@@ -54,6 +54,11 @@ Both compilers use TypeScript 6.0.3 as the lowering reference (T41). Stator enab
 `Config.typescript6_inference` when it loads a program. Standalone Stator Transpiler
 checks still target TypeScript 7.0.2.
 
+When two types can each absorb the other during union reduction, the TypeScript 6
+checker keeps the one it resolved first. For example, if `TypeError` was resolved
+before `Error`, a later array of structurally equivalent errors can have element
+type `TypeError` even when the first element is an `Error`.
+
 In JavaScript, assigning to `this.x` inside an ordinary function or to `F.prototype.x`
 gives the function an instance type alongside its call signature. The instance stays
 dynamic in HIR because it has no fixed class layout. A JS prototype method or a getter

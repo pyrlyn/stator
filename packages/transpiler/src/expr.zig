@@ -2403,7 +2403,10 @@ pub fn reduceSubtypes(c: *Checker, parts: []const *Type) *Type {
     outer: for (seen.items, 0..) |p, i| {
         for (seen.items, 0..) |q, j| {
             if (i == j or p.data != .obj or q.data != .obj) continue;
-            if (absorbedBy(c, p, q) and !(j > i and absorbedBy(c, q, p))) continue :outer;
+            // tsc 6 reduces a union sorted by type ID, so mutually assignable
+            // members keep the first type resolved, even if it occurs later here.
+            const later = if (c.prog.cfg.typescript6_inference) q.id > p.id else j > i;
+            if (absorbedBy(c, p, q) and !(later and absorbedBy(c, q, p))) continue :outer;
         }
         out.append(c.a, p) catch oom();
     }
