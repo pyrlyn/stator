@@ -16,7 +16,7 @@ function indexed(key) {
 indexed("1", 77);
 indexed("01", 77);
 indexed(-0, 77);
-indexed(NaN, 77);
+indexed(Number.NaN, 77);
 indexed(Infinity, 77);
 
 function withReceiver() {
@@ -28,8 +28,8 @@ withReceiver.call({ id: "receiver" }, 21);
 function missing() {
   return arguments[0] === undefined;
 }
-function invoke() {
-  console.log(count(), missing());
+function invoke(left, right) {
+  console.log(count(), missing(), left, right);
 }
 invoke(7, 8);
 console.log(count(), missing());
