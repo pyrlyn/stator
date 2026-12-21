@@ -9,7 +9,7 @@ min_version = "2026.11.14"
 node = "26.7.0"
 "npm:agent-browser" = "0.43.0" # browser automation CLI for agents: Open and check the project site in a real browser.
 pnpm = "12.15.0"
-"npm:@moonrepo/cli" = "2.6.5"
+"npm:@moonrepo/cli" = "2.6.9"
 just = "1.59.0"
 "conda:llvm" = { version = "21.1.8", os = ["linux", "macos"] }
 "conda:clang" = { version = "21.1.8", os = ["linux", "macos"] }
