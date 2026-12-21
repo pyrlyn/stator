@@ -3,7 +3,7 @@
 # Unix only: Windows CI never links the runtime, and the asdf/conda clang backends are not a
 # Windows story. ar/pkg-config/diff stay the system ones (Xcode CLT / apt); just is pinned here.
 
-min_version = "2026.11.14"
+min_version = "2026.12.8"
 
 [tools]
 node = "26.7.0"
