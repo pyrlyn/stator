@@ -71,12 +71,6 @@ pub const EmitJob = struct {
     failed: std.atomic.Value(u32) = .init(0),
 };
 
-fn outputOf(a: Allocator, j: *const EmitJob, f: *ast.File) []const u8 {
-    const rel = fspath.relative(a, "/", null, j.base, f.path) catch oom();
-    const target = if (j.out_dir) |d| fspath.join(a, &.{ d, rel }) catch oom() else f.path;
-    return emit.outputPath(a, target, j.opts.jsx);
-}
-
 fn emitOne(j: *EmitJob, _: usize, i: usize) void {
     var arena = std.heap.ArenaAllocator.init(std.heap.smp_allocator);
     defer arena.deinit();
@@ -84,10 +78,6 @@ fn emitOne(j: *EmitJob, _: usize, i: usize) void {
     Io.Dir.cwd().writeFile(j.io, .{ .sub_path = j.outs[i], .data = text }) catch {
         _ = j.failed.fetchAdd(1, .monotonic);
     };
-}
-
-pub fn outputPathFor(a: Allocator, j: *const EmitJob, f: *ast.File) []const u8 {
-    return outputOf(a, j, f);
 }
 
 /// Files in one directory would all retry `mkdir -p` on it, so directories are made once up front.
@@ -103,17 +93,20 @@ pub fn emitFiles(a: Allocator, j: *EmitJob, outs: []const []const u8) void {
 }
 
 pub fn planEmit(a: Allocator, j: *const EmitJob) output_plan.Plan {
-    var sources: std.ArrayList(output_plan.PlanSource) = .empty;
-    for (j.files) |sf| {
-        sources.append(a, .{ .path = sf.file.path, .file = sf.file }) catch oom();
-    }
+    const inputs = a.alloc([]const u8, j.prog.files.items.len) catch oom();
+    defer a.free(inputs);
+    for (j.prog.files.items, inputs) |sf, *path| path.* = sf.file.path;
+    const sources = a.alloc([]const u8, j.files.len) catch oom();
+    defer a.free(sources);
+    for (j.files, sources) |sf, *path| path.* = sf.file.path;
     return output_plan.compute(a, .{
         .io = j.io,
         .base = j.base,
         .strict_root_dir = j.strict_root_dir,
         .out_dir = j.out_dir,
         .jsx = j.opts.jsx,
-        .sources = sources.items,
+        .sources = sources,
+        .inputs = inputs,
     });
 }
 
