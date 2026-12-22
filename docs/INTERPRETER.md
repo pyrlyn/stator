@@ -1,3 +1,10 @@
+---
+title: "The interpreter (Phase 14)"
+tags:
+  - stator
+  - spec
+---
+
 # The interpreter (Phase 14)
 
 `js` mode's second fallback: the code compiled code cannot run (`eval`, `new Function`, and the
