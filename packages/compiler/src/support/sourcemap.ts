@@ -70,10 +70,8 @@ function isVirtualSource(source: string): boolean {
   return /^[a-z][a-z0-9+.-]+:/i.test(source) && !source.startsWith('file:');
 }
 
-/** Builds the lookup. `base` is the directory `sources` are relative to (after `sourceRoot`): the
- * vendor entry's `resolveDir`, per the adapter contract (docs/BUNDLER.md §5). */
-export function sourceMapper(map: SourceMapV3, base: string): PositionMapper {
-  const sourceMap = new SourceMap({
+function decoded(map: SourceMapV3): SourceMap {
+  return new SourceMap({
     file: map.file ?? '',
     version: map.version,
     sources: [...map.sources],
@@ -82,13 +80,24 @@ export function sourceMapper(map: SourceMapV3, base: string): PositionMapper {
     mappings: map.mappings,
     sourceRoot: map.sourceRoot ?? '',
   });
+}
+
+/** Builds the lookup. `base` is the directory `sources` are relative to (after `sourceRoot`): the
+ * vendor entry's `resolveDir`, per the adapter contract (docs/BUNDLER.md §5). */
+export function sourceMapper(map: SourceMapV3, base: string): PositionMapper {
+  const sourceMap = decoded(map);
   const root = map.sourceRoot ?? '';
   return (line, column) => {
     // `findEntry` answers the nearest PRECEDING mapping, even one on an earlier line, so a
     // helper that sits after mapped code would borrow that code's position. Only a mapping on
     // the asked-for line counts.
     const entry = sourceMap.findEntry(line - 1, column - 1);
-    if (!('originalSource' in entry) || entry.generatedLine !== line - 1) return undefined;
+    if (
+      !('originalSource' in entry) ||
+      typeof entry.originalSource !== 'string' ||
+      entry.generatedLine !== line - 1
+    )
+      return undefined;
     const source = entry.originalSource;
     if (isVirtualSource(source)) return undefined;
     const file = source.startsWith('file:')
@@ -102,4 +111,28 @@ export function sourceMapper(map: SourceMapV3, base: string): PositionMapper {
       column: entry.originalColumn + 1,
     };
   };
+}
+
+interface Segment {
+  readonly start: number;
+  readonly original: OriginalPosition | null;
+}
+
+/** Serialize only the changes of mapping for the Zig CLI. Walk backwards by segment, so a
+ * minified file costs one lookup per mapping even when a line is megabytes long. An unmapped
+ * segment explicitly ends the preceding mapping. */
+export function sourceSegments(map: SourceMapV3, locate: PositionMapper): Segment[][] {
+  const sourceMap = decoded(map);
+  return map.mappings.split(';').map((_, line) => {
+    const row: Segment[] = [];
+    let column = Number.MAX_SAFE_INTEGER;
+    while (column >= 0) {
+      const entry = sourceMap.findEntry(line, column);
+      if (!('generatedLine' in entry) || entry.generatedLine !== line) break;
+      const start = entry.generatedColumn + 1;
+      row.push({ start, original: locate(line + 1, start) ?? null });
+      column = entry.generatedColumn - 1;
+    }
+    return row.reverse();
+  });
 }
