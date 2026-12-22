@@ -31,6 +31,9 @@ static jsrt_value set_double(uint32_t argc, const jsrt_value *argv, JSRTEnv *env
   (void)env;
   const jsrt_value self = jsrt_arg(argc, argv, 0);
   const jsrt_value v = jsrt_arg(argc, argv, 1);
+  const uint32_t user_base = 1;
+  assert(jsrt_arguments_get(argc, argv, user_base, num(0)) == v);
+  assert(jsrt_arguments_get(argc, argv, user_base, num(UINT32_MAX)) == JSRT_UNDEFINED);
   jsrt_set_prop(self, "val", num(jsrt_number_value(v) / 2), NULL);
   return JSRT_UNDEFINED;
 }

@@ -11,6 +11,10 @@
 
 import * as ts from 'typescript';
 
+export function hasJsxExtension(path: string): boolean {
+  return path.endsWith('.jsx') || path.endsWith('.tsx');
+}
+
 /** The local name ES gives the binding `export default <expression>` creates (§16.2.3.7): an
  * anonymous default function or class binds it too. No identifier can spell it, so it never
  * collides with a source binding. */

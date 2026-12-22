@@ -1,0 +1,27 @@
+{
+  "useMarkdownLinks": false,
+  "newLinkFormat": "shortest",
+  "newFileLocation": "folder",
+  "newFileFolderPath": "docs",
+  "attachmentFolderPath": "docs/assets",
+  "alwaysUpdateLinks": true,
+  "userIgnoreFilters": [
+    "node_modules/",
+    "dist/",
+    "coverage/",
+    "build/",
+    "build-asan/",
+    "build-intl/",
+    ".cache/",
+    ".moon/cache/",
+    ".zig-cache/",
+    "zig-out/",
+    "zig-pkg/",
+    "vendor/",
+    ".worktrees/",
+    ".agents/",
+    ".claude/",
+    "packages/tests/test262/corpus/",
+    "packages/tests/node-suite/corpus/"
+  ]
+}

@@ -1,3 +1,10 @@
+---
+title: "TOOLCHAIN.md"
+tags:
+  - stator
+  - reference
+---
+
 # TOOLCHAIN.md
 
 The pinned toolchain (plan.md §4 Task 1.0 step 2). Differential ground truth is the Node in

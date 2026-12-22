@@ -1,10 +1,17 @@
+---
+title: "Development"
+tags:
+  - stator
+  - guide
+---
+
 # Development
 
 Toolchain setup and every check. Conventions are in [AGENTS.md](../AGENTS.md).
 
 ## Setup
 
-Pinned in [`.node-version`](../.node-version) and [`mise.toml`](../mise.toml): Node 26.7.0, pnpm 12.15.0, LLVM clang 21.1.8, Zig 0.17.1, just 1.59.0. Full table: [`docs/TOOLCHAIN.md`](TOOLCHAIN.md).
+Pinned in [`.node-version`](../.node-version) and [`mise.toml`](../mise.toml): Node 26.7.0, pnpm 12.15.0, LLVM clang 21.1.8, Zig 0.17.1, just 1.59.0. Full table: [[docs/TOOLCHAIN|docs/TOOLCHAIN.md]].
 
 ```
 mise install
@@ -36,4 +43,4 @@ Dev runs TypeScript on the pinned Node. The serial local gate above and the host
 cover different checks. See [CI stages](TOOLCHAIN.md#ci-stages-githubworkflowsciyml) for
 platforms, branch rules, nightly configuration and how to verify execution for a commit.
 
-Self-hosting plan (V-style bootstrap): [SELF-HOSTING.md](SELF-HOSTING.md).
+Self-hosting plan (V-style bootstrap): [[SELF-HOSTING|SELF-HOSTING.md]].

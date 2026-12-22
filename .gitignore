@@ -60,3 +60,7 @@ packages/engine/zig-pkg/
 packages/engine/build/
 # Local output of bench/claude-code/run.ts. The recorded run is results/2026-12-09.json.
 bench/claude-code/results/local.json
+
+# Obsidian: the vault settings in .obsidian/app.json are tracked; per-user state is not.
+.obsidian/workspace*.json
+.obsidian/cache

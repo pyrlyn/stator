@@ -1,3 +1,10 @@
+---
+title: "stator landing v1 screenshots + icons"
+tags:
+  - stator
+  - reference
+---
+
 # stator landing v1 screenshots + icons
 
 Captured from local static builds with Chrome/puppeteer (desktop 1440×900, mobile 390×844 @2x).
