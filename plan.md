@@ -909,6 +909,8 @@ recording retain their in-process behavior. `STATOR_TEST_JOBS=1` disables automa
 
 **Check:** Test262 % visible and monotonically tracked; fuzzer runs ≥1 h nightly with zero unexplained divergences; benchmark page auto-updates; a shell whose bare `node` is off-pin cannot run CI silently (Task 6.2a); the unit gate runs without coverage (Task 6.4); the oracle never resolves to the host (Task 6.5).
 
+### ~~T79. Investigate intermittent Zig optimizer parity failures~~ → [`plan/T79`](plan/T79/done.md)
+
 ---
 
 ## 10. Phase 7 — FFI (est. +4–6 weeks)
