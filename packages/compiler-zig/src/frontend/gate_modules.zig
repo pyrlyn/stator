@@ -239,3 +239,33 @@ fn ambiguousIn(g: *Gate, root: *Node, visiting: *std.AutoHashMapUnmanaged(*Node,
     _ = visiting.remove(root);
     return ambiguous;
 }
+
+/// Node treats a script without a package type as CommonJS. Only route it through the
+/// adapter if it actually uses a CommonJS binding (plan-notes 320).
+pub fn isCommonJsFile(g: *const Gate, file: *const api.File) bool {
+    if (std.mem.endsWith(u8, file.path, ".cjs")) return true;
+    if (!std.mem.endsWith(u8, file.path, ".js")) return false;
+    if (packageType(g, std.fs.path.dirname(file.path) orelse ".")) |kind| {
+        if (eql(kind, "commonjs")) return true;
+        if (eql(kind, "module")) return false;
+    }
+    if (hasModuleSyntax(file.root)) return false;
+    const Uses = struct {
+        gate: *const Gate,
+        found: bool = false,
+
+        fn visit(self: *@This(), n: *Node) void {
+            if (self.found) return;
+            self.found = switch (n.data) {
+                .call => |x| isFreeGlobal(self.gate, x.callee, "require"),
+                .prop_access => |x| isFreeGlobal(self.gate, x.expr, "exports") or (api.identifierIs(x.name, "exports") and isFreeGlobal(self.gate, x.expr, "module")),
+                .elem_access => |x| isFreeGlobal(self.gate, x.expr, "exports"),
+                else => false,
+            };
+            if (!self.found) api.ast.forEachChild(n, self, visit);
+        }
+    };
+    var uses = Uses{ .gate = g };
+    uses.visit(file.root);
+    return uses.found;
+}

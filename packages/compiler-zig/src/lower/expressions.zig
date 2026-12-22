@@ -92,6 +92,7 @@ pub fn typeAt(l: *Lower, node: *Node, b: *Scope) *const HType {
         }
     }
     const t = ground(l, l.toH(checkerTypeAt(l, node)), b);
+    if (t.* != .unknown and (node.data == .call or node.data == .binary) and boundary.mutableJsValue(l, node)) return c.hUnknown(false);
     const binding: ?*const HType = if (node.data == .identifier) b.get(node.data.identifier) else null;
     const narrowed = if (binding != null and binding.?.* == .unknown and !narrowing.isCheckable(t)) binding.? else t;
     return renameShadowedClass(l, node, normalizeClassInstance(l, node, narrowed, b));
@@ -457,7 +458,8 @@ fn lowerPropertyAccess(l: *Lower, node: *Node, b: *Scope) E!?Expression {
             return calls.typedOpNode(l, op, target, &.{}, l.span(node));
         };
     }
-    if (!gate_member.isMatchReceiver(l.g, x.expr) and (members.targetIsDynamic(l, x.expr, b) or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, node) or gt.isOrdinaryObjectOverflowMember(l.g, node))) {
+    const promise_constructor = receiver_kind.* == .promise and std.mem.eql(u8, name, "constructor");
+    if (!gate_member.isMatchReceiver(l.g, x.expr) and (members.targetIsDynamic(l, x.expr, b) or promise_constructor or gt.isFunctionValueMember(l.g, x.expr, name) or gt.isUndeclaredMemberRead(l.g, node) or gt.isOrdinaryObjectOverflowMember(l.g, node))) {
         const target = try lowerExpression(l, x.expr, b);
         return l.ex(.dyn_field_access, .{ .type = c.hUnknown(false), .span = l.span(node), .target = target, .field = name });
     }

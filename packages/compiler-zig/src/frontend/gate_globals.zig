@@ -239,7 +239,7 @@ const object_proto_value_methods = [_][]const u8{ "hasOwnProperty", "toString" }
 
 pub const BuiltinValue = struct { row: enum { ctor, proto, object_proto }, name: []const u8 };
 
-fn isPlainValuePosition(node: *Node) bool {
+pub fn isPlainValuePosition(node: *Node) bool {
     var child = node;
     var parent = node.parent orelse return false;
     while (parent.data == .paren) {
@@ -272,10 +272,14 @@ pub fn builtinValueOf(g: *Gate, node: *Node) ?BuiltinValue {
     const x = node.data.prop_access;
     const name = api.text(x.name) orelse return null;
     const base = x.expr;
-    if (has(&object_proto_value_methods, name) and base.data == .prop_access and api.identifierIs(base.data.prop_access.name, "prototype") and
-        isGlobalNamed(g, base.data.prop_access.expr, "Object") and !api.isCallee(node))
-    {
-        return .{ .row = .object_proto, .name = name };
+    if (base.data == .prop_access and api.identifierIs(base.data.prop_access.name, "prototype")) {
+        const owner = base.data.prop_access.expr;
+        if (eql(name, "constructor") and isGlobalPromise(g, owner) and isPlainValuePosition(node)) {
+            return .{ .row = .ctor, .name = "Promise" };
+        }
+        if (has(&object_proto_value_methods, name) and isGlobalNamed(g, owner, "Object") and !api.isCallee(node)) {
+            return .{ .row = .object_proto, .name = name };
+        }
     }
     if (eql(name, "prototype") and api.isIdentifier(base)) {
         if (plainBuiltin(g, &builtin_proto_names, base, node)) |base_name| return .{ .row = .proto, .name = base_name };

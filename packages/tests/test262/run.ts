@@ -616,25 +616,30 @@ function loadShards(directory: string): Test262Result[] {
   if (totals.size !== 1)
     throw new Error(`shards disagree on the divisor: ${[...totals].join(', ')}`);
   const [total] = [...totals];
-  if (files.length !== total) {
-    // Name the missing shard(s): a dead shard uploads no artifact, and "found 7" alone does not
-    // say which slice of the corpus the merged number is silently missing.
-    const present = new Set(
-      files.map((file) => Number(/^results-(\d+)-of-\d+\.json$/.exec(basename(file))?.[1])),
-    );
-    const missing: number[] = [];
-    for (let shard = 1; shard <= (total ?? 0); shard += 1)
-      if (!present.has(shard)) missing.push(shard);
-    throw new Error(
-      `expected ${String(total)} shards under ${directory}, found ${String(files.length)} (missing shard(s): ${missing.join(', ')})`,
-    );
+  // Separate artifact directories can contain the same index with disjoint test paths.
+  // Stop at the first gap so even a bogus divisor costs at most files.length + 1 probes.
+  if (total === undefined || !Number.isSafeInteger(total) || total < 1)
+    throw new Error('invalid shard divisor');
+  const present = new Set(files.map((file) => basename(file)));
+  for (let index = 1; index <= total; index += 1) {
+    if (!present.has(basename(shardResultsPath(index, total))))
+      throw new Error(`missing shard ${String(index)} of ${String(total)} under ${directory}`);
   }
+  if (files.length !== total) throw new Error(`extra shard results under ${directory}`);
+  const commit = pinnedCommit();
   const merged: Test262Result[] = [];
   const seen = new Set<string>();
   for (const file of files) {
     const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (typeof parsed !== 'object' || parsed === null || !('results' in parsed))
-      throw new Error(`${file}: expected a results array`);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('commit' in parsed) ||
+      parsed.commit !== commit
+    )
+      throw new Error(`${file}: expected Test262 commit ${commit}`);
+    if (!('results' in parsed) || !Array.isArray(parsed.results) || parsed.results.length === 0)
+      throw new Error(`${file}: expected a nonempty results array`);
     const { results } = parsed as { results: Test262Result[] };
     for (const result of results) {
       // A shard that ran the wrong `--shard=N/M` would otherwise be invisible: its tests merge in

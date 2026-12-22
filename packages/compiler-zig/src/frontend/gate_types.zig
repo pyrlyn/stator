@@ -838,7 +838,7 @@ pub fn classDisplayName(n: *const Node) ?[]const u8 {
     return if (isDefaultExportDeclaration(n)) default_export_binding else null;
 }
 
-fn isFunctionConstructorInstance(t: *Type) bool {
+pub fn isFunctionConstructorInstance(t: *Type) bool {
     const sym = (api.typeSymbol(t) orelse return false).resolve();
     if (sym.flags & F.class == 0) return false;
     if (sym.decls.len == 0) return false;

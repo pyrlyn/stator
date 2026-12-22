@@ -263,6 +263,10 @@ pub fn lowerClassMemberRead(l: *Lower, target: Expression, field: []const u8, re
 
 // ---- dynamic and spread calls
 
+pub fn isFunctionProtoCall(l: *Lower, obj: *Node, name: []const u8) bool {
+    return (c.eql(name, "call") or c.eql(name, "apply") or c.eql(name, "bind")) and (gate_globals.isPlainFunctionValue(l.g, obj) or l.g.callSignatures(l.g.typeAt(obj)).len > 0);
+}
+
 fn lowerDynMethodCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
     if (e.data != .prop_access) return null;
     if (gate_core.dynamicCodeGeneration(l.g, e) != null) return null;
@@ -274,7 +278,7 @@ fn lowerDynMethodCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression
     const slot = H.callableFieldSlot(receiver, name);
     const function_member = gt.isFunctionValueMember(l.g, obj, name);
     const grown = gt.isUndeclaredMemberRead(l.g, e) or gt.isOrdinaryObjectOverflowMember(l.g, e);
-    const call_apply = (c.eql(name, "call") or c.eql(name, "apply") or c.eql(name, "bind")) and (gate_globals.isPlainFunctionValue(l.g, obj) or l.g.callSignatures(l.g.typeAt(obj)).len > 0);
+    const call_apply = isFunctionProtoCall(l, obj, name);
     const class_value = expressions.isClassValueReceiver(l, e);
     var field_value = false;
     if (slot == null and receiver.* == .object and receiver.object.namespace != true) {
@@ -675,8 +679,9 @@ fn lowerMemberCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
         return l.ex(.json_stringify, .{ .type = H_STRING, .span = span, .arg = arg });
     }
     if (gate_globals.isGlobalPromise(g, obj)) if (std.meta.stringToEnum(N.PromiseStaticMethod, name)) |method| {
-        const arg = try soleArg(l, node, b);
+        const args = try prologueArgs(l, node, b);
         const span = l.span(node);
+        const arg = if (args.len > 0) args[0] else l.undef(span);
         const checker_type = typeAt(l, node, b);
         return l.ex(.promise_static, .{ .type = if (checker_type.* == .promise) checker_type else l.hPromise(c.hUnknown(false)), .span = span, .method = method, .arg = arg });
     };

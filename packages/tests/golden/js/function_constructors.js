@@ -100,3 +100,7 @@ function Leaf() {
 Leaf.prototype.inherited = 2;
 const leaf = new Leaf();
 console.log('inherited' in leaf, leaf.inherited, { inner: leaf, list: [new Leaf()] });
+
+const changed = new Base();
+changed.describe = () => 23;
+console.log(changed.describe(), changed.describe().length);

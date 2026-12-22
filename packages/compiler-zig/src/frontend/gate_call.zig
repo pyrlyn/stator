@@ -277,6 +277,7 @@ fn gateDateStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
 
 fn gatePromiseStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
     _ = globals.promiseStatic(method) orelse return g.notYet(g.fmt("Promise.{s} is not yet supported", .{method}), 5);
+    if (args.len == 0 and eql(method, "resolve")) return accept;
     if (args.len != 1) return g.notYet(g.fmt("Promise.{s} with other than one argument is not yet supported", .{method}), 5);
     const argument = args[0];
     if (argument.data == .spread_elem) return g.notYet("a spread argument to a Promise method is not yet supported", 5);
@@ -610,6 +611,9 @@ pub fn gateNew(g: *Gate, n: *Node) Result {
     }
     if (globals.globalFunctionOf(g, x.callee)) |global| {
         if (eql(global, "RegExp") or eql(global, "Array")) return globals.gateGlobalArguments(g, global, n);
+    }
+    if (g.mode == .js and globals.isGlobalNamed(g, x.callee, "Proxy")) {
+        return api.notYetCode("STA1203", "Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)", 8);
     }
     if (g.mode == .js and types.isFunctionValueCallee(g, x.callee)) {
         return if (hasSpread(args)) g.notYet("a spread argument to a constructor is not yet supported", 5) else accept;
