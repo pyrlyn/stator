@@ -102,6 +102,11 @@ pub fn gateProgram(g: *Gate, prog: *const api.project.Program) void {
             extern_.gateExternDeclarations(g, file);
             continue;
         }
+        if (modules.isJsxFile(file.path)) {
+            const d = report.fromFile(file.path, 1, 1, "STA1111", .never, g.mode, ".tsx and .jsx files are not supported in v1 — JSX is a post-MVP goal", null, null);
+            g.diagnostics.append(g.a, d) catch oom();
+            continue;
+        }
         if (g.mode == .ts and std.mem.endsWith(u8, file.path, ".js")) {
             const d = report.fromFile(file.path, 1, 1, "STA1002", .never, g.mode, ".js files are not allowed in ts mode; use `--mode=js` or convert to .ts", null, null);
             g.diagnostics.append(g.a, d) catch oom();
@@ -207,6 +212,7 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
         .property_decl, .static_block => return accept,
         .new_expr => return call_.gateNew(g, node),
         .this_expr => return member.gateThis(g, node),
+        .decorator => return api.never("STA1112", "decorators are not supported in v1"),
         .with_stmt => return api.never("STA1109", "with statements are not allowed — ESM is always strict mode"),
         .await_expr => return fn_.gateAwait(g, node),
         .yield_expr => return fn_.gateYield(g, node),
@@ -347,6 +353,7 @@ fn gateImport(g: *Gate, node: *Node) Result {
 }
 
 fn hasScriptExtension(text: []const u8) bool {
+    if (modules.isJsxFile(text)) return true;
     const dot = std.mem.lastIndexOfScalar(u8, text, '.') orelse return false;
     const extension = text[dot + 1 ..];
     if (extension.len == 2) return (extension[0] == 't' or extension[0] == 'j') and extension[1] == 's';
