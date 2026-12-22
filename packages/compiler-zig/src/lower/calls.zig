@@ -679,8 +679,9 @@ fn lowerMemberCall(l: *Lower, node: *Node, e: *Node, b: *Scope) E!?Expression {
         return l.ex(.json_stringify, .{ .type = H_STRING, .span = span, .arg = arg });
     }
     if (gate_globals.isGlobalPromise(g, obj)) if (std.meta.stringToEnum(N.PromiseStaticMethod, name)) |method| {
-        const arg = try soleArg(l, node, b);
+        const args = try prologueArgs(l, node, b);
         const span = l.span(node);
+        const arg = if (args.len > 0) args[0] else l.undef(span);
         const checker_type = typeAt(l, node, b);
         return l.ex(.promise_static, .{ .type = if (checker_type.* == .promise) checker_type else l.hPromise(c.hUnknown(false)), .span = span, .method = method, .arg = arg });
     };
