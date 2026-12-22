@@ -665,6 +665,9 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 44. ~~**Element/spread receiver hardening**~~ ✅ **landed 2026-09-15** (`a84a970`; evidence in [done.md](done.md) → Phase 5 wave 5).
 45. ~~**Boundary widening stops at the call edge**~~ ✅ **landed 2026-09-15** (`2ac7e4d`; evidence in [done.md](done.md) → Phase 5 wave 6).
 46. ~~**The decl×return combination needs a joint fixpoint**~~ ✅ **landed 2026-09-15** (`4445956`; evidence in [done.md](done.md) → Phase 5 wave 7).
+
+### ~~T80. Resolve arguments parity between the two compilers~~ → [`plan/T80`](plan/T80/done.md)
+
 **Check:** a mixed graph (typed `.ts` entry importing an untyped `.js` lib) compiles under `--mode=js` and matches Node byte-for-byte; a `js`-only program using `var`/hoisting/`==` matches Node; `stator explain` shows static/dynamic split per function; `ts`-mode behavior and binary sizes unchanged (regression-checked against Phase 3 baselines).
 
 ---
