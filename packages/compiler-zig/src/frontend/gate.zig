@@ -80,6 +80,11 @@ fn collectJsGlobals(g: *Gate, prog: *const api.project.Program) void {
             if (assignment.data != .binary or assignment.data.binary.op != .assign) continue;
             var cursor = assignment.data.binary.left;
             if (cursor.data != .prop_access) continue;
+            // Writing a builtin prototype's constructor does not declare the global.
+            // Keep its library symbol so the assignment gate can reject the write.
+            if (globals.builtinValueOf(g, cursor)) |builtin| {
+                if (builtin.row == .ctor) continue;
+            }
             while (cursor.data == .prop_access) cursor = cursor.data.prop_access.expr;
             if (cursor.data != .identifier or api.identifierIs(cursor, "exports") or api.identifierIs(cursor, "module")) continue;
             if (locals != null and locals.?.get(cursor.data.identifier) != null) continue;

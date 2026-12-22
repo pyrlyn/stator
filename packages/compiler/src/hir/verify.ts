@@ -1894,6 +1894,8 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       // path. What is still rejected is a concrete NON-object target, which has no descriptor for
       // any name -- except an array's `length`, the place an assignment in value position resizes
       // through, and a function's own properties, which its closure holds (plan-notes 310).
+      const promiseConstructor =
+        expr.target.type.kind === 'promise' && expr.field === 'constructor';
       const arrayLength = expr.target.type.kind === 'array' && expr.field === 'length';
       // `a.push` read as a value for `a.push.apply(a, list)`: the runtime's bound method.
       const arrayMethod = expr.target.type.kind === 'array' && Object.hasOwn(ARRAY_OPS, expr.field);
@@ -1906,6 +1908,7 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
           expr.target.type.kind !== 'fn' &&
           !arrayLength &&
           !arrayMethod &&
+          !promiseConstructor &&
           !iteratorProto) ||
         (expr.type.kind !== 'unknown' && !iteratorProto)
       ) {

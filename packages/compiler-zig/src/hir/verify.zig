@@ -781,7 +781,8 @@ const Verifier = struct {
                 const array_member = is_array and (std.mem.eql(u8, node.field, "length") or isArrayOp(node.field));
                 const iterator_proto = target_type.* == .iterator and
                     (std.mem.eql(u8, node.field, "next") or std.mem.eql(u8, node.field, "return") or std.mem.eql(u8, node.field, "throw"));
-                const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member or iterator_proto;
+                const promise_constructor = target_type.* == .promise and std.mem.eql(u8, node.field, "constructor");
+                const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member or iterator_proto or promise_constructor;
                 const result_ok = t.* == .unknown or iterator_proto;
                 try self.reportIf(!target_legal or !result_ok, "dyn-field-access", "STA4059", span, "dynamic read of '{s}' with target '{s}' and result '{s}'", .{ node.field, target_type, t });
             },
