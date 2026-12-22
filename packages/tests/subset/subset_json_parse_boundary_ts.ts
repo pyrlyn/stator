@@ -1,9 +1,8 @@
 // @mode: ts
 // @verdict: dynamic
-// @expected-fail: true
-// SUBSET.md: JSON.parse() boundary
+// SUBSET.md: JSON.parse() crosses an unknown boundary before property access.
 
-export function parse(s: string): any {
-  const data = JSON.parse(s);
-  return data.x;
+export function parse(s: string): number {
+  const data: unknown = JSON.parse(s);
+  return (data as { x: number }).x;
 }
