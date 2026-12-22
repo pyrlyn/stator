@@ -1,3 +1,10 @@
+---
+title: "BUNDLER.md — the bundler contract for js mode (Phase 12)"
+tags:
+  - stator
+  - spec
+---
+
 # BUNDLER.md — the bundler contract for `js` mode (Phase 12)
 
 > **Status: T12.1 and T12.2 implemented (plan-notes 320, 321); T12.3 in progress (§8 lists what has landed).** This is T12.0's

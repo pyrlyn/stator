@@ -191,6 +191,9 @@ fn gateJson(g: *Gate, method: []const u8, args: []const *Node) Result {
 }
 
 fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
+    if (g.mode == .ts and eql(method, "setPrototypeOf")) {
+        return api.never("STA1107", "prototype mutation is not supported in ts mode — Object.setPrototypeOf, __proto__, and similar are incompatible with static shape analysis");
+    }
     const shape = globals.objectStatic(method) orelse {
         return g.notYet(g.fmt("Object.{s} is not yet supported", .{method}), globals.objectStaticOwner(method) orelse 5);
     };
@@ -573,6 +576,12 @@ pub fn functionMemberResult(g: *Gate) Result {
 pub fn gateNew(g: *Gate, n: *Node) Result {
     const x = n.data.new_expr;
     if (core.dynamicCodeGeneration(g, x.callee) == .function) return core.functionCtorResult(g);
+    if (globals.isGlobalNamed(g, x.callee, "Proxy")) {
+        return if (g.mode == .ts)
+            api.never("STA1106", "Proxy is not supported in ts mode — metaprogramming is outside the static compilation model")
+        else
+            api.notYetCode("STA1203", "Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)", 8);
+    }
     const args = api.nodes(x.args);
     if (collectionOf(g, n)) |collection| {
         if (args.len == 0) return accept;
