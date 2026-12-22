@@ -81,8 +81,8 @@ fn staticallySafeValue(value: *const HType, target: *const HType) bool {
 
 pub const Names = c.NameSet;
 
-/// A reflected getter can be replaced after reflection. Keep the result
-/// dynamic through aliases and through addition, which can switch to concatenation.
+/// JS prototype methods and reflected getters are replaceable. Keep
+/// their results dynamic through aliases and addition, which can concatenate.
 pub fn mutableJsValue(l: *Lower, node: *Node) bool {
     if (!c.api.ast.isJsFile(l.fileOfNode(node).path)) return false;
     var current = node;
@@ -97,7 +97,9 @@ pub fn mutableJsValue(l: *Lower, node: *Node) bool {
                 current = x.expr;
                 continue;
             }
-            return gt.isLibInterface(l.g, l.g.typeAt(x.expr), "TypedPropertyDescriptor");
+            const receiver = l.g.typeAt(x.expr);
+            return (gt.isFunctionConstructorInstance(receiver) and l.g.callSignatures(receiver).len == 0) or
+                gt.isLibInterface(l.g, receiver, "TypedPropertyDescriptor");
         },
         else => return false,
     };

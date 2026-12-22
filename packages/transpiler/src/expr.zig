@@ -792,7 +792,6 @@ fn thisOfClass(c: *Checker, cls: *Node, is_static: bool) *Type {
 }
 
 pub fn checkThisAt(c: *Checker, n: *Node) *Type {
-    // In JavaScript a function can be a class, which is not modeled.
     return thisTypeAt(c, n) orelse if (inJs(c, n)) c.t_err else c.t_any;
 }
 
@@ -808,6 +807,7 @@ fn thisTypeAt(c: *Checker, n: *Node) ?*Type {
                     if (x.parent) |p| if (p.data == .property_assign or p.data == .object_lit) return objectThis(c, x);
                     if (contextualThis(c, x)) |t| return t;
                     if (d.thisParam(x) != null or checker.jsDocHas(c, x, &.{ "@this", "@type" })) return c.t_err;
+                    if (d.isFunctionConstructor(x)) return d.declaredType(c, x.symbol().?);
                     return assignedThis(c, x);
                 },
                 .method, .getter, .setter, .ctor => {
@@ -2403,7 +2403,10 @@ pub fn reduceSubtypes(c: *Checker, parts: []const *Type) *Type {
     outer: for (seen.items, 0..) |p, i| {
         for (seen.items, 0..) |q, j| {
             if (i == j or p.data != .obj or q.data != .obj) continue;
-            if (absorbedBy(c, p, q) and !(j > i and absorbedBy(c, q, p))) continue :outer;
+            // tsc 6 reduces a union sorted by type ID, so mutually assignable
+            // members keep the first type resolved, even if it occurs later here.
+            const later = if (c.prog.cfg.typescript6_inference) q.id > p.id else j > i;
+            if (absorbedBy(c, p, q) and !(later and absorbedBy(c, q, p))) continue :outer;
         }
         out.append(c.a, p) catch oom();
     }

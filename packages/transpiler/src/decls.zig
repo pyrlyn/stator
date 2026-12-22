@@ -1996,9 +1996,15 @@ fn typeOfSymbolWorker(c: *Checker, s: *Symbol) *Type {
     };
 }
 
+pub fn isFunctionConstructor(n: *Node) bool {
+    const sym = n.symbol() orelse return false;
+    return sym.flags & F.function != 0 and sym.flags & F.class != 0;
+}
+
 fn isInConstructor(left: *Node) bool {
     const member = binder.thisContainer(left) orelse return false;
-    return member.data == .func and member.data.func.kind == .ctor;
+    if (member.data != .func) return false;
+    return member.data.func.kind == .ctor or isFunctionConstructor(member);
 }
 
 fn isNullable(t: *const Type) bool {
@@ -3268,7 +3274,7 @@ fn resolveAnon(c: *Checker, t: *Type) *Members {
         return m;
     }
     if (s.flags & (F.function | F.method) != 0) m.calls = sigsOfSymbol(c, s, false);
-    if (s.flags & F.class != 0) m.ctors = classCtors(c, s);
+    if (s.flags & F.class != 0) m.ctors = classCtors(c, s, m.calls);
     if (s.flags & F.function != 0) {
         for (s.decls) |n| addExpandos(c, m, n);
         addLateExpandos(c, m, s);
@@ -3301,7 +3307,7 @@ fn resolveAnon(c: *Checker, t: *Type) *Members {
     if (s.flags & F.class != 0) {
         const cls = declaredType(c, s);
         const proto_ty = eraseArgs(c, cls);
-        m.props.put(c.a, "prototype", c.create(Prop, .{ .name = "prototype", .ty = proto_ty, .readonly = true })) catch oom();
+        m.props.put(c.a, "prototype", c.create(Prop, .{ .name = "prototype", .ty = proto_ty, .readonly = s.flags & F.function == 0 })) catch oom();
         var indexes = c.newList(T.Index);
         if (s.members) |tbl| if (tbl.get("__index")) |i| addIndexes(c, i.resolve(), null, &indexes, true);
         addLateMembers(c, s.lateStatics(), m, null, null, &indexes, false);
@@ -3370,11 +3376,13 @@ fn extendsTypeArgs(c: *Checker, s: *Symbol, base: *Type, count: usize) ?[]*Type 
     return args;
 }
 
-fn classCtors(c: *Checker, s: *Symbol) []*Sig {
+fn classCtors(c: *Checker, s: *Symbol, calls: []*Sig) []*Sig {
     const cls = declaredType(c, s);
     if (cls.data != .obj) return &.{};
     const o = cls.data.obj;
-    var declared: []*Sig = &.{};
+    // JS function constructors accept the call parameters, but `new`
+    // returns the instance regardless of the function's inferred return.
+    var declared: []*Sig = if (s.flags & F.function != 0) calls else &.{};
     if (s.members) |tbl| if (tbl.get("__constructor")) |ctor| {
         declared = sigsOfSymbol(c, ctor, true);
     };
