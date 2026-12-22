@@ -120,6 +120,8 @@ const ParamUses = struct {
 
     pub fn expression(self: *ParamUses, expr: Expression) Error!Expression {
         switch (expr) {
+            // Substitution would read the caller's argc/argv instead of the callee's.
+            .arguments_length, .arguments_element => self.foreign = true,
             .identifier => |node| if (!hasName(self.params, node.name)) {
                 self.foreign = true;
             },

@@ -1,3 +1,10 @@
+---
+title: "The engine"
+tags:
+  - stator
+  - module
+---
+
 # The engine
 
 `packages/engine` is Stator's JavaScript engine in Zig (plan/T67). It runs a script directly,
