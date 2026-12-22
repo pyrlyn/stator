@@ -1,3 +1,10 @@
+---
+title: "HIR — the typed intermediate representation"
+tags:
+  - stator
+  - spec
+---
+
 # HIR — the typed intermediate representation
 
 This document is **normative**. The Stator compiler produces and transforms one intermediate representation: a typed, structurally-scoped HIR with explicit type information on every node. Lower passes and the code generator speak HIR and nothing else; `ts.Type` never leaks past the frontend gate (`src/frontend/`).
@@ -61,6 +68,7 @@ Expressions produce values; statements do not. An expression-statement wraps an 
 - `LogicalOp` — `&&`, `||`, `??`
 - `TemplateLiteral` — `` `a${x}b` ``, as `quasis` and `expressions` with the invariant `quasis.length === expressions.length + 1`
 - `StringLength` — `.length` on a string, in **UTF-16 code units** (an astral character counts twice)
+- `ArgumentsLength` and `ArgumentsElement` read the callee's argument count and values, skipping the receiver according to `argvUserBase`. The inliner preserves calls whose result depends on that frame. The function type excludes the extra rest parameter TypeScript synthesizes for JavaScript calls to functions that read `arguments`.
 - `FunctionLength` — `.length` on a statically-typed function value: the closure's declared arity, which never counts a method's receiver (docs/VALUE.md §4.16). An `Unknown`-typed receiver never reaches this node; it takes the dynamic property path instead (plan.md §8 step 21b)
 - `ConsoleLogCall` — builtin console call. `method` names one of the eleven members of `CONSOLE_METHODS` (`src/hir/nodes.ts`), the single table the gate, the lowering, the verifier and the emitter all read: it gives each member its arity, how many trailing arguments are optional, and the C entry point the emitter calls. `args` is therefore either exactly `arity` long or, for the two members whose omitted tail is its own C entry point (`group`, `assert`), that minus its optional tail: the lowering pads an omitted optional with an `undefined` literal only where explicit `undefined` means what absence means. `consoleEntryPoint(method, width)` maps a width to the C call, and `STA4019` holds every node to a width it answers
 - `FunctionExpr` — a function expression or arrow function; `params`, a `body` Block, an

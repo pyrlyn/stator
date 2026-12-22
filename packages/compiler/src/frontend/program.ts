@@ -6,7 +6,7 @@ import * as ts from 'typescript';
 import type { Diagnostic } from '../support/diagnostics.ts';
 import { BuildError, diagnosticFromFile, renderDiagnostic } from '../support/diagnostics.ts';
 import { hasTypeScriptAnnotation } from './annotation.ts';
-import { strictReservedImports } from './modules.ts';
+import { hasJsxExtension, strictReservedImports } from './modules.ts';
 import { isCheckable } from './narrowing.ts';
 import {
   classifyNodeMember,
@@ -896,6 +896,8 @@ function createProgramUncached(
     // user does not want a compiler flag, they want `--mode=js` (plan.md §8 step 2). `checkJs`
     // stays js-mode-only: ts mode must not type-check a file it is about to refuse.
     allowJs: true,
+    // Resolve JSX imports so the gate can reject the file itself (STA1111).
+    jsx: ts.JsxEmit.Preserve,
     checkJs: mode === 'js',
 
     // Utility options
@@ -946,6 +948,17 @@ function createProgramUncached(
     ) {
       const literal = innermostAt(diag.file, diag.start, ts.isStringLiteralLike);
       if (literal !== undefined && runtimeLoads.has(literal)) continue;
+    }
+    // build reports checker errors before running the gate. JSX typing cannot change STA1111.
+    if (diag.file !== undefined && hasJsxExtension(diag.file.fileName)) continue;
+    // A decorator is rejected before its signature matters (STA1112), even in build.
+    if (
+      diag.file !== undefined &&
+      diag.start !== undefined &&
+      diag.file.text[diag.start] === '@' &&
+      innermostAt(diag.file, diag.start, ts.isDecorator) !== undefined
+    ) {
+      continue;
     }
     // A free `__filename` or `__dirname` is the gate's STA1110 (plan-notes 316), in both modes:
     // the checker's "cannot find name" would make it an STA0012 type error in ts mode and silent

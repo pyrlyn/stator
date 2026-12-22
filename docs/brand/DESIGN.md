@@ -1,3 +1,10 @@
+---
+title: "stator — Design System"
+tags:
+  - stator
+  - reference
+---
+
 # stator — Design System
 
 ## Overview
