@@ -94,6 +94,7 @@ pub const Lower = struct {
     arguments_argv_bases: std.ArrayListUnmanaged(u32) = .empty,
     immutable_self_bindings: NameSet = .empty,
     optional_chain_cuts: std.AutoHashMapUnmanaged(*Node, *const HType) = .empty,
+    mutable_js_aliases: std.AutoHashMapUnmanaged(*Symbol, void) = .empty,
     has_runtime_dynamic_symbols: bool = false,
     has_dynamic_return_symbols: bool = false,
     module_awaits: bool = false,
