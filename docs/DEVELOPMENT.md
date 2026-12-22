@@ -16,7 +16,6 @@ Pinned in [`.node-version`](../.node-version) and [`mise.toml`](../mise.toml): N
 ```
 mise install
 pnpm install --frozen-lockfile
-pnpm --dir site install --frozen-lockfile
 pnpm run runtime    # libjsrt.a, then libjsrt_std.a (the std/* backings) and libjsrt_interp.a (the engine)
 ```
 
@@ -40,6 +39,21 @@ just -f packages/std/justfile -d packages/std std                         # libj
 just -f packages/engine/justfile -d packages/engine interp                # libjsrt_interp.a and stator-engine (Zig)
 ```
 
-Dev runs TypeScript directly on the pinned Node — no `pnpm run build` step for the CLI. GitHub Actions (`.github/workflows/ci.yml`) runs the same steps fanned out across jobs and platforms on pull requests and pushes to `main`, plus Test262, FFI, ICU, the Zig suites (`zig-core:test`, `interp:test`, `test:zigdiff`; `engine:test` is nightly) and the gcc goldens. The `correctness gate` job fails if any of those suites was skipped instead of executed (issue #358); see `docs/TOOLCHAIN.md` for which checks are required to merge versus full correctness. `.github/workflows/nightly.yml` runs the differential fuzzer, the engine tests and the impact map daily, and the benchmark weekly.
+Dev runs TypeScript on the pinned Node. The serial local gate above and the hosted jobs
+cover different checks. See [CI stages](TOOLCHAIN.md#ci-stages-githubworkflowsciyml) for
+platforms, branch rules, nightly configuration and how to verify execution for a commit.
 
 Self-hosting plan (V-style bootstrap): [[SELF-HOSTING|SELF-HOSTING.md]].
+
+## Reading benchmark comparisons
+
+`pnpm run bench:record` still checks the full Stator set against the previous recording
+on this host. In the comparison table, read each reference and Stator **on the same row**.
+Both geometric means use only successful, output-matched runs with positive finite times
+for the same program keys. The JSON records those keys and omissions per reference under
+`comparisons`. A missing engine or empty intersection has no mean. The separate
+`statorOnly` list includes native startup and FFI.
+
+These are best-of-five process wall times including startup. Compilation, peak RSS and
+binary size have separate fields. See [[ENGINE#4. Tests and benchmark|engine benchmarks]]
+for the warmed protocol. Old generated tables without a shared count used independent sets.

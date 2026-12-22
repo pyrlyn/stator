@@ -172,6 +172,8 @@ pub const ConfigDiag = struct {
 };
 
 pub const Config = struct {
+    /// Stator compares inference with TypeScript 6. Standalone checking follows TypeScript 7.
+    typescript6_inference: bool = false,
     /// Directory of the tsconfig, or the scanned directory.
     root: []const u8,
     path: ?[]const u8 = null,
@@ -822,6 +824,7 @@ const Resolver = struct {
     a: Allocator,
     fs: *FsCache,
     cfg: *const Config,
+    overlay: ?*const Overlay = null,
     mode: ast.ResolutionMode = .import,
     /// JavaScript is the second search of a name: tsc walks every condition and directory for
     /// TypeScript first, so a `types` condition behind a `.js` one still wins.
@@ -842,12 +845,17 @@ const Resolver = struct {
     }
     /// tsc's `loadModuleFromFile`: a known extension is swapped for the ones that may stand for
     /// it, then the whole name gets each extension added.
+    fn candidateExists(r: Resolver, path: []const u8, listing: *const FsCache.Listing) bool {
+        if (r.overlay) |files| if (files.contains(path)) return true;
+        return r.fs.kindInListing(path, listing) == .file;
+    }
+
     fn tryFile(r: Resolver, base: []const u8) ?[]const u8 {
         // All extension candidates share one directory snapshot and its synchronization cost.
         const dir_only = base.len > 0 and fspath.isSep(base[base.len - 1]);
         const dir = if (dir_only) base else fspath.dirname(base) orelse ".";
         const listing = r.fs.listing(dir);
-        if (listing.* == .missing) return null;
+        if (listing.* == .missing and r.overlay == null) return null;
         const name = fspath.basename(base);
         if (!dir_only and std.mem.indexOfScalar(u8, name, '.') != null) {
             const ext = knownExtension(name) orelse name[std.mem.lastIndexOfScalar(u8, name, '.').?..];
@@ -873,11 +881,11 @@ const Resolver = struct {
         else {
             // `./styles.css` finds `./styles.d.css.ts`.
             const p = std.mem.concat(r.a, u8, &.{ stem, ".d", ext, ".ts" }) catch oom();
-            return if (r.fs.kindInListing(p, listing) == .file) p else null;
+            return if (r.candidateExists(p, listing)) p else null;
         };
         for (candidates) |x| {
             const p = std.mem.concat(r.a, u8, &.{ stem, x }) catch oom();
-            if (r.fs.kindInListing(p, listing) == .file) return p;
+            if (r.candidateExists(p, listing)) return p;
         }
         return null;
     }
@@ -890,7 +898,7 @@ const Resolver = struct {
 
     fn tryIndex(r: Resolver, dir: []const u8) ?[]const u8 {
         const listing = r.fs.listing(dir);
-        if (listing.* == .missing) return null;
+        if (listing.* == .missing and r.overlay == null) return null;
         const index = fspath.join(r.a, &.{ dir, "index" }) catch oom();
         return r.tryAddingExtensions(index, "", listing);
     }
@@ -1302,7 +1310,7 @@ fn loadOne(l: *const Loading, worker: usize, i: usize) void {
         f.is_module = true;
         f.is_commonjs = true;
     }
-    binder.bindFile(a, f);
+    binder.bindFileWithInference(a, f, l.cfg.typescript6_inference);
     // tsc resolves the helpers module like an import every emitted module makes.
     if (l.cfg.options.importHelpers orelse false) if (f.is_module and !f.is_dts) {
         const spec = a.create(ast.Node) catch oom();
@@ -1314,7 +1322,7 @@ fn loadOne(l: *const Loading, worker: usize, i: usize) void {
     // Every path tried and package.json read goes here: resolving keeps only what it found.
     const scratch = &l.scratch[worker];
     defer scratch.reset();
-    const r = Resolver{ .io = l.io, .a = scratch.allocator(), .fs = l.fs, .cfg = l.cfg };
+    const r = Resolver{ .io = l.io, .a = scratch.allocator(), .fs = l.fs, .cfg = l.cfg, .overlay = l.overlay };
     f.implied_cjs = l.cfg.options.moduleFormat() == .node and r.impliedMode(path) == .require;
     var untyped: std.ArrayList(SourceFile.Untyped) = .empty;
     for (f.module_specs, 0..) |s, n| {
@@ -1896,11 +1904,15 @@ test "an overlay replaces a file's text and its imports" {
     const dir = try tmp.dir.realPathFileAlloc(std.testing.io, ".", a);
     const entry = try fspath.join(a, &.{ dir, "a.ts" });
     var overlay: Overlay = .empty;
-    try overlay.put(a, entry, "import './b.ts';");
+    try overlay.put(a, entry, "import './b.ts'; import './virtual.js';");
+    // A virtual module has no directory entry. Resolve it through the same extension search as a disk file.
+    const virtual = try fspath.join(a, &.{ dir, "virtual.ts" });
+    try overlay.put(a, virtual, "export const answer = 42;");
     var tp = pool.ThreadPool.init(1);
     const cfg = Config{ .root = dir };
     const p = loadProgram(a, std.testing.io, &tp, &cfg, &.{entry}, .{ .want_libs = false, .overlay = &overlay });
-    try std.testing.expectEqual(@as(usize, 2), p.files.items.len);
+    try std.testing.expectEqual(@as(usize, 3), p.files.items.len);
+    try std.testing.expect(p.by_path.contains(virtual));
 }
 
 test "a `#` import answers from the nearest package's imports map" {

@@ -38,6 +38,7 @@ concurrency:
 #   test:golden -> runtime
 #   test:selfhost -> runtime
 #   test:builtins-> runtime
+#   test:node-coverage -> static
 #   test:leak   -> runtime
 #   test:asan   -> asan (STATOR_ASAN_FORCE=1 in CI: always the full pass, never the hash skip)
 #   test:ffi    -> ffi
@@ -148,6 +149,7 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run dupes
       - run: node scripts/check-js-sources.ts
+      - run: pnpm run test:node-coverage
       # Workflow lint, not part of `pnpm run ci`: jactionlint with .github/jactionlint.yaml and its
       # baseline, the check the pre-push hook (hk.pkl) runs. Last, so mise's PATH never shadows the
       # Node above; install_args installs only jactionlint (version as in mise.toml), and
@@ -625,10 +627,8 @@ jobs:
       - name: golden tests with CC=gcc
         run: pnpm run test:golden
 
-  # Full correctness heartbeat (pyrlyn/stator#358). Fails when any required job was skipped or
-  # cancelled, so a green run cannot come from `SKIP_CI_TESTS`-style shortcuts (plan-notes 416).
-  # The `protect-main` ruleset still requires only stage-1 + Windows frontend legs (plan-notes
-  # 370); add `correctness gate` there when release commits must prove every job below ran.
+  # Aggregate job results only. See docs/TOOLCHAIN.md for the separate main ruleset
+  # and for the matrix legs omitted when MACOS_CI_DISABLED=true (issue #358).
 
   correctness-gate:
     name: correctness gate

@@ -792,7 +792,6 @@ fn thisOfClass(c: *Checker, cls: *Node, is_static: bool) *Type {
 }
 
 pub fn checkThisAt(c: *Checker, n: *Node) *Type {
-    // In JavaScript a function can be a class, which is not modeled.
     return thisTypeAt(c, n) orelse if (inJs(c, n)) c.t_err else c.t_any;
 }
 
@@ -808,6 +807,7 @@ fn thisTypeAt(c: *Checker, n: *Node) ?*Type {
                     if (x.parent) |p| if (p.data == .property_assign or p.data == .object_lit) return objectThis(c, x);
                     if (contextualThis(c, x)) |t| return t;
                     if (d.thisParam(x) != null or checker.jsDocHas(c, x, &.{ "@this", "@type" })) return c.t_err;
+                    if (d.isFunctionConstructor(x)) return d.declaredType(c, x.symbol().?);
                     return assignedThis(c, x);
                 },
                 .method, .getter, .setter, .ctor => {
@@ -2308,7 +2308,7 @@ pub fn returnTypeFromBody(c: *Checker, fnode: *Node) *Type {
     if (is_async) for (parts.items) |*x| {
         x.* = awaitedOf(c, x.*);
     };
-    const t = widenFor(c, fnode, body.block, reduceSubtypes(c, parts.items), if (f.asterisk) generatorContext(c, fnode, .ret) else literalReturnContext(c, fnode));
+    const t = widenFor(c, fnode, body.block, reduceSubtypes(c, parts.items), .ret);
     if (f.asterisk) {
         var ys = c.newList(*Type);
         for (r.yields.items) |y| {
@@ -2317,7 +2317,7 @@ pub fn returnTypeFromBody(c: *Checker, fnode: *Node) *Type {
                 ys.append(c.a, if (x.expr) |e| iteratedOf(c, e, checkExpr(c, e), is_async) else c.t_any) catch oom();
             } else if (x.expr) |e| ys.append(c.a, checkExpr(c, e)) catch oom() else ys.append(c.a, c.t_undefined) catch oom();
         }
-        const y = if (ys.items.len == 0) c.t_never else widenFor(c, fnode, body.block, c.getUnion(ys.items), generatorContext(c, fnode, .yield));
+        const y = if (ys.items.len == 0) c.t_never else widenFor(c, fnode, body.block, c.getUnion(ys.items), .yield);
         return d.generic(c, if (is_async) "AsyncGenerator" else "Generator", &.{ y, t, generatorContext(c, fnode, .next) orelse c.t_err });
     }
     return if (is_async) promiseOf(c, t) else t;
@@ -2352,8 +2352,11 @@ fn mayReturnNever(fnode: *Node) bool {
 }
 
 /// A lone literal widens unless the context asks for it; several name a set on purpose.
-fn widenFor(c: *Checker, fnode: *Node, body: *Node, t: *Type, ctx: ?*Type) *Type {
+fn widenFor(c: *Checker, fnode: *Node, body: *Node, t: *Type, channel: Channel) *Type {
     if (!relate.isUnitType(t.regular orelse t)) return regularize(c, widenObjectLiterals(c, t));
+    // Only a literal needs its context. Asking for it on the fallback of
+    // `recursive || fallback` would pull the fallback into the first arm's cycle.
+    const ctx = if (fnode.data.func.asterisk) generatorContext(c, fnode, channel) else literalReturnContext(c, fnode);
     const want = if (ctx) |x| withReturnMapper(c, fnode, x) else null;
     if (want == null or !literalCtx(c, t.regular orelse t, want.?)) return widenInit(c, body, t, false);
     return regularize(c, t);
@@ -2400,7 +2403,10 @@ pub fn reduceSubtypes(c: *Checker, parts: []const *Type) *Type {
     outer: for (seen.items, 0..) |p, i| {
         for (seen.items, 0..) |q, j| {
             if (i == j or p.data != .obj or q.data != .obj) continue;
-            if (absorbedBy(c, p, q) and !(j > i and absorbedBy(c, q, p))) continue :outer;
+            // tsc 6 reduces a union sorted by type ID, so mutually assignable
+            // members keep the first type resolved, even if it occurs later here.
+            const later = if (c.prog.cfg.typescript6_inference) q.id > p.id else j > i;
+            if (absorbedBy(c, p, q) and !(later and absorbedBy(c, q, p))) continue :outer;
         }
         out.append(c.a, p) catch oom();
     }
@@ -2424,7 +2430,7 @@ fn absorbedBy(c: *Checker, p: *Type, q: *Type) bool {
     const rp = regularize(c, p);
     const rq = regularize(c, q);
     if (relate.variantSubtype(c, rp, rq)) |r| return r;
-    return if (p.data.obj.lit) relate.isSubtype(c, rp, rq) else relate.isStrictSubtype(c, rp, rq);
+    return if (p.data.obj.lit) relate.isSubtype(c, rp, rq) else relate.isReductionSubtype(c, rp, rq);
 }
 
 /// Freshness counts at any depth: `{ a: { b, c } }` is no subtype of `{ a: { b } }` while fresh.
@@ -5060,7 +5066,7 @@ fn isLiteralish(t: *Type) bool {
     };
 }
 
-fn propNameNode(p: *Node) *Node {
+pub fn propNameNode(p: *Node) *Node {
     return switch (p.data) {
         .property_assign => |x| x.name,
         .shorthand_assign => |x| x.name,

@@ -626,7 +626,6 @@ export function lowerProgram(
       for (const specialization of specializations) {
         const declaration = lowerSpecialization(
           specialization,
-          sourceFile,
           checker,
           homeScope(specialization.declaration),
           diagnostics,
@@ -645,7 +644,6 @@ export function lowerProgram(
         }
         const declaration = lowerClassSpecialization(
           specialization,
-          sourceFile,
           checker,
           homeScope(specialization.declaration),
           diagnostics,
@@ -671,7 +669,6 @@ export function lowerProgram(
           const lowered = lowerGenericClassDeclaration(
             node,
             classSpecializations.filter((spec) => spec.declaration === node),
-            sourceFile,
             checker,
             scope,
             diagnostics,
@@ -890,14 +887,7 @@ function lowerStatement(
     // holds several declarations, so they are wrapped flat — the same wrapper static blocks use.
     if (isGenericClass(node)) {
       const mine = currentFileClassSpecs.filter((spec) => spec.declaration === node);
-      const lowered = lowerGenericClassDeclaration(
-        node,
-        mine,
-        sourceFile,
-        checker,
-        bindings,
-        diagnostics,
-      );
+      const lowered = lowerGenericClassDeclaration(node, mine, checker, bindings, diagnostics);
       if (lowered === null) {
         return null;
       }
@@ -1320,6 +1310,45 @@ const DYNAMIC_RESULT_OBJECT_STATICS: ReadonlySet<string> = new Set<ObjectStaticM
   'setPrototypeOf',
 ]);
 
+// Track only these aliases. A binding widened for an unrelated checker
+// diagnostic can still hold a statically known function when copied.
+const mutableJsAliases = new WeakSet<ts.Symbol>();
+
+/** A JS constructor's prototype methods and reflected descriptor callbacks can be
+ * replaced without changing the signature TypeScript inferred. A bound copy,
+ * a call through it and aliases of the result share that uncertainty. */
+function mutableJsValue(node: ts.Expression, checker: ts.TypeChecker): boolean {
+  if (!frontendTypes.isJavaScriptNode(node)) return false;
+  let current = node;
+  for (;;) {
+    if (ts.isParenthesizedExpression(current) || ts.isCallExpression(current)) {
+      current = current.expression;
+      continue;
+    }
+    // Addition can switch between concatenation and numeric addition if the
+    // replacement changes an operand's type. Other arithmetic coerces to number.
+    if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      return mutableJsValue(current.left, checker) || mutableJsValue(current.right, checker);
+    }
+    if (ts.isIdentifier(current)) {
+      const symbol = checker.getSymbolAtLocation(current);
+      return symbol !== undefined && mutableJsAliases.has(symbol);
+    }
+    if (!ts.isPropertyAccessExpression(current)) return false;
+    const obj = current.expression;
+    if (isFunctionProtoCall(current.name.text, obj, checker)) {
+      current = obj;
+      continue;
+    }
+    const receiver = checker.getTypeAtLocation(obj);
+    return (
+      (frontendTypes.isFunctionConstructorInstance(receiver) &&
+        receiver.getCallSignatures().length === 0) ||
+      frontendTypes.isLibInterface(receiver, 'TypedPropertyDescriptor')
+    );
+  }
+}
+
 function effectiveValueType(
   node: ts.Expression,
   checker: ts.TypeChecker,
@@ -1617,9 +1646,13 @@ function collectDynamicSlotsPass(
       checker.getTypeOfSymbolAtLocation(symbol, declaration),
       checker,
     );
-    if (declared.kind !== 'object') {
+    if (declared.kind === 'unknown') return;
+    if (mutableJsValue(value, checker)) {
+      mutableJsAliases.add(symbol);
+      fqns.add(checker.getFullyQualifiedName(symbol));
       return;
     }
+    if (declared.kind !== 'object') return;
     if (
       !staticallySafeValue(effectiveValueType(value, checker, knownDynamic, knownReturn), declared)
     ) {
@@ -6048,6 +6081,9 @@ function lowerExpression(
     ts.isPropertyAccessExpression(node) &&
     !isMatchReceiver(node.expression, checker) &&
     (targetIsDynamic(node.expression, checker, bindings) ||
+      // A Promise instance must be evaluated once, even when its constructor is interned.
+      (node.name.text === 'constructor' &&
+        receiverTypeAt(node.expression, checker, bindings).kind === 'promise') ||
       frontendTypes.isFunctionValueMember(node.expression, node.name.text, checker) ||
       frontendTypes.isUndeclaredMemberRead(node, checker) ||
       frontendTypes.isOrdinaryObjectOverflowMember(node, checker))
@@ -7724,18 +7760,19 @@ function lowerExpression(
           : { kind: 'json-stringify', type: H_STRING, span, arg };
       }
 
-      // The three Promise statics the subset carries. `resolve`/`reject` take one value of any
-      // type and `all` an array; the result is always a promise, and its value type comes from
+      // The three Promise statics the subset carries. `resolve` defaults to undefined. Both it and
+      // `reject` accept any value. `all` takes an array. The promise value type comes from
       // the checker -- which knows `Promise.resolve(1)` is `Promise<number>` and, for `all`, the
       // tuple-or-array element the awaited result carries. Where the checker's answer does not
       // map to a promise (an untyped argument in js mode) the value degrades to Unknown, which
       // is what every read of the awaited result must narrow anyway.
       if (staticCall(isGlobalPromise, PROMISE_STATICS)) {
-        const prologue = solePrologue();
+        const prologue = globalPrologue();
         if (prologue === null) {
           return null;
         }
-        const { arg, span } = prologue;
+        const { span, args } = prologue;
+        const arg: Expression = args[0] ?? { kind: 'undefined-literal', type: H_UNDEFINED, span };
         const checkerType = typeAt(node, checker, bindings);
         const type = checkerType.kind === 'promise' ? checkerType : hPromise(hUnknown(false));
         return {
@@ -10212,11 +10249,11 @@ function substituteMembers(type: HObject, lookup: (name: string) => HType | unde
  * enclosing scope where later statements read them. */
 function lowerClassSpecialization(
   spec: ClassSpecialization,
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
 ): ClassDeclaration | Block | null {
+  const sourceFile = spec.declaration.getSourceFile();
   if (spec.staticsOnly) {
     return lowerClass(spec.declaration, sourceFile, checker, bindings, diagnostics, {
       name: spec.name,
@@ -10247,7 +10284,6 @@ function lowerClassSpecialization(
 function lowerGenericClassDeclaration(
   node: ts.ClassDeclaration,
   mine: readonly ClassSpecialization[],
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
@@ -10262,7 +10298,7 @@ function lowerGenericClassDeclaration(
   const ordered = [carrier, ...mine.filter((item) => !item.staticsOnly)];
   const lowered: (ClassDeclaration | Block)[] = [];
   for (const spec of ordered) {
-    const declaration = lowerClassSpecialization(spec, sourceFile, checker, bindings, diagnostics);
+    const declaration = lowerClassSpecialization(spec, checker, bindings, diagnostics);
     if (declaration === null) {
       return null;
     }
@@ -11989,11 +12025,11 @@ function specializationType(specialization: Specialization, checker: ts.TypeChec
  * as Node prints it) — only the binding it is reached through is mangled. */
 function lowerSpecialization(
   specialization: Specialization,
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
 ): FunctionDeclaration | null {
+  const sourceFile = specialization.declaration.getSourceFile();
   const inner = bindings.child();
   for (const [parameter, type] of specialization.substitution) {
     inner.set(typeParameterKey(parameter), type);
@@ -12109,6 +12145,13 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
     frontendTypes.tsTypeToHType(checkerTypeAt(node, checker), checker),
     (name) => bindings.get(typeParameterKey(name)),
   );
+  if (
+    type.kind !== 'unknown' &&
+    (ts.isCallExpression(node) || ts.isBinaryExpression(node)) &&
+    mutableJsValue(node, checker)
+  ) {
+    return hUnknown(false);
+  }
   // A narrowing the compiler does not CHECK is not a fact about the value. `getTypeAtLocation`
   // answers with the checker's narrowed type at this use, but an identifier lowers to its BINDING,
   // and the boundary-check that would reconcile them is only inserted for the three types a tag can
@@ -12314,8 +12357,7 @@ function lowerGlobalCall(
   return { args, span: nodeSpan(node, sourceFile) };
 }
 
-/** The shared prologue of every single-argument namespace call (`JSON.*`, the `Promise.*`
- * statics): the one lowered argument plus the span. `null` when lowering failed. */
+/** Lower the single argument of a namespace call and retain its call span. */
 function lowerSoleCall(
   node: ts.CallExpression,
   sourceFile: ts.SourceFile,
