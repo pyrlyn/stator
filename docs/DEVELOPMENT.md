@@ -44,3 +44,16 @@ cover different checks. See [CI stages](TOOLCHAIN.md#ci-stages-githubworkflowsci
 platforms, branch rules, nightly configuration and how to verify execution for a commit.
 
 Self-hosting plan (V-style bootstrap): [[SELF-HOSTING|SELF-HOSTING.md]].
+
+## Reading benchmark comparisons
+
+`pnpm run bench:record` still checks the full Stator set against the previous recording
+on this host. In the comparison table, read each reference and Stator **on the same row**.
+Both geometric means use only successful, output-matched runs with positive finite times
+for the same program keys. The JSON records those keys and omissions per reference under
+`comparisons`. A missing engine or empty intersection has no mean. The separate
+`statorOnly` list includes native startup and FFI.
+
+These are best-of-five process wall times including startup. Compilation, peak RSS and
+binary size have separate fields. See [[ENGINE#4. Tests and benchmark|engine benchmarks]]
+for the warmed protocol. Old generated tables without a shared count used independent sets.
