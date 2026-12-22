@@ -164,6 +164,34 @@ fn expectRuns(src: []const u8, want: []const u8) !void {
     }
 }
 
+test "late rejection releases nested templates and preserves published code" {
+    try expectRuns("globalThis.retained85 = function () { return 'live'; }; retained85()", "live");
+    // Inject failure at each permanent allocation, then repeat the semantic rejection.
+    var rejections: usize = 0;
+    var limit: usize = 0;
+    while (rejections < 64) : (limit += 1) {
+        var perm = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = limit });
+        var arena = scratch();
+        defer arena.deinit();
+        const a = arena.allocator();
+        const file = switch (parse.parseScript(a, "function outer() { function inner(o) { return o.x + 's'; } return inner; } 1n;")) {
+            .tree => |f| f,
+            else => return error.TestUnexpectedResult,
+        };
+        const result = compile.compileScript(a, perm.allocator(), file, true) catch |err| {
+            try std.testing.expect(err == error.OutOfMemory and perm.has_induced_failure);
+            try std.testing.expectEqual(perm.allocated_bytes, perm.freed_bytes);
+            continue;
+        };
+        try std.testing.expect(result == .unsupported);
+        try std.testing.expectEqualStrings("BigInt", result.unsupported.what);
+        try std.testing.expect(perm.allocated_bytes > 0);
+        rejections += 1;
+        try std.testing.expectEqual(perm.allocated_bytes, perm.freed_bytes);
+    }
+    try expectRuns("retained85()", "live");
+}
+
 test "the JIT compiles numeric functions and calls them" {
     if (!jit.available) return error.SkipZigTest;
     const before = jit.compiled;

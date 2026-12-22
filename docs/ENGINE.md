@@ -44,7 +44,9 @@ are `build` targets the CLI names and rejects until those cards land.
 ## 3. The baseline JIT
 
 The JIT takes a function on its first call in `jit` mode, compiles it once and keeps the code on
-its template (`Template.jit`); templates are immortal, so the code is never released. A template
+its template (`Template.jit`); published templates retain the native mapping for the life of the process.
+Before publication, failed compilations discard their bytecode and caches
+(see [GC roots](INTERPRETER.md)). A template
 it rejects stays rejected and runs in the interpreter. `STATOR_JIT_TRACE=1` prints what happened
 to every template.
 
