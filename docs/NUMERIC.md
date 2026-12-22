@@ -1,3 +1,10 @@
+---
+title: "NUMERIC.md — numeric semantics contract"
+tags:
+  - stator
+  - spec
+---
+
 # NUMERIC.md — numeric semantics contract
 
 **Normative.** Where this document and the code disagree, this document is right and the code is a

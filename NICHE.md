@@ -1,3 +1,10 @@
+---
+title: "Stator niche decision — explicit static/dynamic policy for tooling binaries"
+tags:
+  - stator
+  - research
+---
+
 # Stator niche decision — explicit static/dynamic policy for tooling binaries
 
 **Status: ✅ APPROVED** by the repository owner (Ivan Tugay) on 2026-09-01, by name — "Approve

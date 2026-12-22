@@ -1,8 +1,15 @@
+---
+title: "HOW-IT-WORKS.md — how Stator compiles and how to use it"
+tags:
+  - stator
+  - guide
+---
+
 # HOW-IT-WORKS.md — how Stator compiles and how to use it
 
 Getting started commands also live in the [project README](../README.md). Spec
 authority for open work is [`plan.md`](../plan.md); diagrams are in
-[`ARCHITECTURE.md`](ARCHITECTURE.md). This page explains the **current**
+[[ARCHITECTURE|ARCHITECTURE.md]]. This page explains the **current**
 pipeline and walks through real examples in the tree — no invented features.
 
 ## What Stator is
@@ -14,7 +21,7 @@ runtime.
 
 Two modes share **one** pipeline. Mode is only a frontend policy (which files
 are accepted, which diagnostics fire, how unresolved code is typed). Nothing
-below the gate is allowed to branch on mode ([`MODES.md`](MODES.md), plan §0.8).
+below the gate is allowed to branch on mode ([[MODES|MODES.md]], plan §0.8).
 
 | | `--mode=ts` (default) | `--mode=js` |
 |---|---|---|
@@ -25,10 +32,10 @@ below the gate is allowed to branch on mode ([`MODES.md`](MODES.md), plan §0.8)
 `--node` is a second frontend policy, orthogonal to the mode: the Node
 platform. Under it `node:*` and bare built-ins (`path`) resolve to
 `packages/node`, strict TypeScript over `std`, and a built-in that has not
-landed is a `not-yet` naming T11.6 ([`MODES.md`](MODES.md) §6).
+landed is a `not-yet` naming T11.6 ([[MODES|MODES.md]] §6).
 
 Per-construct verdicts (`static` / `dynamic` / `error` / `not-yet`) are the
-language of the subset matrix ([`SUBSET.md`](SUBSET.md)) and of
+language of the subset matrix ([[SUBSET|SUBSET.md]]) and of
 `stator explain`.
 
 ## Pipeline (current)
@@ -76,24 +83,24 @@ Under `--node` one more frontend step follows: every `import.meta.url`, `.filena
 `.dirname`, and every free `__filename`/`__dirname` the bundler left in the vendor module, is
 rewritten in place into a call to `packages/node`'s location helpers, which answer relative to the
 executable when the program runs. A free `process` in the same files becomes
-`import process from "node:process"` (`src/frontend/location.ts`, [`MODES.md`](MODES.md) §6). The
+`import process from "node:process"` (`src/frontend/location.ts`, [[MODES|MODES.md]] §6). The
 program reloads over the rewrite, so no build-machine path reaches the binary.
 
 Invariants that matter when reading code or docs:
 
 1. **`ts.Type` stops at `src/frontend/`** — downstream speaks HType only
-   ([`HIR.md`](HIR.md)).
+   ([[HIR|HIR.md]]).
 2. **Mode stops at the gate** — a pass or the emitter needing the mode means
    the design is wrong.
 3. **Values cross the codegen↔runtime boundary only through `jsrt_value.h`**
-   ([`VALUE.md`](VALUE.md)): NaN-boxing, shapes, ICs, `JSRT_FRAME` GC rooting.
+   ([[VALUE|VALUE.md]]): NaN-boxing, shapes, ICs, `JSRT_FRAME` GC rooting.
 
-Picture gallery (D2 → SVG): [`ARCHITECTURE.md`](ARCHITECTURE.md).
+Picture gallery (D2 → SVG): [[ARCHITECTURE|ARCHITECTURE.md]].
 
 ## Setup (once)
 
 Pinned in [`.node-version`](../.node-version) and [`mise.toml`](../mise.toml).
-Full table: [`TOOLCHAIN.md`](TOOLCHAIN.md).
+Full table: [[docs/TOOLCHAIN|TOOLCHAIN.md]].
 
 ```sh
 mise install
@@ -138,7 +145,7 @@ node packages/compiler/src/cli/main.ts explain app.ts --json
 ```
 
 Every flag above can also be a key in `stator.config.json`; the command line wins. See
-[CONFIG.md](CONFIG.md).
+[[CONFIG|CONFIG.md]].
 
 Useful local gates (not a product feature list — just what the repo runs):
 
@@ -181,7 +188,7 @@ Details: [`examples/todo/README.md`](../examples/todo/README.md).
 
 Path: [`examples/ffi/`](../examples/ffi/). Manual `.d.ts` bindings and small
 drivers for libm / sqlite / `stat` illustrate the extern surface described in
-[`FFI.md`](FFI.md). Generator requirements and refusals (varargs, function
+[[FFI|FFI.md]]. Generator requirements and refusals (varargs, function
 pointers, int64 widening, …) are recorded in
 [`examples/ffi/NOTES.md`](../examples/ffi/NOTES.md) — read that before inventing
 ABI behavior.
@@ -190,17 +197,17 @@ ABI behavior.
 
 | If you need… | Read |
 |---|---|
-| Mode rules | [`MODES.md`](MODES.md) |
-| What compiles / errors / not-yet | [`SUBSET.md`](SUBSET.md) |
-| Diagnostic codes (`STA…`) | [`DIAGNOSTICS.md`](DIAGNOSTICS.md) — sole allocator |
-| Value representation / GC frames | [`VALUE.md`](VALUE.md) |
-| Numeric / printing | [`NUMERIC.md`](NUMERIC.md) |
-| HIR shape | [`HIR.md`](HIR.md) |
-| Pins and native libs | [`TOOLCHAIN.md`](TOOLCHAIN.md) |
-| Calling C from TS | [`FFI.md`](FFI.md) |
+| Mode rules | [[MODES\|MODES.md]] |
+| What compiles / errors / not-yet | [[SUBSET\|SUBSET.md]] |
+| Diagnostic codes (`STA…`) | [[DIAGNOSTICS\|DIAGNOSTICS.md]] — sole allocator |
+| Value representation / GC frames | [[VALUE\|VALUE.md]] |
+| Numeric / printing | [[NUMERIC\|NUMERIC.md]] |
+| HIR shape | [[HIR\|HIR.md]] |
+| Pins and native libs | [[docs/TOOLCHAIN\|TOOLCHAIN.md]] |
+| Calling C from TS | [[FFI\|FFI.md]] |
 | Agent / contributor conventions | [`../AGENTS.md`](../AGENTS.md), [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
 
 When behavior, CLI, subset, diagnostics, toolchain, or architecture change,
 update the matching docs in the **same** change (see `AGENTS.md` golden rules).
 
-Self-hosting plan (V-style bootstrap): [SELF-HOSTING.md](SELF-HOSTING.md).
+Self-hosting plan (V-style bootstrap): [[SELF-HOSTING|SELF-HOSTING.md]].
