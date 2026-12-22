@@ -1,3 +1,10 @@
+---
+title: "ARCHITECTURE.md — how Stator works (diagrams)"
+tags:
+  - stator
+  - architecture
+---
+
 # ARCHITECTURE.md — how Stator works (diagrams)
 
 Getting started is the [project README](../README.md). This file is the diagram gallery.

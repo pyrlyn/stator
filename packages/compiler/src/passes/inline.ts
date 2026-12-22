@@ -16,7 +16,7 @@
  *     and it closes the capture hazard that has nothing to do with closures: a body reading a
  *     module-level `g` moved into a caller that has its OWN `g` would silently start reading the
  *     caller's. There is no scope information in the HIR to rule that out, so the pass declines to
- *     move any free name at all.
+ *     move any free name at all. Implicit `arguments` reads also depend on the callee frame.
  *  3. **Every argument is a literal or an identifier.** A parameter used twice duplicates its
  *     argument, and one used zero times drops it — both fine for a value that cannot have a side
  *     effect, both wrong for a call. This also makes evaluation ORDER a non-question, which
@@ -137,7 +137,7 @@ function candidateOf(declaration: FunctionDeclaration): Candidate | null {
   }
   const params = fn.params.map((p) => ({ name: p.name, type: p.type }));
   const names = new Set(params.map((p) => p.name));
-  if (!freeNames(result).every((name) => names.has(name))) {
+  if (!onlyUsesParameters(result, names)) {
     return null;
   }
   // Condition 2 asks whether the body names anything but its own parameters. A nested function
@@ -152,19 +152,21 @@ function candidateOf(declaration: FunctionDeclaration): Candidate | null {
   return { params, result };
 }
 
-/** Every identifier name in an expression. The rewriter serves as the visitor so this walk cannot
- * fall behind the one in rewrite.ts when a node kind is added. */
-function freeNames(expr: Expression): readonly string[] {
-  const names: string[] = [];
+function onlyUsesParameters(expr: Expression, names: ReadonlySet<string>): boolean {
+  let safe = true;
   rewriteExpression(expr, {
     expression: (e) => {
-      if (e.kind === 'identifier') {
-        names.push(e.name);
+      if (
+        e.kind === 'arguments-length' ||
+        e.kind === 'arguments-element' ||
+        (e.kind === 'identifier' && !names.has(e.name))
+      ) {
+        safe = false;
       }
       return e;
     },
   });
-  return names;
+  return safe;
 }
 
 /** True when something nested inside `expr` declares one of `names` for itself -- a nested
