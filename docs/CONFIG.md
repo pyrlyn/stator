@@ -1,3 +1,10 @@
+---
+title: "CONFIG.md — stator.config.json"
+tags:
+  - stator
+  - reference
+---
+
 # CONFIG.md — `stator.config.json`
 
 Every option `stator build` and `stator explain` take can come from a JSON file, from the command
@@ -135,4 +142,4 @@ stator build x.ts -o x --no-config
 | `STA0017` | The file does not match the schema. Every violation is listed with its JSON pointer and what was expected, e.g. `/mode: expected one of "ts", "js"`; an unknown key is `/mdoe: unknown key` |
 | `STA0018` | `--config` names a missing file |
 
-Full rows: [DIAGNOSTICS.md](DIAGNOSTICS.md).
+Full rows: [[DIAGNOSTICS|DIAGNOSTICS.md]].

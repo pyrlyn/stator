@@ -1,10 +1,17 @@
+---
+title: "Review of pyrlyn/stator"
+tags:
+  - stator
+  - research
+---
+
 # Review of pyrlyn/stator
 
 Reviewed 2026-12-09. The local `pnpm run ci` ran on `d17f642` (the `main` CI run
 [48274445602](https://github.com/pyrlyn/stator/actions/runs/48274445602) skipped its test
 steps). `main` after #369 and #366 is `693b2e6781fd82a9d1f421a58e4164ad4679a1f2`. `plan.md`
 is the spec. Open work lives in `plan/<id>/task.md`; this file is a review, not a second
-plan. The inventory is [BACKLOG.md](../BACKLOG.md).
+plan. The inventory is [[BACKLOG|BACKLOG.md]].
 
 ## Architecture
 
