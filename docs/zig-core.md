@@ -1,3 +1,10 @@
+---
+title: "Zig compiler (T41)"
+tags:
+  - stator
+  - module
+---
+
 # Zig compiler (T41)
 
 `packages/compiler-zig/` is the Stator compiler rewritten in Zig 0.17 on top of

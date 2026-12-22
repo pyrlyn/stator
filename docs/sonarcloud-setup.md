@@ -1,3 +1,10 @@
+---
+title: "SonarCloud OSS setup (stator)"
+tags:
+  - stator
+  - guide
+---
+
 # SonarCloud OSS setup (stator)
 
 Maintainer guide for the SonarCloud analysis and the scanner configuration in

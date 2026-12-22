@@ -1,3 +1,10 @@
+---
+title: "Research: --node, the Node platform (plan.md §11c, T11.0)"
+tags:
+  - stator
+  - research
+---
+
 # Research: `--node`, the Node platform (plan.md §11c, T11.0)
 
 Status: **decided** (plan-notes 289): go P0 + N1, defer N2, no N3; `--node` is a platform flag;
@@ -8,7 +15,7 @@ This file is the research record, not normative — `plan.md` §11c is.
 Checked 2026-10-02. Every fact carries its primary source. Facts with no primary source are marked
 **unverified**. Lines marked *synthesis* are this document's own reasoning, not a source's.
 
-Corpus measurements are in [`node-mode/scan.md`](node-mode/scan.md). The raw counts are in
+Corpus measurements are in [[scan|node-mode/scan.md]]. The raw counts are in
 `node-mode/scan.json`, produced by [`node-mode/scan.ts`](node-mode/scan.ts) on Node 26.7.0, the
 pinned oracle.
 

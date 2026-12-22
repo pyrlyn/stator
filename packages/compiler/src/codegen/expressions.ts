@@ -287,13 +287,8 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       return `jsrt_number((double)(argc > ${base} ? argc - ${base} : 0))`;
     }
 
-    case 'arguments-element': {
-      const index =
-        expr.index.kind === 'number-literal'
-          ? String(expr.index.value)
-          : `(uint32_t)jsrt_number_value(${emitter.emitExpression(expr.index)})`;
-      return `jsrt_arg(argc, argv, ${expr.argvUserBase} + ${index})`;
-    }
+    case 'arguments-element':
+      return `jsrt_arguments_get(argc, argv, ${expr.argvUserBase}, ${emitter.emitExpression(expr.index)})`;
 
     // Every console entry point returns `void` in C, but the call's JS value is `undefined` --
     // the verifier pins the HIR type to it. In VALUE position that gap is a hard error, not a
