@@ -15375,3 +15375,13 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 422. JSX file diagnostics in both modes (T78)
+
+The input rule in §1.1 gave JSX files the same switch-to-JavaScript hint as a plain
+`.js` file. Switching modes cannot make JSX legal. On 161535b0 the TSX decision
+returned STA1003 and the JSX decision returned STA1214. Building the TSX entry
+reported a missing JSX type through STA0012. Align the input rule with the
+allocated STA1111 in docs/DIAGNOSTICS.md and the file policy in docs/MODES.md.
+Resolving JSX imports lets the gate reject the dependency by extension even
+when its source contains no JSX expression.

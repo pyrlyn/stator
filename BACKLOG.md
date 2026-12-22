@@ -101,7 +101,6 @@ Source for each row: `plan/<id>/task.md`.
 | `.d.ts` emit | transpiler | `roadmap.md` |
 | Source maps | transpiler | `roadmap.md` |
 | Decorator and target downleveling | transpiler | `roadmap.md` |
-| Make the 31 expected-fail subset fixtures pass and drop `@expected-fail`. Local gate: 1041 fixtures, 1010 passed, 31 expected-fail, 0 failed. Mostly `extern`, decorators, `arguments`, prototype mutation, `Proxy`. | compiler | `packages/tests/subset/`, `pnpm run test:subset` |
 
 ## P3 — plan cards
 

@@ -1116,3 +1116,31 @@ test('build --help lists --cc (T35)', async () => {
   assert.equal(status, 0);
   assert.match(stdout, /--cc <cc>/);
 });
+
+test('build rejects a transitive TSX file even without JSX syntax', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'stator-tsx-'));
+  try {
+    const entry = join(work, 'entry.ts');
+    writeFileSync(entry, "export { x } from './view.tsx';\n");
+    writeFileSync(join(work, 'view.tsx'), 'export const x = 42;\n');
+    const built = await stator('build', entry, '-o', join(work, 'out'));
+    assert.notEqual(built.status, 0);
+    assert.match(built.stderr, /STA1111/);
+    assert.doesNotMatch(built.stderr, /STA0012|STA1113/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('build rejects decorators before checking their call signature', async () => {
+  const entry = join(REPO, 'tests', 'subset', 'subset_decorators_ts.ts');
+  const work = mkdtempSync(join(tmpdir(), 'stator-decorator-'));
+  try {
+    const built = await stator('build', entry, '--emit=c', '-o', join(work, 'out.c'));
+    assert.notEqual(built.status, 0);
+    assert.match(built.stderr, /STA1112/);
+    assert.doesNotMatch(built.stderr, /STA0012/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

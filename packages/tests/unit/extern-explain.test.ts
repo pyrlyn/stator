@@ -86,3 +86,37 @@ test('a refused extern program carries verdict and code but no flag', async () =
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('the scalar, overload and pointer fixtures reach their declared C symbols', async () => {
+  const calls = {
+    call: ['cAdd'],
+    overload: ['cPick'],
+    ptrchain: ['extOpenDb', 'extQuery', 'extClose'],
+  };
+  for (const mode of ['ts', 'js'] as const) {
+    for (const [feature, expected] of Object.entries(calls)) {
+      const name = `subset_extern_${feature}_${mode}.${mode}`;
+      const result = await explainFile(join(import.meta.dirname, '../subset', name), mode);
+      assert.deepEqual(
+        result.externCalls?.map((call) => call.name),
+        expected,
+        name,
+      );
+    }
+  }
+});
+
+test('a later marked overload still has to satisfy the C ABI', async () => {
+  const { work, entry } = writeProgram({
+    'main.ts': '/// <reference path="./helper.d.ts" />\nconsole.log(cPick(1));\n',
+    'helper.d.ts':
+      '/** @statorExtern */\ndeclare function cPick(x: number): number;\n' +
+      '/** @statorExtern */\ndeclare function cPick(x: string): number;\n',
+  });
+  try {
+    const result = await explainFile(entry, 'ts');
+    assert.equal(result.code, 'STA1118');
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

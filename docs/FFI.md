@@ -59,7 +59,8 @@ bindings exist (plan §10 Task 7.1 step 1):
    an implementation". A `declare function` WITHOUT the tag is an ordinary
    ambient declaration, not an extern: existing arms decide it (not-yet
    STA1214 today), and calls to it never reach the extern call arm.
-4. **Overloads resolve to the first marked declaration.** The surface is one C
+4. **Overloads resolve to the first marked declaration.** Every marked declaration
+   must still have a valid ABI signature, including later overloads. The surface is one C
    symbol per TS name, so overloads of an extern are a user error the arity
    rule answers, not a second signature.
 5. **A binding file may be a module.** `export declare function` (and `export type`
