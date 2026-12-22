@@ -6,9 +6,18 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ## Stator compiler
 
-`plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T77. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
+`plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T96. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
 
-[T84](T84/task.md) covers distinguish native entries from interpreter fallback (#363).
+- [T81](T81/task.md) exercises the installed interpreter archive through `statorc/api` (#359).
+- [T82](T82/task.md) emits export assignments in NodeNext CommonJS files (#361).
+- [T83](T83/task.md) resolves a Promise without an argument (#387).
+- [T84](T84/task.md) distinguishes native entries from interpreter fallback (#363).
+- [T85](T85/task.md) releases unpublished bytecode after compilation fails (#365).
+- [T86](T86/task.md) covers synchronous iterables in `Promise.all` (#387).
+- [T87](T87/task.md) covers Zig parity for Promise constructor reads (#399).
+- [T88](T88/task.md) covers JavaScript tagged template calls (#391).
+- [T94](T94/task.md) requires a complete Test262 shard set (#358).
+- [T96](T96/task.md) covers cross-engine benchmark denominators (#364).
 
 ### Decisions
 
@@ -18,9 +27,21 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ### Card groups
 
+**Zig optimizer parity ([T79](T79/done.md)).** Preserve UTF-8 across pipe reads when comparing
+the optimized HIR dump with the TypeScript oracle.
+
+**Lowering parity ([T90](T90/done.md)).** JavaScript method results, local Node loads and imported specialization locations.
+
+**Inference parity ([T91](T91/done.md)).** Three JavaScript inference fixes and four differences between the pinned TypeScript versions.
+
+**Lowering reference ([T92](T92/done.md)).** Use TypeScript 6.0.3 as the reference for JavaScript constructors and equivalent types.
+
 **Full local test throughput ([T72](T72/done.md)).** Creator-directed optimization of the
 complete local test run, preserving every fixture and comparison; uses the existing process
 sharding and records before/after timings.
+
+**Arguments parity ([T80](T80/done.md)).** Check the JS call frame, function signatures
+and verifier diagnostics across the two compilers.
 
 **The 2026-10-24 roadmap/ideas sweep (T27–T35).**
 
@@ -43,7 +64,11 @@ snapshot (`vlang/vc`'s `v.c`) bootstraps it with any C compiler, and the result 
 `docs/SELF-HOSTING.md`. `plan.md` §1's "self-hosting the compiler" non-goal is for v1; these cards are
 post-v1 and are worked in card order.
 
+**Zig lowering refusals ([T93](T93/done.md)).** Package and CommonJS graphs, Promise constructor reads and the hand-built fold probe.
+
 **The compiler in Zig on Stator Transpiler (T41).** The Zig compiler replacing `packages/compiler`, on top of Stator Transpiler (`packages/transpiler`).
+
+**Collection verifier parity ([T89](T89/done.md)).** Check the order and number of diagnostics for Map and Set constructors with iterable inputs.
 
 ### Findings: cloud review (2026-10-08)
 
@@ -66,6 +91,8 @@ Not added: exposing `ffi-gen` as a `stator ffi-gen` subcommand is optional, and 
 The row labelled T20 is a different item from `plan/T20` (the runtime-audit tests); the two were numbered separately. Every row is fixed; T21–T26 have folders.
 
 ## Stator Transpiler (`packages/transpiler`)
+
+[T95](T95/task.md) covers emit path safety (#360).
 
 https://github.com/pyrlyn/stator-ts
 
