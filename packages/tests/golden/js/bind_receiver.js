@@ -26,3 +26,10 @@ console.log(store.add.bind(other)("w"), other.items.join("+"), store.items.lengt
 const callbacks = [1, 2, 3].map(describe.bind({ name: "n", value: 0 }));
 console.log(callbacks.join(" | "));
 console.log(typeof ofA, ofA.name, ofA.length);
+
+Store.prototype.label = function () {
+  return "store";
+};
+store.label = () => 23;
+const label = store.label.bind(store);
+console.log(label(), label().length);

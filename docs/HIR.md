@@ -45,6 +45,10 @@ interface Span {
 
 These are UTF-16 offsets because the TypeScript API uses them; the frontend copies them directly from `ts.Node` without conversion. The `line` field is 1-indexed and is computed once during lowering—the emitter never has to recompute it from source text, so source never leaks below the frontend.
 
+When a module specializes an imported generic function or class, spans in the specialized
+body refer to the source file that declares it. The emitted `#line` directives use that
+file and its line numbers.
+
 ### 1.3 Expressions and statements
 
 Expressions produce values; statements do not. An expression-statement wraps an expression and discards its value.
@@ -235,6 +239,10 @@ the property is a NAME resolved through the shape table at run time, with a per-
   other dynamic call aborts `STA2006`. An `IndexAccess`/`IndexAssignment` on an object target
   takes a string or number index too, besides step 44b's object key: `js` mode's computed key on
   a fixed shape, read and written by name through the same degrading entry points.
+  JavaScript can replace a function constructor's prototype method or a reflected descriptor
+  callback. Its inferred result stays Unknown through binding and assignment. Addition
+  involving this result can switch between numeric addition and string concatenation,
+  so consumers of the sum must also allow either type.
 - **No pending check follows a dynamic access.** `jsrt_get_prop` allocates nothing and runs no
   user code; `jsrt_set_prop` can grow slot storage — which is why its operands sit in rooted
   frame slots. A nullish receiver is a TypeError; a primitive read answers `undefined`; a
