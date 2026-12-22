@@ -371,6 +371,15 @@ static bool index_of(jsrt_value index, uint32_t *out) {
   return answer;
 }
 
+jsrt_value jsrt_arguments_get(uint32_t argc, const jsrt_value *argv, uint32_t base, jsrt_value index) {
+  uint32_t i;
+  /* Check the user range first: adding the receiver offset to UINT32_MAX wraps to argv[0]. */
+  if (!index_of(index, &i) || base >= argc || i >= argc - base) {
+    return JSRT_UNDEFINED;
+  }
+  return argv[base + i];
+}
+
 jsrt_value jsrt_array_get(jsrt_value array, jsrt_value index) {
   if (!jsrt_is(array, JSRT_TAG_ARRAY)) {
     /* A lying receiver degrades to the dynamic read, so the static and dynamic index paths

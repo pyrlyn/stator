@@ -55,6 +55,7 @@ Pinned toolchain, every test harness and the runtime builds: [docs/DEVELOPMENT.m
 | | |
 |---|---|
 | [docs/README.md](docs/README.md) | index of the spec docs |
+| [docs/Home.md](docs/Home.md) | the same index as an Obsidian vault map |
 | [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | how the pipeline works + usage examples |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | pipeline diagrams (D2) |
 | [docs/MODES.md](docs/MODES.md) | `ts` vs `js` |

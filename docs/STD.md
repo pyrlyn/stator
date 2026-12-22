@@ -1,8 +1,15 @@
+---
+title: "STD.md — Stator's std library"
+tags:
+  - stator
+  - spec
+---
+
 # STD.md — Stator's `std` library
 
 > **Status: v0 implemented** (plan.md §11c T11.2, T11.3): `std/env`, `std/path`, `std/process`,
 > sync `std/fs`, `std/time`, `std/os`, `std/io`, `std/encoding` and `std/hash` live in
-> `packages/std` and compile into any program that imports them. `std/sync` and `std/thread` provide OS threads and synchronization (see [THREADS.md](THREADS.md)).
+> `packages/std` and compile into any program that imports them. `std/sync` and `std/thread` provide OS threads and synchronization (see [[THREADS|THREADS.md]]).
 > On any disagreement between this file and plan.md §11b/§11c, the plan wins (§15.3).
 
 `std` is a **first-party systems-style standard library**, not a Node compatibility layer and
@@ -41,7 +48,7 @@ The six filesystem twins `readTextAsync`, `writeTextAsync`, `statAsync`, `mkdirA
 worker and settles on main's existing microtask queue. A shared lazy pool reuses up to four
 OS threads; excess jobs queue without blocking main. Sequential calls reuse one worker.
 Idle workers stop once the drain is quiescent; callers should bound large queued workloads.
-See [THREADS.md](THREADS.md).
+See [[THREADS|THREADS.md]].
 
 ## 3. Error model
 
@@ -317,7 +324,7 @@ test task depends on it.
 
 ## 11. Threads
 
-[THREADS.md](THREADS.md) defines shared-memory ownership, lifecycle, Promise ordering and
+[[THREADS|THREADS.md]] defines shared-memory ownership, lifecycle, Promise ordering and
 blocking synchronization. Standard-library result/error slots and Zig I/O state are thread-local.
 Worker cleanup releases its native string, byte and directory-result mailboxes on both success
 and failure. Process-global environment and exit-status changes remain main-thread operations.

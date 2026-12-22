@@ -2,12 +2,14 @@ import { strict as assert } from 'node:assert';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getDefaultHighWaterMark } from 'node:stream';
 import { test } from 'vitest';
 import {
   fanOutWorkers,
   mergeShardFiles,
   parseShardArgs,
   runnerShardCount,
+  runProcess,
   type ShardArgs,
 } from '../support/parallel.ts';
 
@@ -92,4 +94,22 @@ writeShardFile(args.jsonOut, shardSlice(['a', 'b', 'c', 'd', 'e'], args.shard).m
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('runProcess preserves multibyte UTF-8 across stdout and stderr reads', async () => {
+  // The synthetic folds dump contains multibyte literals. Cross many pipe reads
+  // with a mix of two-, three- and four-byte characters.
+  const sample = '١€😀';
+  const copies = getDefaultHighWaterMark(false);
+  const expected = sample.repeat(copies);
+  const result = await runProcess(process.execPath, [
+    '-e',
+    'const text = process.argv[1].repeat(Number(process.argv[2]));' +
+      'process.stdout.write(text); process.stderr.write(text);',
+    sample,
+    String(copies),
+  ]);
+  assert.equal(result.status, 0);
+  assert.ok(result.stdout === expected, 'stdout changed across reads');
+  assert.ok(result.stderr === expected, 'stderr changed across reads');
 });

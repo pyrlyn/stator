@@ -2,6 +2,8 @@
 
 How stator is specified. [`plan.md`](../plan.md) is the spec and the authority, and [`plan/`](../plan/README.md) holds the tasks still open; these files operationalize them. [`BACKLOG.md`](../BACKLOG.md) is the review inventory of what is still open; it does not replace `plan/` or [`roadmap.md`](../roadmap.md).
 
+The docs are an Obsidian vault rooted at the repository; its map of content is [`Home.md`](Home.md).
+
 **Getting started:** [project README](../README.md) → [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md). **Contributing:** [`CONTRIBUTING.md`](../CONTRIBUTING.md), [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
 | File | What it is |

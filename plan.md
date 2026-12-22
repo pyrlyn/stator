@@ -50,7 +50,7 @@ This section is the requirement source. `docs/MODES.md` and `docs/SUBSET.md` (de
 
 ### 1.1 `--mode=ts` (default) — strict static TypeScript
 
-- **Inputs:** `.ts` files only. Any `.js`/`.jsx`/`.tsx` file anywhere in the module graph is a compile error (`STA1002`) with the hint "use `--mode=js`". (`.tsx` is out of scope for v1 in both modes.)
+- **Inputs:** `.ts` files only. A `.js` file anywhere in the module graph is a compile error (`STA1002`) with the hint "use `--mode=js`". Both modes reject `.jsx` and `.tsx` files (`STA1111`, plan-notes 422).
 - **Typing:** the program must type-check under the strict settings Stator imposes (Stator owns `compilerOptions`; a user `tsconfig.json` contributes at most `paths`/`lib` details). Implicit `any` is an error. **Explicit `any` and `as any` are errors** (`STA1001`) — use `unknown` and narrow. This is the mode's contract: it may trust types precisely because it forbids the lies.
 - **Dynamic escape hatches are compile errors, permanently** (distinct "never" diagnostics, not "not yet"): `eval` (`STA1101`), `new Function` (`STA1103`), `Proxy`, prototype mutation (`Object.setPrototypeOf`, writing `__proto__`), `delete` on class fields, `arguments`, `with` (illegal in ESM anyway), `var`, CommonJS `require`.
 - **Everything else that is typed TS should eventually compile.** The long-term target is: `ts` mode coverage grows toward "all of type-checked TypeScript minus the closed list above". Gaps on the way are "not yet" diagnostics naming the phase that delivers them.
@@ -665,11 +665,40 @@ bundle — evidence: done.md → Phase 5).~~ ✅
 44. ~~**Element/spread receiver hardening**~~ ✅ **landed 2026-09-15** (`a84a970`; evidence in [done.md](done.md) → Phase 5 wave 5).
 45. ~~**Boundary widening stops at the call edge**~~ ✅ **landed 2026-09-15** (`2ac7e4d`; evidence in [done.md](done.md) → Phase 5 wave 6).
 46. ~~**The decl×return combination needs a joint fixpoint**~~ ✅ **landed 2026-09-15** (`4445956`; evidence in [done.md](done.md) → Phase 5 wave 7).
+
+### ~~T80. Resolve arguments parity between the two compilers~~ → [`plan/T80`](plan/T80/done.md)
+
 **Check:** a mixed graph (typed `.ts` entry importing an untyped `.js` lib) compiles under `--mode=js` and matches Node byte-for-byte; a `js`-only program using `var`/hoisting/`==` matches Node; `stator explain` shows static/dynamic split per function; `ts`-mode behavior and binary sizes unchanged (regression-checked against Phase 3 baselines).
 
----
-
 ### T83. Resolve a Promise without an argument → [`plan/T83`](plan/T83/task.md)
+
+### T87. Read the global Promise prototype constructor in Zig → [`plan/T87`](plan/T87/task.md)
+
+A plain `Promise.prototype.constructor` read denotes the same interned constructor
+as `Promise` in both frontends. In JS, a plain `p.constructor` read on a known
+Promise evaluates `p` once and uses the runtime property lookup. See docs/VALUE.md §4.27.
+
+### T86. Consume synchronous iterables in Promise.all → [`plan/T86`](plan/T86/task.md)
+
+`Promise.all` subscribes in iteration order and turns iterator exceptions into promise
+rejections. The same iterator dispatch serves both modes (docs/VALUE.md §4.13).
+This extension is specific to the combinator. The step 8 restrictions on static
+`for-of` over handwritten cursors are unchanged.
+
+### T88. JavaScript tagged template calls → [`plan/T88`](plan/T88/task.md)
+
+Each JavaScript tag receives one frozen template object per source site,
+followed by the substitutions in order. A method tag reads its key and
+callable once before those substitutions. Class `super` lookup begins at the
+lexical parent and forwards the actual receiver. In JS, `String.raw` reads the
+raw segments and interleaves substitutions with string conversion. The template
+object's own `raw` data property is non-writable, non-enumerable and
+non-configurable. The JS call `String.raw()` with no template throws TypeError at
+runtime. JS `Object.hasOwn` accepts an Unknown receiver, checks for nullish values
+before converting the key and tests presence without reading the property.
+See docs/VALUE.md §4.4 and §4.27.
+
+---
 
 ## 9. Phase 6 — Conformance and differential fuzzing (starts after Phase 3; Test262 needs Phase 5; then forever) — **D2 · P2**
 
@@ -693,13 +722,15 @@ own output), the noise-floor residue **D2**.
 
 ~~**Task 6.1 — Test262 runner.**~~ ✅ **landed 2026-09-03** — evidence in [done.md](done.md) → Phase 6.
 First pinned number: **2379 passed, 10,513 failed, 40,688 skipped — 18.5%** over `passed + failed`,
-ratcheted in `tests/test262/ratchet.json`. Three rules from it survive here because they are rules,
+ratcheted in `tests/test262/ratchet.json`. Four rules from it survive here because they are rules,
 not history:
 
 - A build that raised **nothing but** `STA12xx` is a **skip attributed to that code**, never a
   failure. §1.3 keeps the never and not-yet ranges disjoint so a test can tell intent from schedule;
   step 4 already said this for negative tests, and it is no less true for positive ones. A build
   that raised anything else stays a failure, so the skip bucket cannot swallow a real refusal.
+- Before applying the ratchet, require exactly one nonempty shard for each index of the
+  declared set, all at the pinned Test262 revision (T94).
 - The **ratchet is the gate**, not `expected-fail.txt`. At 53,580 tests a per-test expectation file
   becomes an artifact nobody reads, and an unreadable list explains nothing. Unexplained failures
   are printed as a bounded sample plus a total; `passed` may not drop and `failed` may not rise.
@@ -708,6 +739,11 @@ not history:
   on `flags: [generated]` (a provenance note with no execution meaning) and reported 294
   `_FIXTURE.js` files — which INTERPRETING.md says are not tests — as tests with unreadable headers
   (plan-notes 176).
+
+### T96. Compare process times on common benchmark inputs → [`plan/T96`](plan/T96/task.md)
+
+Cross-engine means use the same output-verified, engine-agnostic programs for each pair.
+The same-host Stator regression gate continues to include all programs.
 
 ~~**Task 6.2 — Differential fuzzing.**~~ ✅ **built 2026-09-02, hardened 2026-09-03** — evidence in
 [done.md](done.md) → Phase 6. `packages/tests/differential/` generates type-directed programs from
@@ -727,7 +763,11 @@ history:
   pre-minimization program in `tests/differential/corpus/`. Fixing the bug without landing the
   fixture is how the same divergence returns.
 
+### T82. Emit export assignments in NodeNext CommonJS files → [`plan/T82`](plan/T82/task.md)
+
 ~~**Task 6.2a — Pin the ground truth's invocation.**~~ ✅ **landed 2026-09-08** — evidence in [done.md](done.md) → Phase 6.
+
+### T81. Exercise the installed interpreter archive through statorc/api → [`plan/T81`](plan/T81/task.md)
 
 ~~**Task 6.3 — Benchmark harness.**~~ ✅ **built 2026-09-02, hardened 2026-09-03** — evidence in
 [done.md](done.md) → Phase 6. Five compute programs (fib, nbody, JSON round-trip, string churn, and
@@ -896,6 +936,10 @@ prints different bytes while `explain` says `static`, so 6.27 comes first.
 ~~**Task 6.31 — SonarCloud through the shared pyrlyn/ci workflow (plan-notes 358, 361).**~~ ✅
 **landed 2026-10-19** — evidence in [done.md](done.md) → Phase 6 Task 6.31 (plan-notes 361, 362, 363).
 
+### ~~T90. Investigate the twelve lowering differences~~ → [`plan/T90`](plan/T90/done.md)
+
+### ~~T91. Check the seven remaining lowering differences against both TypeScript versions~~ → [`plan/T91`](plan/T91/done.md)
+
 ### ~~T72. Speed up the full local test run~~ → [`plan/T72`](plan/T72/done.md)
 
 Full subset and golden runs may use bounded automatic process sharding. Every fixture must
@@ -903,13 +947,29 @@ still report exactly once, in the original order, with unchanged comparisons and
 status. Explicit shard selectors override automatic selection; filtered runs and test-impact
 recording retain their in-process behavior. `STATOR_TEST_JOBS=1` disables automatic sharding.
 
+### T95. Validate every Stator Transpiler output against the full input set → [`plan/T95`](plan/T95/task.md)
+
+The shared emit planner rejects input overwrites, duplicate destinations and escapes
+from the configured output directory before creating any output. Write errors after
+validation can leave a partial tree.
+
 ### ~~T75. Bench regression coverage: more programs, a per-program gate, both modes~~ → [`plan/T75`](plan/T75/done.md)
 
+### ~~T92. Unify the lowering reference for JavaScript constructors and equivalent types~~ → [`plan/T92`](plan/T92/done.md)
+
+### T94. Require a complete Test262 shard set → [`plan/T94`](plan/T94/task.md)
+
 ### ~~T77. Fix reproducible build, benchmark and local CI failures~~ → [`plan/T77`](plan/T77/done.md)
+
+### ~~T78. Audit the 31 expected failures in the subset suite~~ → [`plan/T78`](plan/T78/done.md)
+
+### ~~T89. Align collection constructor verification across compilers~~ → [`plan/T89`](plan/T89/done.md)
 
 **Standing decision — Bun is not a test runner (2026-09-14, plan-notes 241).** Measured on this host (Bun 1.3.14 vs pinned Node 26.x): subset −5%, spawn-heavy unit −37%, in-process parity — while adopting it silently redefines the oracle (`process.execPath`), breaks the lcov pipeline (Node-only flags), and weakens the `erasableSyntaxOnly` runtime guard (Bun transpiles what Node type-stripping refuses). Reopen only with new measured evidence per §15.4. Task 6.5 is the prerequisite that keeps the question askable.
 
 **Check:** Test262 % visible and monotonically tracked; fuzzer runs ≥1 h nightly with zero unexplained divergences; benchmark page auto-updates; a shell whose bare `node` is off-pin cannot run CI silently (Task 6.2a); the unit gate runs without coverage (Task 6.4); the oracle never resolves to the host (Task 6.5).
+
+### ~~T79. Investigate intermittent Zig optimizer parity failures~~ → [`plan/T79`](plan/T79/done.md)
 
 ---
 
@@ -1507,6 +1567,8 @@ compiles from.
 
 ### ~~T12.2. `packages/vite-stator`: the default integration~~ → [`plan/T12.2`](plan/T12.2/done.md)
 
+### ~~T93. Resolve the twelve Zig lowering refusals~~ → [`plan/T93`](plan/T93/done.md)
+
 ### T12.3. `packages/compiler`: Rolldown's output compiles → [`plan/T12.3`](plan/T12.3/task.md)
 
 ---
@@ -1597,6 +1659,8 @@ rule 9, §11a), and it compiles to bytecode (the spike: 2.9× faster than a tree
 
 ### ~~T67. `packages/engine`: the interpreter and a JIT as one engine, with the `stator-engine` CLI~~ → [`plan/T67`](plan/T67/done.md)
 
+### T84. Distinguish native entries from interpreter fallback → [`plan/T84`](plan/T84/task.md)
+
 ### T67.1. The engine's optimizing JIT tier → [`plan/T67.1`](plan/T67.1/task.md)
 
 ### ~~T74. Measure and reduce engine startup and JIT compilation cost~~ → [`plan/T74`](plan/T74/done.md)
@@ -1604,6 +1668,8 @@ rule 9, §11a), and it compiles to bytecode (the spike: 2.9× faster than a tree
 Startup, JIT compilation and warmed execution are separate measurements. T74 owns startup and
 compilation cost; T67.1 retains the optimizing tier. Benchmark claims name the corpus, compiler
 tier, measurement boundaries and host, and preserve the same observable JavaScript results.
+
+### T85. Release unpublished bytecode after compilation fails → [`plan/T85`](plan/T85/task.md)
 
 ### T67.2. `stator-engine build --target=wasm`: JavaScript and TypeScript to WebAssembly → [`plan/T67.2`](plan/T67.2/task.md)
 

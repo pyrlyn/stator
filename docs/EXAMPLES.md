@@ -1,9 +1,16 @@
+---
+title: "Examples"
+tags:
+  - stator
+  - guide
+---
+
 # Examples
 
 Small programs and the commands to ask stator about them. The `explain` outputs below were run on
 stator's `main` with Node 26 (`node packages/compiler/src/cli/main.ts` from the repository root,
 after `pnpm install`); `explain` stops before code generation, so it needs no LLVM and no runtime
-archive. Flags are in [MODES.md](MODES.md) and [CONFIG.md](CONFIG.md).
+archive. Flags are in [[MODES|MODES.md]] and [[CONFIG|CONFIG.md]].
 
 Below, `stator` stands for `node packages/compiler/src/cli/main.ts`.
 
@@ -36,7 +43,7 @@ $ stator explain hello.ts --json
 
 To get a binary, `stator build hello.ts -o hello` and run `./hello`. `build` links against the
 runtime archive, which you produce once with `pnpm run runtime` (it needs the pinned LLVM, Zig and
-just from [TOOLCHAIN.md](TOOLCHAIN.md)); without it the build stops with `STA0011 runtime archive not
+just from [[docs/TOOLCHAIN|TOOLCHAIN.md]]); without it the build stops with `STA0011 runtime archive not
 found` and the command to run.
 
 ## 2. Untyped JavaScript goes dynamic, not wrong
@@ -80,11 +87,11 @@ add.js: error (STA1002)
 ```
 
 `explain` exits 0 even for a refused program: the verdict is the answer. Every code is listed in
-[DIAGNOSTICS.md](DIAGNOSTICS.md).
+[[DIAGNOSTICS|DIAGNOSTICS.md]].
 
 ## 4. Put the options in a file
 
 Every command-line option can live in `stator.config.json` next to your entry (`--config=<path>`
 reads another file, `--no-config` reads none); the command line wins. Keys, precedence and discovery
-are in [CONFIG.md](CONFIG.md). A misspelled key is an error (`/mdoe: unknown key`) rather than being
+are in [[CONFIG|CONFIG.md]]. A misspelled key is an error (`/mdoe: unknown key`) rather than being
 ignored.
