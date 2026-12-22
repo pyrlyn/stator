@@ -1,3 +1,10 @@
+---
+title: "Threads and synchronization"
+tags:
+  - stator
+  - spec
+---
+
 # Threads and synchronization
 
 Runtime contract for plan.md T10.2.

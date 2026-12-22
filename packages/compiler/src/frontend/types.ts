@@ -2357,7 +2357,16 @@ function functionTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: numb
   if (chosen === undefined) {
     return null;
   }
-  const params = chosen.getParameters().map((symbol) => {
+  // The checker appends a declarationless rest parameter to JS signatures that use
+  // `arguments`. Keep real rest parameters and JSDoc replacements in their declared slots.
+  const parameters = chosen.getParameters();
+  const source = chosen.declaration;
+  const syntheticRest =
+    source !== undefined &&
+    (source.flags & ts.NodeFlags.JavaScriptFile) !== 0 &&
+    parameters.length === source.parameters.length + 1 &&
+    parameters.at(-1)?.valueDeclaration === undefined;
+  const params = (syntheticRest ? parameters.slice(0, -1) : parameters).map((symbol) => {
     const declaration = symbol.valueDeclaration;
     if (declaration === undefined) {
       return hUnknown(false);

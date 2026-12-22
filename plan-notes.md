@@ -15376,6 +15376,60 @@ skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit 
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
 
+## 422. JSX file diagnostics in both modes (T78)
+
+The input rule in §1.1 gave JSX files the same switch-to-JavaScript hint as a plain
+`.js` file. Switching modes cannot make JSX legal. On 161535b0 the TSX decision
+returned STA1003 and the JSX decision returned STA1214. Building the TSX entry
+reported a missing JSX type through STA0012. Align the input rule with the
+allocated STA1111 in docs/DIAGNOSTICS.md and the file policy in docs/MODES.md.
+Resolving JSX imports lets the gate reject the dependency by extension even
+when its source contains no JSX expression.
+
+## 423. Pair process-time means per reference (T96, #364)
+
+At 161535b0 the recorder printed 40.00 ms for synthetic Stator times of 4 and 400 ms,
+against 4.00 ms for a reference timing only the first program. That common case took
+the same time. Exclude Stator-only inputs via engineAgnostic and compute both process
+means from one verified intersection. Preserve every Stator regression measurement.
+
+## 424. Install the interpreter archive in the smoke artifact (T81, #359)
+
+At 161535b0 test:pack passed, but compiling eval through that installed API returned
+STA0011. The smoke required libjsrt_interp.a locally and never staged it. Include it
+in the file list and stage outside the workspace. Test a real interpreter link, both
+sides of a mixed boundary and the strict CLI from the same tarball. Only Linux x64
+schedules this smoke in ci.yml.
+
+## 425. NodeNext export assignment (T82, #361)
+
+On 161535b0 both compilers exited 0 but Stator emitted export default into a CommonJS
+.js file and Node 26.7.0 rejected it. Pinned tsc 7.0.2 emitted module.exports.
+Use the existing implied_cjs decision from project.zig. Test the .js, .cjs and
+.mjs file tree and require results independently of checker diagnostics.
+
+## 426. Omitted Promise.resolve input (T83, #387)
+
+On 161535b0 both gates required one argument. The no-argument overload received
+STA1214 in both modes. Supply an undefined literal in the existing promise-static
+node. No ABI or mode change. Promise.race and non-array Promise.all remain deferred.
+
+## 427. Count VM entries in the engine tier check (#363, T84)
+
+On macOS arm64 both variants of the 256-call probe printed 256 in Node and in both
+engine modes under GC stress. Only the handler-free callee compiled. The test now
+checks the VM entry counter with a deliberately interpreted caller, including the
+zero-entry control. This proves one path without inferring the tier from stdout.
+
+## 428. Reclaim unpublished templates on failure (#365, T85)
+
+Compiling two nested functions before an unsupported BigInt literal left 555 bytes
+in 10 permanent allocations on macOS arm64. A closure cannot have escaped from that
+graph. The compiler now tracks allocations through root publication and unwinds
+them on failure, including partial initialization. Successful compilations still
+retain their templates and any native mappings. Reclamation after publication
+requires tracking live closures and executing code.
+
 ## 429. Promise.all and synchronous iterator records (#387, T86)
 
 At 161535b0 the JS CLI rejected `Promise.all(new Set([1, 2]))` with STA1214.
@@ -15393,3 +15447,88 @@ The checker accepted an open JS literal as a readonly array and then rejected
 the valid Promise<number[]> assignment. In tests/fixtures/js-iterable-array,
 tsc 7.0.2 reports only TS2740 at a.js:8:7. Checking for the required length
 before accepting an open literal as an array restores this overload choice.
+
+## 430. Promise prototype constructor identity (#399, T87)
+
+At 161535b0 the #412 JS golden prints true through the main compiler but
+`statorc-zig explain --mode=js --json` reports STA1216 at 1:11. The plain
+global read already has an interned value, so both the gate and lowering
+can use the builtin classifier. The TypeScript member gate separately accepted
+`Promise.resolve(1).constructor`, which reached STA4031 during lowering.
+Removing that broader exception keeps unsupported reads at STA1216.
+
+At c656d593 both public CLIs reject a plain JS instance read at the gate,
+while passing the same Promise to an untyped reader already prints true for
+`p.constructor === Promise`. The runtime recognizes the Promise class in
+`jsrt_builtin_constructor_of`. Use the same dynamic read for known instances
+in JS, with a verifier exception limited to that field and an Unknown result.
+The golden exercises a receiver that logs and can throw. Folding this read to
+the global constructor would lose both effects. Strict TS retains STA1216.
+
+## 431. Tagged template calls in JS mode (T88, #391)
+
+At `161535b0`, `stator build --mode=js tag.js` and the Zig driver refused
+the issue example at 2:13 with STA1214. Node 26.7.0 printed `n=1`. The
+ordinary interpolation row cannot describe a call that receives a stable
+array and unchanged values. Plan §8 T88 and SUBSET now distinguish them.
+
+The `tagged_template_order.js` fixture also reproduced a shared emitter bug.
+Replacing the method in the first substitution invoked the replacement
+and threw `Error: tag`. Node kept the original and returned 13. Both emitters
+now root the loaded method before evaluating arguments. The callable check
+still follows argument evaluation. Strict TS keeps STA1214.
+
+### T88 follow-up. Computed tag lookup and inherited receivers (#391)
+
+At `e4508ec7` both CLIs refused computed and `super` tags with STA1214.
+The first implementation of `tagged_template_static.js` printed
+`override child:1 child:2 child#3`. Node 26.7.0 printed
+`override child:1 leaf:2 leaf#3`. A static body forwarding `super` as a
+tag needs the calling class even without an explicit `this` read.
+
+The computed fixture also checks that throwing key conversion stops lookup.
+Both binaries ran a getter named by the fallback empty string after the throw
+until the shared property read checked the pending exception. Named calls
+still use their inline cache. Computed reads use the evaluated key each time.
+
+### T88 follow-up. String.raw and template property descriptors (#391)
+
+At 0c4f2ba8 both JS CLIs refused the String.raw tag with STA1214. Reading
+`Object.getOwnPropertyDescriptor(strings, 'raw').enumerable` reached
+STA4084 in Object.hasOwn on the array. Node 26.7.0 prints false.
+Both compilers now use the ambient String closure and its raw method.
+The descriptor reads the existing slot directly. The plural descriptor
+fixture also exposed a lifetime bug. The new object's shape retained a key
+after its temporary buffer was freed. Stored keys now use jsrt_shape_key
+and the result, key list and current descriptor stay rooted during assembly.
+
+### T88 follow-up. Missing templates and own properties on Unknown (#391)
+
+At dfe26e44 both CLIs reported STA0012 for `String.raw()` (TS2555) and
+STA1214 for `Object.hasOwn(s, 'raw')` inside a JS tag. Node 26.7.0 throws a
+catchable TypeError in the first case and returns true in the second.
+The JS exception to TS2555 checks the call site, argument count and ambient
+binding. The same arity diagnostic on an unrelated method remains STA0012.
+The shared presence test distinguishes a hole from an own undefined value.
+Only the prototype-aware query follows inherited statics and prototype members.
+
+## 432. Verify shard identities before the Test262 ratchet (T94, #358)
+
+At 161535b0 two nested results-1-of-2.json files with disjoint paths and no second
+shard passed the real aggregate command (exit 0, 2378 passes in the regression fixture).
+Count and path uniqueness alone cannot prove coverage. Check the indices, corpus pin
+and nonempty payloads before publishing results. The numeric thresholds stay unchanged.
+
+Static CI omitted the serial gate's Node coverage freshness check. Add that step.
+The effective main rules now include Test262 and Zig, and the nightly workflow was
+disabled at inspection. See docs/TOOLCHAIN.md for the queries. The site install step
+became obsolete with 975113bb (#406).
+
+## 433. Transpiler output safety (T95, #360)
+
+At 161535b0 the build checked a destination only against its own source. An allowJs
+project listing app.ts and dist/app.js returned 0 and replaced the latter. Pinned tsc
+7.0.2 with noEmitOnError reported TS5055 and exited 1. A nested symlink to dist-other
+also let the build write a missing subtree outside dist. Compare against all program
+inputs in the common planner, including hard-link aliases, and canonicalize through
+the deepest existing ancestor. The emit runner checks isolated trees at -j 1 and -j 8.

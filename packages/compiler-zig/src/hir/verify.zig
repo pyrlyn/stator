@@ -712,10 +712,7 @@ const Verifier = struct {
             .arguments_length => {
                 try self.reportIf(!hTypeEquals(t, H_NUMBER), "arguments-length", "STA4100", span, "arguments.length must have type 'number', got '{s}'", .{t});
             },
-            .arguments_element => |node| {
-                try self.expression(node.index, scope);
-                try self.reportIf(t.* != .unknown, "arguments-element", "STA4043", span, "arguments[…] must have unknown type, got '{s}'", .{t});
-            },
+            .arguments_element => try self.reportIf(t.* != .unknown, "arguments-element", "STA4043", span, "arguments[…] must have unknown type, got '{s}'", .{t}),
             .index_access => |node| try self.checkIndexable(node.target, node.index, "index-access"),
             .console_log => |node| {
                 const method = @tagName(node.method);
@@ -1189,4 +1186,21 @@ test "continue skips a switch to find its loop, and stops at a function" {
         .body = try sample.block(arena, &.{inner}),
     }) };
     try testing.expectEqual(@as(usize, 0), (try verifyHir(arena, try sample.moduleOf(arena, &.{loop}))).len);
+}
+
+test "arguments element verifies its index once before its result type" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const read: Expression = .{ .arguments_element = try sample.node(arena, nodes.ArgumentsElement{
+        .type = H_NUMBER,
+        .span = sample.span,
+        .argv_user_base = 0,
+        .index = .{ .number_literal = try sample.node(arena, nodes.NumberLiteral{ .type = H_STRING, .span = sample.span, .value = 0 }) },
+    }) };
+    const module = try sample.moduleOf(arena, &.{try sample.expressionStatement(arena, read)});
+    const problems = try verifyHir(arena, module);
+    try testing.expectEqual(@as(usize, 2), problems.len);
+    try testing.expectEqualStrings("STA4007", problems[0].code);
+    try testing.expectEqualStrings("STA4043", problems[1].code);
 }

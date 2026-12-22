@@ -1,3 +1,10 @@
+---
+title: "Diagnostics — Stator"
+tags:
+  - stator
+  - reference
+---
+
 # Diagnostics — Stator
 
 This file is the authoritative reference for all diagnostic codes emitted by Stator. Codes are never reused or renumbered — tests and external tools reference them by number, and renaming a shipped code breaks tooling.
