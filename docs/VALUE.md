@@ -1,3 +1,10 @@
+---
+title: "VALUE.md — the codegen↔runtime value contract"
+tags:
+  - stator
+  - spec
+---
+
 # VALUE.md — the codegen↔runtime value contract
 
 This document is **normative**. `runtime/include/jsrt_value.h` mirrors it exactly; where the two
@@ -1561,7 +1568,7 @@ the chain (§10.1.9.2 OrdinarySetWithOwnDescriptor). Chain hits fill no inline c
 keys on the receiver's own shape, and a chain hit is not in it. `in` sees the chain;
 printing and own-key enumeration do not.
 
-**Construction** (`jsrt_construct` on a closure without `klass`, §10.2.2 [[Construct]]): a
+**Construction** (`jsrt_construct` on a closure without `klass`, §10.2.2 `[[Construct]]`): a
 non-constructible callee leaves Node's `X is not a constructor` TypeError pending; otherwise a
 fresh dynamic object is rooted, its `proto` set to `F.prototype` when that is an object, F runs
 with it as `this` (when F declares a receiver), and the answer is F's return value when that is

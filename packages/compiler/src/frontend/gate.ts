@@ -1,5 +1,5 @@
 import * as ts from 'typescript';
-import { ambiguousStarExports, namespaceModule } from './modules.ts';
+import { ambiguousStarExports, hasJsxExtension, namespaceModule } from './modules.ts';
 import { hasTypeScriptAnnotation } from './annotation.ts';
 import type {
   ConsoleMethod,
@@ -100,6 +100,21 @@ export function gateProgram(program: ts.Program, mode: Mode, onNode = false): Di
       // declaration's span, in the same commit that lands the call-site verdicts. Lib files carry
       // no marker and are untouched by the walk.
       gateExternDeclarations(sourceFile, typeChecker, mode, diagnostics);
+      continue;
+    }
+
+    if (hasJsxExtension(sourceFile.fileName)) {
+      diagnostics.push(
+        diagnosticFromFile(
+          sourceFile.fileName,
+          1,
+          1,
+          'STA1111',
+          'never',
+          mode,
+          '.tsx and .jsx files are not supported in v1 — JSX is a post-MVP goal',
+        ),
+      );
       continue;
     }
 
@@ -593,6 +608,9 @@ function gateConstruct(
       return gateThis(node, typeChecker, mode);
     /* jscpd:ignore-end */
 
+    case ts.SyntaxKind.Decorator:
+      return { kind: 'never', code: 'STA1112', message: 'decorators are not supported in v1' };
+
     // Permanently rejected in BOTH modes, by design -- ESM is always strict and `with`
     // is illegal in strict mode, so this is the language's restriction, not Stator's
     // (docs/SUBSET.md, docs/DIAGNOSTICS.md STA1109). STA1107 is prototype mutation;
@@ -863,7 +881,7 @@ function gateModuleSpecifier(spec: ts.Expression, typeChecker: ts.TypeChecker): 
     // Node ESM never resolves an extensionless relative specifier, and Node is the ground truth
     // the golden tests hold this compiler to. The Bundler-style resolution the checker runs
     // WOULD resolve it, which is exactly why the gate has to say no here.
-    if (std === undefined && !/\.[cm]?[tj]s$/.test(spec.text)) {
+    if (std === undefined && !hasJsxExtension(spec.text) && !/\.[cm]?[tj]s$/.test(spec.text)) {
       return {
         kind: 'never',
         code: 'STA1113',
@@ -3014,6 +3032,14 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
     // approximated. `fromEntries` is the mirror: it iterates, so it wants the array.
     if (isGlobalObject(callee.expression, typeChecker)) {
       const method = callee.name.text;
+      if (mode === 'ts' && method === 'setPrototypeOf') {
+        return {
+          kind: 'never',
+          code: 'STA1107',
+          message:
+            'prototype mutation is not supported in ts mode — Object.setPrototypeOf, __proto__, and similar are incompatible with static shape analysis',
+        };
+      }
       if (!Object.hasOwn(OBJECT_STATICS, method)) {
         return notYet(`Object.${method} is not yet supported`, OBJECT_STATIC_OWNER[method] ?? 5);
       }
@@ -5691,6 +5717,22 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   if (dynamicCodeGeneration(node.expression, checker) === 'function') {
     return functionCtorResult(mode);
   }
+  if (isGlobalNamed(node.expression, checker, 'Proxy')) {
+    if (mode === 'ts') {
+      return {
+        kind: 'never',
+        code: 'STA1106',
+        message:
+          'Proxy is not supported in ts mode — metaprogramming is outside the static compilation model',
+      };
+    }
+    return {
+      kind: 'not-yet',
+      code: 'STA1203',
+      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
+      phase: 8,
+    };
+  }
   // Checked before the type-argument rejection below, because `new Map<string, number>()` is how a
   // typed Map is spelled: the arguments fill K and V, which the checker resolves and the HType
   // carries, rather than asking for the generic instantiation the rejection is about.
@@ -5783,16 +5825,6 @@ function gateNew(node: ts.NewExpression, checker: ts.TypeChecker, mode: Mode): G
   const global = globalFunctionOf(node.expression, checker);
   if (global === 'RegExp' || global === 'Array') {
     return gateGlobalArguments(global, node, checker);
-  }
-  // `new Proxy(target, handler)` is Phase 8's dynamic tier (STA1203), not the generic constructor
-  // refusal — Proxy is a lib global the lowering does not model yet.
-  if (ts.isIdentifier(node.expression) && isGlobalNamed(node.expression, checker, 'Proxy')) {
-    return {
-      kind: 'not-yet',
-      code: 'STA1203',
-      message: 'Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)',
-      phase: 8,
-    };
   }
   // `new F(...)` on an ordinary function, or on a value of unknown type -- tsc's
   // `new (NodeConstructor || (NodeConstructor = getNodeConstructor()))(kind)` -- constructs

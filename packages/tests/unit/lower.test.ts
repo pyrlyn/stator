@@ -329,3 +329,27 @@ test('JSDoc annotations are annotations, and their absence is Unknown', () => {
     ],
   );
 });
+
+test('arguments adds no formal parameter to the JavaScript function type', () => {
+  const { module, diagnostics } = lowerSource(
+    'function zero() { return arguments[0]; }\n' +
+      'function one(args) { return arguments.length; }\n' +
+      'function rest(...values) { return arguments.length; }\n',
+    '/test.js',
+  );
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    hirNodes(module)
+      .filter((n): n is { kind: string } & FunctionExpr => n.kind === 'function')
+      .map((f) => [
+        f.name,
+        f.params.length,
+        f.type.kind === 'fn' ? f.type.params.length : undefined,
+      ]),
+    [
+      ['zero', 0, 0],
+      ['one', 1, 1],
+      ['rest', 1, 1],
+    ],
+  );
+});

@@ -1,3 +1,10 @@
+---
+title: "Claude Code, ahead of time"
+tags:
+  - stator
+  - research
+---
+
 # Claude Code, ahead of time
 
 One machine, one input, two compilers. [Bun 1.4.5](https://bun.sh) `bun build --compile` produces a native binary of `@anthropic-ai/claude-code@2.1.112`. Stator (`--mode=js --node`) does not: the frontend rejects the program, and no runtime number below is a Stator measurement. The harness, the raw JSON, and the markdown tables live in [`bench/claude-code/`](../bench/claude-code/README.md).

@@ -1723,6 +1723,9 @@ static inline jsrt_value jsrt_arg(uint32_t argc, const jsrt_value *argv, uint32_
   return i < argc ? argv[i] : JSRT_UNDEFINED;
 }
 
+/* `arguments[index]` skips the receiver when argv includes one. */
+jsrt_value jsrt_arguments_get(uint32_t argc, const jsrt_value *argv, uint32_t base, jsrt_value index);
+
 /* `...rest` from argv[from] onward. An empty rest is a fresh empty array, not undefined. */
 jsrt_value jsrt_args_rest(uint32_t argc, const jsrt_value *argv, uint32_t from);
 

@@ -14,6 +14,10 @@ const F = api.F;
 const eql = api.eql;
 const oom = api.oom;
 
+pub fn isJsxFile(path: []const u8) bool {
+    return std.mem.endsWith(u8, path, ".tsx") or std.mem.endsWith(u8, path, ".jsx");
+}
+
 /// `nodeBuiltinId(specifier) !== undefined`.
 pub fn isNodeBuiltin(specifier: []const u8) bool {
     return node.builtinId(specifier) != null;

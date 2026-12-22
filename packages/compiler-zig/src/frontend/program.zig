@@ -511,6 +511,8 @@ const Classify = struct {
     }
 
     fn diagnostic(k: *Classify, d: Printed) void {
+        // The file-level STA1111 takes precedence over JSX typing errors in build.
+        if (gate_modules.isJsxFile(d.file.path)) return;
         // A free `__filename` is the gate's STA1110 in both modes.
         if (isNodePathGlobalRead(d)) return;
         const is_js = k.request.mode == .js;
