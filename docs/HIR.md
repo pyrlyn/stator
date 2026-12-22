@@ -1,3 +1,10 @@
+---
+title: "HIR — the typed intermediate representation"
+tags:
+  - stator
+  - spec
+---
+
 # HIR — the typed intermediate representation
 
 This document is **normative**. The Stator compiler produces and transforms one intermediate representation: a typed, structurally-scoped HIR with explicit type information on every node. Lower passes and the code generator speak HIR and nothing else; `ts.Type` never leaks past the frontend gate (`src/frontend/`).

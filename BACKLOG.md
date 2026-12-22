@@ -1,3 +1,10 @@
+---
+title: "Backlog"
+tags:
+  - stator
+  - reference
+---
+
 # Backlog
 
 Inventory of what is still open, taken on 2026-12-09. This is not a second plan.
@@ -5,7 +12,7 @@ Inventory of what is still open, taken on 2026-12-09. This is not a second plan.
 - Task cards: [`plan/`](plan/README.md) and the one-line headings in [`plan.md`](plan.md). A folder with `done.md` is closed. Do not redo it, and do not take a card whose `agent` is already set.
 - Approved work that is not carded yet: [`roadmap.md`](roadmap.md).
 - Unapproved notes: [`ideas.md`](ideas.md). Nothing there is a task until the creator says so.
-- The review behind this list: [`docs/REVIEW.md`](docs/REVIEW.md).
+- The review behind this list: [[REVIEW|docs/REVIEW.md]].
 
 A card another agent holds is listed so the inventory is complete. It is not a claim on that card.
 

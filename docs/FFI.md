@@ -1,3 +1,10 @@
+---
+title: "FFI.md — calling C from Stator (Phase 7, Task 7.1)"
+tags:
+  - stator
+  - spec
+---
+
 # FFI.md — calling C from Stator (Phase 7, Task 7.1)
 
 The contract for the extern surface: how a C function is declared, which types

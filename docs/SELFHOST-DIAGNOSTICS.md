@@ -1,3 +1,10 @@
+---
+title: "Self-compilation diagnostics for packages/compiler"
+tags:
+  - stator
+  - reference
+---
+
 # Self-compilation diagnostics for `packages/compiler`
 
 `pnpm run test:selfhost` runs `stator explain` over the compiler itself and over every module of
