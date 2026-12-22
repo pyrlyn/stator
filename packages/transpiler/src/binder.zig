@@ -319,6 +319,7 @@ pub const Binder = struct {
     export_context: bool = false,
     /// The function whose block `bindBody` is binding: part of a tree others are reading.
     frozen: ?*Node = null,
+    js_constructors: bool = false,
     /// `frozen`'s scope, as this block adds to it.
     frozen_locals: ?*SymbolTable = null,
 
@@ -702,6 +703,7 @@ pub const Binder = struct {
 
     fn bindFunc(b: *Binder, n: *Node) void {
         const f = n.data.func;
+        for (f.jsdoc_overloads) |sig| b.bind(sig);
         const owner = n.parent;
         switch (f.kind) {
             .decl => {
@@ -1452,6 +1454,7 @@ pub const Binder = struct {
                 if (d.callee.data == .import_kw and d.args.len > 0) b.moduleSpec(d.args[0]);
                 // tsc reads a JavaScript file's `require` as an import when collecting its modules.
                 if (isRequireCall(d) and ast.isJsFile(b.file.path)) b.moduleSpec(d.args[0]);
+                if (isDefineProperty(d) and ast.isJsFile(b.file.path)) b.bindDefinedProperty(n);
                 const saved = b.enterChain(n);
                 const inlined = stripParens(d.callee).data == .func and !d.optional;
                 if (!inlined) {
@@ -1652,18 +1655,35 @@ pub const Binder = struct {
             },
             else => return,
         };
-        if (chainedValue(right).data == .void_expr) return;
         const member = thisContainer(left) orelse return;
+        if (b.js_constructors and b.bindConstructorMember(member, left, name)) return;
+        if (chainedValue(right).data == .void_expr) return;
         const cls = member.parent orelse return;
         if (cls.data != .class) return;
-        const owner = cls.symbol() orelse return;
-        if (member.mods.static) {
-            if (owner.exports == null) owner.exports = b.table();
-            _ = b.declare(owner.exports.?, owner, left, name, F.property | F.assignment, F.none, null);
-        } else {
-            if (owner.members == null) owner.members = b.table();
-            _ = b.declare(owner.members.?, owner, left, name, F.property | F.assignment, F.none, null);
-        }
+        b.declareAssignedProperty(cls.symbol() orelse return, left, name, member.mods.static);
+    }
+
+    fn declareAssignedProperty(b: *Binder, owner: *Symbol, site: *Node, name: []const u8, static: bool) void {
+        const table_ptr = if (static) &owner.exports else &owner.members;
+        if (table_ptr.* == null) table_ptr.* = b.table();
+        _ = b.declare(table_ptr.*.?, owner, site, name, F.property | F.assignment, F.none, null);
+    }
+
+    /// A JS function keeps its call signature and statics. Its instance
+    /// members give the same symbol a second meaning as a class.
+    fn bindConstructorMember(b: *Binder, func: *Node, left: *Node, name: []const u8) bool {
+        if (func.data != .func or (func.data.func.kind != .decl and func.data.func.kind != .expr)) return false;
+        const sym = func.symbol() orelse blk: {
+            // An initializer binds before its variable gets a symbol.
+            const decl = func.parent orelse return false;
+            if (decl.data != .var_decl or decl.data.var_decl.name.data != .identifier) return false;
+            const s = b.mkSym(decl.data.var_decl.name.data.identifier, F.function);
+            b.addDecl(s, func, F.function);
+            break :blk s;
+        };
+        sym.flags |= F.class;
+        b.declareAssignedProperty(sym, left, name, false);
+        return true;
     }
 
     /// `f.x = 1` beside `f`'s own declaration adds a member to the function.
@@ -1676,11 +1696,29 @@ pub const Binder = struct {
             },
             else => return,
         };
+        if (b.js_constructors and target.data == .prop_access and isNamed(target.data.prop_access.name, "prototype")) {
+            const holder = b.expandoOwner(target.data.prop_access.expr) orelse return;
+            const decl = holder.value_decl orelse return;
+            const func = if (decl.data == .var_decl) decl.data.var_decl.init orelse return else decl;
+            if (b.bindConstructorMember(func, left, name)) return;
+        }
         if (right.data == .object_lit and std.mem.eql(u8, name, "prototype")) return;
         if (chainedValue(right).data == .void_expr) return;
+        b.declareExpando(target, left, name);
+    }
+
+    fn bindDefinedProperty(b: *Binder, n: *Node) void {
+        const args = n.data.call.args;
+        if (args.len != 3 or args[2].data != .object_lit) return;
+        switch (args[1].data) {
+            .string_lit, .numeric_lit, .no_subst_template => b.declareExpando(stripParens(args[0]), n, b.propName(args[1]).?),
+            else => {},
+        }
+    }
+
+    fn declareExpando(b: *Binder, target: *Node, site: *Node, name: []const u8) void {
         const s = b.expandoOwner(target) orelse return;
-        if (s.exports == null) s.exports = b.table();
-        _ = b.declare(s.exports.?, s, left, name, F.property | F.assignment, F.none, null);
+        b.declareAssignedProperty(s, site, name, true);
     }
 
     /// `f[KEY] = 1`: only the checker can tell what name a constant holds.
@@ -1987,10 +2025,15 @@ fn scanCommonJs(seen: *bool, n: *Node) void {
 
 /// `Object.defineProperty(exports, ...)` exports as surely as an assignment does.
 fn isDefineExports(x: anytype) bool {
-    if (x.args.len == 0 or x.callee.data != .prop_access) return false;
-    const callee = x.callee.data.prop_access;
+    if (x.args.len == 0 or !isDefineProperty(x)) return false;
     const target = stripParens(x.args[0]);
-    return isNamed(callee.expr, "Object") and isNamed(callee.name, "defineProperty") and (isNamed(target, "exports") or isModuleExports(target));
+    return isNamed(target, "exports") or isModuleExports(target);
+}
+
+fn isDefineProperty(x: anytype) bool {
+    if (x.callee.data != .prop_access) return false;
+    const callee = x.callee.data.prop_access;
+    return isNamed(callee.expr, "Object") and isNamed(callee.name, "defineProperty");
 }
 
 fn isNamed(n: *const Node, name: []const u8) bool {
@@ -2020,6 +2063,10 @@ fn isExportsTarget(n: *const Node) bool {
 }
 
 pub fn bindFile(a: Allocator, f: *ast.File) void {
+    bindFileWithInference(a, f, false);
+}
+
+pub fn bindFileWithInference(a: Allocator, f: *ast.File, typescript6_inference: bool) void {
     var temps = std.heap.ArenaAllocator.init(a);
     defer temps.deinit();
     const unreachable_flow = a.create(FlowNode) catch oom();
@@ -2035,6 +2082,7 @@ pub fn bindFile(a: Allocator, f: *ast.File) void {
         .flow = start,
         .unreachable_flow = unreachable_flow,
         .in_ambient = f.is_dts,
+        .js_constructors = typescript6_inference and ast.isJsFile(f.path),
     };
     if (f.is_module) f.root.setSymbol(b.a, b.fileSym());
     if (f.root.locals() == null) f.root.setLocals(b.a, b.table());

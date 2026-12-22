@@ -57,6 +57,21 @@ The stages talk to the oracle through a JSON dump of the HIR: `packages/tests/zi
 writes the TypeScript compiler's HIR after lowering and after the passes, and `src/hir/json.zig`
 reads it. The format is in `packages/tests/zigdiff/HIR-JSON.md`.
 
+Both compilers use TypeScript 6.0.3 as the lowering reference (T41). Stator enables
+`Config.typescript6_inference` when it loads a program. Standalone Stator Transpiler
+checks still target TypeScript 7.0.2.
+
+When two types can each absorb the other during union reduction, the TypeScript 6
+checker keeps the one it resolved first. For example, if `TypeError` was resolved
+before `Error`, a later array of structurally equivalent errors can have element
+type `TypeError` even when the first element is an `Error`.
+
+In JavaScript, assigning to `this.x` inside an ordinary function or to `F.prototype.x`
+gives the function an instance type alongside its call signature. The instance stays
+dynamic in HIR because it has no fixed class layout. A JS prototype method or a getter
+copied by `Object.getOwnPropertyDescriptors` can be replaced. Zig lowering keeps the
+result of calling either dynamic through local aliases and addition.
+
 ## Build, run, test
 
 ```sh
@@ -81,26 +96,48 @@ Both ratchet against a `baseline.json` next to them and fail when a count gets w
 reports a stage the binary cannot run as `not ported`, never as passed. On macOS 27 mise's clang
 cannot link against the SDK's `.tbd` files; linking Zig-emitted C used `CC=/usr/bin/clang`.
 
+The `synthetic/folds` probe supplies hand-built HIR. It checks both verifier inputs
+and the optimization result. Only fixtures with source files contribute to the gate and
+lowering counts. Run `pnpm run test:zigdiff --filter=synthetic/folds` to inspect this split.
+
 ## Where it stands
 
-Over `packages/tests/subset` and `packages/tests/golden`, as ratcheted in
-`packages/tests/typediff/baseline.json` and `packages/tests/zigdiff/baseline.json`; the CLI row has no
-ratchet file and is the last `cli.ts` run on the T41 branch:
+The [T93 run](../plan/T93/done.md) compared 1,633 fixtures with the TypeScript compiler.
+These are the results on the T93 branch with T87. The checked-in ratchet thresholds are
+in `packages/tests/zigdiff/baseline.json`.
 
 | Stage | Result |
 | --- | --- |
-| Types (`typediff`, 736 fixtures) | 36886/36886 expression types identical, 0 degraded |
-| Gate | 1483/1520 identical; the rest are Stator Transpiler checks not yet reported (STA0012), JSDoc and bundler cases |
-| Lower | 1139/1161 identical, 11 different, 11 refused (bundler and package paths) |
-| Verifier | 4642/4642 |
-| Passes | 1161/1161 |
-| Codegen | 1160/1160 byte-identical; the golden programs built from Zig-emitted C match Node |
-| CLI | 595/609 cases identical: 12 need TS2882 in Stator Transpiler, 2 are `--emit-header` |
+| Gate | 1,610/1,632 identical, 22 different |
+| Lower | 1,256/1,270 identical, 14 different, 0 refused |
+| Verifier | 5,079/5,082 identical |
+| Passes | 1,271/1,271 identical, including the hand-built fold probe |
+| Codegen | 1,270/1,270 byte-identical |
+| CLI, bundle group | 9/9 identical |
+
+The separate expression-type comparison is tracked by `packages/tests/typediff/baseline.json`.
+The full CLI comparison has no ratchet file. The earlier T41 run matched 595/609 cases,
+with 12 TS2882 cases and two `--emit-header` cases outstanding.
+
+## JavaScript packages
+
+The Zig CLI invokes the pinned Node for package imports and CommonJS projects that need a
+bundler. It shares the [adapter and vendor planner](BUNDLER.md#5-the-api) with the TypeScript
+CLI. The planner currently uses the TypeScript API to find import bindings and rewrite Node
+locations. The bridge transfers rewritten sources, input paths and source map segments only.
+Stator Transpiler resolves the virtual files, checks the new graph and supplies the Zig gate
+and lowerer. Both CLIs report a global `new Proxy()` in JS package code as
+[`STA1203`](DIAGNOSTICS.md) at the original source location. A local constructor named
+`Proxy` follows ordinary name resolution. Plain graphs, TypeScript mode and `--bundler=none` do not need the bridge.
+
+The internal `lower` command now defaults to Vite in JS mode, as `build` and `explain` do.
+`dump-program` continues to compare the unbundled graph. Run
+`node packages/tests/zigdiff/cli.ts bundle` after building both the runtime and the Zig CLI.
 
 ## Not ported
 
-`frontend/vendor.ts` and the bundler adapter path (a program with package imports gets the
-`--bundler=none` answer), the Ink TUI, OpenTelemetry, and `STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
+The vendor planner still needs a native replacement before T41 can remove the TypeScript
+compiler. The remaining CLI work includes the Ink TUI, OpenTelemetry, and `STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
 compiler it has to call the binary through a JSON protocol instead.
 
 ## Enable / disable

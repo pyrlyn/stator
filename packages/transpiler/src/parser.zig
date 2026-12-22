@@ -110,7 +110,13 @@ fn parseFile(a: Allocator, path: []const u8, src: []const u8, lazy: bool) ?*ast.
     return f;
 }
 
-pub const CommentType = struct { node: *Node, optional: bool };
+pub fn allocValue(a: Allocator, value: anytype) *@TypeOf(value) {
+    const b = a.create(@TypeOf(value)) catch oom();
+    b.* = value;
+    return b;
+}
+
+pub const CommentType = struct { node: *Node, optional: bool, rest: bool };
 
 /// Parses a JSDoc type, its braces taken off. Null when it is not one: a comment cannot be a
 /// syntax error of the program, so nothing here is reported.
@@ -121,7 +127,7 @@ pub fn parseCommentType(a: Allocator, src: []const u8, start: u32, end: u32) ?Co
     const ty = p.parseType();
     const optional = p.eat(.assign);
     if (p.t() != .eof or p.lx.diags.items.len != 0) return null;
-    return .{ .node = if (rest) p.mk(start, .{ .array_type = .{ .elem = ty } }) else ty, .optional = optional };
+    return .{ .node = if (rest) p.mk(start, .{ .array_type = .{ .elem = ty } }) else ty, .optional = optional, .rest = rest };
 }
 
 /// A type that spans lines has the comment's asterisks in it, which are not tokens. Offsets stay.
@@ -285,9 +291,7 @@ const Parser = struct {
     }
 
     fn box(p: *Parser, value: anytype) *@TypeOf(value) {
-        const b = p.a.create(@TypeOf(value)) catch oom();
-        b.* = value;
-        return b;
+        return allocValue(p.a, value);
     }
 
     fn errHere(p: *Parser, code: u32, msg: []const u8) void {

@@ -1108,7 +1108,7 @@ one `jsrt_get_iterator` call ahead of the existing boxed walk:
   `X is not iterable` pending, rendered the way STA2009 renders it (Node-exact for
   nullish/number/boolean, best-effort past that for the source-text reason).
 
-A custom `{ next() }` object is the method-result error above, not a new box kind: driving one
+For `for-of`, a custom `{ next() }` object is the method-result error above, not a new box kind: driving one
 needs a callback into compiled code per step, which is the Phase-8 dynamic tier (a
 statically-known one stays `STA1214`). Closing the dispatched iterator is the existing
 `jsrt_iterator_close` — a no-op except for generators, whose `finally` blocks run. Overriding
@@ -1128,6 +1128,19 @@ zero-alloc inlined loops stay the sync-unit form.
 `JSRT_ITER_UINT8ARRAY` (§4.19) is the boxed walk over a `Uint8Array`: it is what both the static
 `for-of` (through `get-iterator`, element `number`) and the dynamic dispatch use. The cursor
 re-reads the view's length on every step, so a walk over a view stays inside its window.
+
+### Promise.all (T86)
+
+`jsrt_promise_all` in `jsrt_promise_all.zig` requests an iterator record from the same
+dispatch. This consumer also accepts a custom object returned by `[Symbol.iterator]()`.
+It captures `next` once, calls it with the iterator as receiver, tests `done` before
+reading `value`, and subscribes before the following step. The result array has one
+slot per yield. Reactions run from the existing microtask queue after the walk.
+
+Acquisition and step failures reject the returned promise. An abrupt step does not
+call `return()` on the iterator. Earlier promises already have subscribers, even when
+a later step throws. Async-only iterables, replacement Promise constructors and
+overridden built-in iteration are outside this contract.
 
 ### Generators
 
@@ -1837,6 +1850,13 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
   `DataView`, the typed arrays, `Promise`, `Function`) lowers to the global-call `%ctor`
   (`jsrt_builtin_ctor_value`), and `X.prototype` to `%proto`. Each name is interned once per process,
   so `===` is identity, as in Node. The result is typed Unknown.
+- **`Promise.prototype.constructor` (T87).** A plain read of the global spelling lowers
+  directly to `%ctor("Promise")` in both compilers. This preserves identity without
+  constructing a prototype object. A local binding called `Promise` keeps its own value.
+  In JS, a plain `p.constructor` read on a known Promise lowers to `dyn-field-access`
+  with an Unknown result. Evaluating the receiver once preserves effects and exceptions
+  before the runtime lookup below. Strict TS keeps STA1216 for this instance read.
+  Direct calls and writes remain unsupported.
 - **`.constructor`.** `jsrt_get_prop` answers `constructor` for arrays, typed arrays, ArrayBuffer,
   Map/Set/WeakMap/WeakSet, Date, RegExp, Promise and the number/string/boolean primitives with the
   interned constructor. Ordinary (dynamic or literal-layout) objects answer `Object`. A class

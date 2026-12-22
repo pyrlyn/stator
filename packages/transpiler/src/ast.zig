@@ -49,6 +49,8 @@ pub const FuncKind = enum {
 };
 
 pub const Func = struct {
+    /// Public signatures from JavaScript comments, in source order.
+    jsdoc_overloads: []*Node = &.{},
     kind: FuncKind,
     decorators: []*Node = &.{},
     name: ?*Node = null,

@@ -141,7 +141,19 @@ const Compiler = struct {
     bad_what: []const u8 = "",
     early: ?[:0]const u8 = null,
 
+    // Scratch owns the list. Publication of the root transfers all templates together.
+    unpublished: std.ArrayList(*Template) = .empty,
+
     fn failed(comp: *Compiler, e: Error) Error!Compiled {
+        const p = comp.perm;
+        for (comp.unpublished.items) |t| {
+            for (t.strings) |str| p.free(str);
+            // Interned names belong to the shape table. Children have their own list entries.
+            inline for (.{ "strings", "code", "numbers", "keys", "funcs", "ics", "global_ics", "transitions", "handlers" }) |field| {
+                p.free(@field(t, field));
+            }
+            p.destroy(t);
+        }
         return switch (e) {
             error.Unsupported => if (comp.early) |msg|
                 .{ .syntax_error = .{ .offset = comp.bad_offset, .message = msg } }
@@ -224,34 +236,18 @@ const Fn = struct {
 
     fn finish(fs: *Fn, name: []const u8, arity: u32, start: u32) Error!*Template {
         const p = fs.comp.perm;
-        const t = try p.create(Template);
-        const ics = try p.alloc(c.JSRTIC, fs.nics);
-        @memset(ics, .{ .shape = null, .offset = 0 });
-        const global_ics = try p.alloc(c.JSRTIC, fs.keys.items.len);
-        @memset(global_ics, .{ .shape = null, .offset = 0 });
-        const transitions = try p.alloc(bc.Transition, fs.ntransitions);
-        @memset(transitions, .{});
-        const strings = try p.alloc([]const u8, fs.strings.items.len);
-        for (strings, fs.strings.items) |*d, s| d.* = try p.dupe(u8, s);
         var entry_args: u16 = 0;
         var parameter_pc: usize = 0;
         while (parameter_pc < fs.code.items.len and fs.code.items[parameter_pc] == @backingInt(Op.arg_local)) : (parameter_pc += 5) {
             if (bc.read16(fs.code.items, parameter_pc + 1) != entry_args or bc.read16(fs.code.items, parameter_pc + 3) != entry_args) break;
             entry_args += 1;
         }
+        try fs.comp.unpublished.ensureUnusedCapacity(fs.alloc(), 1);
+        const t = try p.create(Template);
         t.* = .{
-            .code = try p.dupe(u8, fs.code.items),
-            .strings = strings,
-            .numbers = try p.dupe(f64, fs.numbers.items),
-            .keys = try p.dupe([*:0]const u8, fs.keys.items),
-            .funcs = try p.dupe(*Template, fs.funcs.items),
-            .ics = ics,
-            .global_ics = global_ics,
-            .transitions = transitions,
-            .handlers = try p.dupe(bc.Handler, fs.handlers.items),
             .nlocals = fs.nlocals,
             .max_stack = @intCast(fs.max_depth + 2),
-            .window_size = @max(16, bc.header + @as(usize, fs.nlocals) + @as(usize, @intCast(fs.max_depth + 2)) + strings.len + 2 * fs.nics),
+            .window_size = @max(16, bc.header + @as(usize, fs.nlocals) + @as(usize, @intCast(fs.max_depth + 2)) + fs.strings.items.len + 2 * fs.nics),
             .plain_call = !fs.kind.ctor() and !fs.generator and !fs.is_async,
             .entry_args = entry_args,
             .arity = arity,
@@ -262,6 +258,23 @@ const Fn = struct {
             .is_async = fs.is_async,
             .start = start,
         };
+        // Register before the next fallible allocation so failed() also owns partial state.
+        fs.comp.unpublished.appendAssumeCapacity(t);
+        t.code = try p.dupe(u8, fs.code.items);
+        t.numbers = try p.dupe(f64, fs.numbers.items);
+        t.keys = try p.dupe([*:0]const u8, fs.keys.items);
+        t.funcs = try p.dupe(*Template, fs.funcs.items);
+        t.handlers = try p.dupe(bc.Handler, fs.handlers.items);
+        t.ics = try p.alloc(c.JSRTIC, fs.nics);
+        @memset(t.ics, .{ .shape = null, .offset = 0 });
+        t.global_ics = try p.alloc(c.JSRTIC, fs.keys.items.len);
+        @memset(t.global_ics, .{ .shape = null, .offset = 0 });
+        t.transitions = try p.alloc(bc.Transition, fs.ntransitions);
+        @memset(t.transitions, .{});
+        const strings = try p.alloc([]const u8, fs.strings.items.len);
+        @memset(strings, &.{});
+        t.strings = strings;
+        for (strings, fs.strings.items) |*d, str| d.* = try p.dupe(u8, str);
         return t;
     }
 

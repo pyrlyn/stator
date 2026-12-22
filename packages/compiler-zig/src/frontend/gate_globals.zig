@@ -174,12 +174,8 @@ pub fn acceptsObjectArgument(g: *Gate, want: ObjectWant, argument: *Node) bool {
     };
 }
 
-pub const PromiseStatic = struct { array: bool };
-
-pub fn promiseStatic(name: []const u8) ?PromiseStatic {
-    if (eql(name, "all")) return .{ .array = true };
-    if (eql(name, "reject") or eql(name, "resolve")) return .{ .array = false };
-    return null;
+pub fn promiseStatic(name: []const u8) ?N.PromiseStaticMethod {
+    return std.meta.stringToEnum(N.PromiseStaticMethod, name);
 }
 
 pub fn isArrayOrTuple(g: *Gate, t: *Type) bool {
@@ -243,7 +239,7 @@ const object_proto_value_methods = [_][]const u8{ "hasOwnProperty", "toString" }
 
 pub const BuiltinValue = struct { row: enum { ctor, proto, object_proto }, name: []const u8 };
 
-fn isPlainValuePosition(node: *Node) bool {
+pub fn isPlainValuePosition(node: *Node) bool {
     var child = node;
     var parent = node.parent orelse return false;
     while (parent.data == .paren) {
@@ -288,10 +284,14 @@ pub fn builtinValueOf(g: *Gate, node: *Node) ?BuiltinValue {
     const x = node.data.prop_access;
     const name = api.text(x.name) orelse return null;
     const base = x.expr;
-    if (has(&object_proto_value_methods, name) and base.data == .prop_access and api.identifierIs(base.data.prop_access.name, "prototype") and
-        isGlobalNamed(g, base.data.prop_access.expr, "Object") and !api.isCallee(node))
-    {
-        return .{ .row = .object_proto, .name = name };
+    if (base.data == .prop_access and api.identifierIs(base.data.prop_access.name, "prototype")) {
+        const owner = base.data.prop_access.expr;
+        if (eql(name, "constructor") and isGlobalPromise(g, owner) and isPlainValuePosition(node)) {
+            return .{ .row = .ctor, .name = "Promise" };
+        }
+        if (has(&object_proto_value_methods, name) and isGlobalNamed(g, owner, "Object") and !api.isCallee(node)) {
+            return .{ .row = .object_proto, .name = name };
+        }
     }
     if (eql(name, "prototype") and api.isIdentifier(base)) {
         if (plainBuiltin(g, &builtin_proto_names, base, node)) |base_name| return .{ .row = .proto, .name = base_name };
@@ -362,12 +362,12 @@ pub fn gateGlobalArguments(g: *Gate, name: GlobalFunction, node: *Node) Result {
 
 const global_objects = [_][]const u8{ "globalThis", "JSON", "Math", "Reflect", "Atomics", "Intl" };
 const global_callables = [_][]const u8{
-    "Object",      "Function",    "Array",             "String",       "Number",             "Boolean",       "Symbol",               "BigInt",               "Date",
-    "RegExp",      "Map",         "Set",               "WeakMap",      "WeakSet",            "WeakRef",       "FinalizationRegistry", "Promise",
-    "Proxy",       "ArrayBuffer", "SharedArrayBuffer", "DataView",     "Int8Array",          "Uint8Array",    "Uint8ClampedArray",    "Int16Array",
-    "Uint16Array", "Int32Array",  "Uint32Array",       "Float32Array", "Float64Array",       "BigInt64Array", "BigUint64Array",       "Error",
-    "EvalError",   "RangeError",  "ReferenceError",    "SyntaxError",  "TypeError",          "URIError",      "AggregateError",       "parseInt",
-    "parseFloat",  "isNaN",       "isFinite",          "encodeURI",    "encodeURIComponent", "decodeURI",     "decodeURIComponent",
+    "Object",             "Function",          "Array",              "String",         "Number",         "Boolean",           "Symbol",               "BigInt",      "Date",
+    "RegExp",             "Map",               "Set",                "WeakMap",        "WeakSet",        "WeakRef",           "FinalizationRegistry", "Promise",     "Proxy",
+    "ArrayBuffer",        "SharedArrayBuffer", "DataView",           "Int8Array",      "Uint8Array",     "Uint8ClampedArray", "Int16Array",           "Uint16Array", "Int32Array",
+    "Uint32Array",        "Float32Array",      "Float64Array",       "BigInt64Array",  "BigUint64Array", "Error",             "EvalError",            "RangeError",  "ReferenceError",
+    "SyntaxError",        "TypeError",         "URIError",           "AggregateError", "parseInt",       "parseFloat",        "isNaN",                "isFinite",    "encodeURI",
+    "encodeURIComponent", "decodeURI",         "decodeURIComponent",
 };
 
 pub fn globalTypeofOf(g: *Gate, node: *Node) bool {

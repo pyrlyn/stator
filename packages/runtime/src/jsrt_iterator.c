@@ -12,6 +12,7 @@
  */
 
 #include "jsrt.h"
+#include "jsrt_mem.h"
 #include "jsrt_value.h"
 
 #include <stdint.h>
@@ -243,6 +244,11 @@ static bool generator_step(jsrt_value gen, jsrt_value sent, jsrt_value *out) {
 }
 
 jsrt_value jsrt_get_iterator(jsrt_value value) {
+  return jsrt_get_iterator_record(value, NULL);
+}
+
+jsrt_value jsrt_get_iterator_record(jsrt_value value, jsrt_value *next) {
+  if (next != NULL) *next = JSRT_UNDEFINED;
   if (jsrt_is_generator(value) || is_iterator(value)) {
     return value;
   }
@@ -279,6 +285,17 @@ jsrt_value jsrt_get_iterator(jsrt_value value) {
       return JSRT_UNDEFINED;
     }
     if (!jsrt_is_generator(iterator) && !is_iterator(iterator)) {
+      if (next != NULL && jsrt_is_object(iterator)) {
+        /* GetIterator captures next once. A getter can allocate or throw. */
+        JSRT_FRAME(1);
+        JSRT_LOCAL(0) = iterator;
+        *next = jsrt_get_prop(iterator, "next", NULL);
+        JSRT_FRAME_POP();
+        if (jsrt_pending()) return JSRT_UNDEFINED;
+        if (jsrt_is(*next, JSRT_TAG_CLOSURE)) return iterator;
+        jsrt_throw_error(&jsrt_class_type_error, "Iterator next is not a function");
+        return JSRT_UNDEFINED;
+      }
       jsrt_throw_error(&jsrt_class_type_error,
                        "Result of the Symbol.iterator method is not an object");
       return JSRT_UNDEFINED;

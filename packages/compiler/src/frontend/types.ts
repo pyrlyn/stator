@@ -672,13 +672,10 @@ function shapeTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
       checker,
       depth + 1,
     );
-    if (declarations.some(ts.isMethodDeclaration)) {
-      methods.push({ name: property.name, type: valueType });
-    } else if ((property.flags & ts.SymbolFlags.Method) !== 0) {
-      methods.push({ name: property.name, type: valueType });
-    } else {
-      fields.push({ name: property.name, type: valueType });
-    }
+    const isMethod =
+      declarations.some(ts.isMethodDeclaration) || (property.flags & ts.SymbolFlags.Method) !== 0;
+    const members = isMethod ? methods : fields;
+    members.push({ name: hirPropertyName(property.name), type: valueType });
   }
   // Zero members is not a layout: `{}` has to grow (plan.md §8 step 4), so it is Unknown and
   // takes the shape table. An all-required shape with at least one field or method stays fixed.
@@ -801,12 +798,14 @@ export function isDynamicShape(type: ts.Type, checker: ts.TypeChecker): boolean 
  * direct spelling writes -- while `k: string` is not a name at all. A number literal answers
  * `String(value)`, which is the spelling TypeScript itself uses for the property it declares
  * (`const k = 0x10` declares `16`), so the resolved name always agrees with the shape the
- * literal's type carries. A union of literals, a symbol, or anything wider is `null`: the key
+ * literal's type carries. The global Symbol.iterator has its own stable name.
+ * A union of literals, another symbol, or anything wider is `null`: the key
  * is genuinely not known until the program runs. */
 export function computedKeyStaticName(
   name: ts.ComputedPropertyName,
   checker: ts.TypeChecker,
 ): string | null {
+  if (isGlobalSymbolIteratorName(name, checker)) return ITERATOR_METHOD_NAME;
   return elementStaticKey(name.expression, checker);
 }
 
@@ -1683,10 +1682,15 @@ export function classDisplayName(
   return isDefaultExportDeclaration(node) ? DEFAULT_EXPORT_BINDING : undefined;
 }
 
+/** The parser marks both the source file and its nodes, including in-memory sources. */
+export function isJavaScriptNode(node: ts.Node): boolean {
+  return (node.flags & ts.NodeFlags.JavaScriptFile) !== 0;
+}
+
 /** The type of `new P()` for a JavaScript constructor function `P`: TypeScript gives the
  * function's symbol the Class flag in a `.js` file whose body assigns to `this`, with no class
  * declaration behind it. */
-function isFunctionConstructorInstance(type: ts.Type): boolean {
+export function isFunctionConstructorInstance(type: ts.Type): boolean {
   const symbol = type.getSymbol();
   if (symbol === undefined || (symbol.flags & ts.SymbolFlags.Class) === 0) {
     return false;

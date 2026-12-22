@@ -278,10 +278,6 @@ pub fn bindSubstitution(l: *Lower, inner: *Scope, substitution: *const Substitut
 pub fn lowerSpecialization(l: *Lower, spec: Specialization, b: *Scope) E!Statement {
     const inner = b.child();
     bindSubstitution(l, inner, spec.substitution);
-    const saved = l.foreign;
-    defer l.foreign = saved;
-    const home = l.fileOfNode(spec.declaration);
-    l.foreign = if (home != l.sf) home else null;
     const lowered = try functions.lowerFunction(l, spec.declaration, inner);
     const node = spec.declaration;
     const homeless = node.data.func.kind != .decl and @import("../frontend/gate_generics.zig").genericArrowKey(l.g, node) == null;

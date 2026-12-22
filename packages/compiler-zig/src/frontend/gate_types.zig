@@ -359,11 +359,8 @@ fn shapeTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
         const value_type = convert(g, g.propType(prop), depth + 1);
         var method = prop.method;
         for (api.propDeclarations(prop)) |d| method = method or api.isMethodDeclaration(d);
-        if (method) {
-            methods.append(g.a, .{ .name = prop.name, .type = value_type }) catch oom();
-        } else {
-            fields.append(g.a, .{ .name = prop.name, .type = value_type }) catch oom();
-        }
+        const members = if (method) &methods else &fields;
+        members.append(g.a, .{ .name = hirPropertyName(prop.name), .type = value_type }) catch oom();
     }
     if (fields.items.len == 0 and methods.items.len == 0) return null;
     return H.hObject(g.a, shapeName(g, fields.items, methods.items), fields.items, methods.items, &.{}, null) catch oom();
@@ -409,6 +406,7 @@ pub fn isDynamicShape(g: *Gate, t: *Type) bool {
 }
 
 pub fn computedKeyStaticName(g: *Gate, name: *Node) ?[]const u8 {
+    if (isGlobalSymbolIteratorName(g, name)) return iterator_method_name;
     return elementStaticKey(g, name.data.computed_name.expr);
 }
 
@@ -648,7 +646,7 @@ pub fn hasAbstractModifier(member: *const Node) bool {
 }
 
 pub fn hirPropertyName(name: []const u8) []const u8 {
-    return if (std.mem.startsWith(u8, name, iterator_method_name)) iterator_method_name else name;
+    return if (std.mem.startsWith(u8, name, iterator_method_name ++ "@")) iterator_method_name else name;
 }
 
 pub fn privateSlotName(g: *Gate, owner: []const u8, raw: []const u8) []const u8 {
@@ -840,7 +838,7 @@ pub fn classDisplayName(n: *const Node) ?[]const u8 {
     return if (isDefaultExportDeclaration(n)) default_export_binding else null;
 }
 
-fn isFunctionConstructorInstance(t: *Type) bool {
+pub fn isFunctionConstructorInstance(t: *Type) bool {
     const sym = (api.typeSymbol(t) orelse return false).resolve();
     if (sym.flags & F.class == 0) return false;
     if (sym.decls.len == 0) return false;
