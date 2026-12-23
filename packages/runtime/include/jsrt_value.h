@@ -817,6 +817,8 @@ bool jsrt_array_method(jsrt_value array, const char *key, jsrt_value *out);
  * fixed layout is an index exactly as it is in a shape (plan.md §8 step 28 -- plan-notes 85's
  * "integer-like keys cannot trigger" invariant was falsified by string-literal keys). */
 jsrt_value jsrt_object_keys(jsrt_value v);
+/* Object.keys plus the enumerable symbol keys, which come last: what spread copies. */
+jsrt_value jsrt_object_keys_and_symbols(jsrt_value v);
 jsrt_value jsrt_object_values(jsrt_value v);
 jsrt_value jsrt_object_entries(jsrt_value v);
 jsrt_value jsrt_object_get_own_property_names(jsrt_value v);

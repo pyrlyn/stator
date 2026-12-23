@@ -458,7 +458,7 @@ fn copyDataProperties(dst: Value, src: Value) void {
     }
     if (!rt.isObjectLike(src) and !rt.is(src, c.JSRT_TAG_STRING)) return;
     var keys: builtins.Frame(1) = .{};
-    keys.open(.{c.jsrt_object_keys(src)});
+    keys.open(.{c.jsrt_object_keys_and_symbols(src)});
     defer keys.pop();
     for (arrayItems(keys.slots[0])) |k| {
         const v = getElem(src, k);

@@ -231,7 +231,7 @@ fn populate(g: Value) void {
     method(object, "values", 1, reflected(c.jsrt_object_values, null));
     method(object, "entries", 1, reflected(c.jsrt_object_entries, null));
     method(object, "getOwnPropertyNames", 1, reflected(c.jsrt_object_get_own_property_names, false));
-    method(object, "getOwnPropertySymbols", 1, reflected(c.jsrt_object_get_own_property_names, true));
+    method(object, "getOwnPropertySymbols", 1, reflected(c.jsrt_object_keys_and_symbols, true));
     method(object, "assign", 2, &objectAssign);
     method(object, "freeze", 1, fixed(c.jsrt_object_freeze));
     method(object, "isFrozen", 1, fixed(c.jsrt_object_is_frozen));
@@ -510,7 +510,7 @@ fn objectCreate(argc: u32, argv: [*c]const Value, _: [*c]Env) callconv(.c) Value
 }
 
 fn defineProperties(o: Value, props: Value) void {
-    const keys = c.jsrt_object_keys(props);
+    const keys = c.jsrt_object_keys_and_symbols(props);
     var frame: Frame(1) = .{};
     frame.open(.{keys});
     defer frame.pop();
