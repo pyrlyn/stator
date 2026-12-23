@@ -90,8 +90,6 @@ pub const Lower = struct {
     sf: *File,
     diagnostics: std.ArrayList(Diagnostic) = .empty,
     span_remap: ?SpanRemap = null,
-    /// The file a generic came from while it is lowered for a call in another one.
-    foreign: ?*File = null,
     function_nesting: u32 = 0,
     arguments_argv_bases: std.ArrayListUnmanaged(u32) = .empty,
     immutable_self_bindings: NameSet = .empty,
@@ -293,42 +291,7 @@ pub const Lower = struct {
 
     pub fn span(l: *Lower, n: *const Node) Span {
         if (n.data == .source_file) return l.makeSpan(skipTrivia(l.sf.src, 0), n.end);
-        // The oracle asks for a generic's start against the file of the call that instantiated it,
-        // which reads the node's full start in that file's text. The HIR records what it gets.
-        if (l.foreign) |home| return l.makeSpan(skipTrivia(l.sf.src, fullStart(home.src, n.start)), n.end);
         return l.makeSpan(n.start, n.end);
-    }
-
-    /// Where the trivia before a token begins, reading backwards: only a line's own start can tell
-    /// whether a `//` in it opens a comment.
-    fn fullStart(src: []const u8, start: u32) u32 {
-        var at: usize = @min(start, src.len);
-        while (true) {
-            while (at > 0 and std.ascii.isWhitespace(src[at - 1])) at -= 1;
-            if (at >= 2 and src[at - 1] == '/' and src[at - 2] == '*') {
-                at = std.mem.lastIndexOf(u8, src[0 .. at - 2], "/*") orelse return @intCast(at);
-                continue;
-            }
-            const line = if (std.mem.lastIndexOfAny(u8, src[0..at], "\r\n")) |x| x + 1 else 0;
-            at = lineComment(src[line..at]) orelse return @intCast(at);
-            at += line;
-        }
-    }
-
-    fn lineComment(line: []const u8) ?usize {
-        var quote: u8 = 0;
-        var i: usize = 0;
-        while (i < line.len) : (i += 1) {
-            const ch = line[i];
-            if (quote != 0) {
-                if (ch == '\\') i += 1 else if (ch == quote) quote = 0;
-            } else if (ch == '"' or ch == '\'' or ch == '`') {
-                quote = ch;
-            } else if (ch == '/' and i + 1 < line.len and line[i + 1] == '/') {
-                return i;
-            }
-        }
-        return null;
     }
 
     fn skipTrivia(src: []const u8, from: u32) u32 {
