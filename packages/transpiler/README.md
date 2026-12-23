@@ -13,6 +13,10 @@ A rejected plan writes nothing. With `noEmitOnError`, the cross-input fixture re
 leaves the tree unchanged with both pinned tsc 7.0.2 (exit 1) and Stator (exit 2). An I/O failure
 during emission returns 1 and can leave files already written. There is no multi-file rollback.
 
+In checked JavaScript an open object literal without `length` cannot satisfy an array
+or tuple constraint merely by allowing new properties. This lets overloads such as
+`Promise.all` infer the element type of an iterable object (T86).
+
 ```bash
 stator-transpiler check            # type-check the project
 stator-transpiler build            # type-check and emit JavaScript

@@ -254,6 +254,10 @@ jsrt_value jsrt_number_is_finite(jsrt_value v);
 jsrt_value jsrt_number_is_nan(jsrt_value v);
 
 bool jsrt_is_symbol(jsrt_value v);
+/* The same test on a shape key. Symbol keys enumerate after every string key, and only
+ * `Object.assign`, spread and the printer visit them (ECMA-262 §7.3.23, §20.1.2.18). */
+bool jsrt_key_is_symbol(const char *key);
+const char *jsrt_symbol_key_description(const char *key);
 jsrt_value jsrt_symbol_new(jsrt_value description);
 jsrt_value jsrt_symbol_to_string(jsrt_value sym);
 
@@ -813,6 +817,8 @@ bool jsrt_array_method(jsrt_value array, const char *key, jsrt_value *out);
  * fixed layout is an index exactly as it is in a shape (plan.md §8 step 28 -- plan-notes 85's
  * "integer-like keys cannot trigger" invariant was falsified by string-literal keys). */
 jsrt_value jsrt_object_keys(jsrt_value v);
+/* Object.keys plus the enumerable symbol keys, which come last: what spread copies. */
+jsrt_value jsrt_object_keys_and_symbols(jsrt_value v);
 jsrt_value jsrt_object_values(jsrt_value v);
 jsrt_value jsrt_object_entries(jsrt_value v);
 jsrt_value jsrt_object_get_own_property_names(jsrt_value v);
@@ -1665,6 +1671,10 @@ typedef struct JSRTClosure {
   struct JSRTDynObject *props;
 } JSRTClosure;
 
+/* `fn.name` as a program sees it: a method keyed by `Symbol.iterator` is `[Symbol.iterator]`
+ * (SetFunctionName, §10.2.9), every other name is the closure's own. */
+const char *jsrt_function_display_name(const JSRTClosure *closure);
+
 static inline jsrt_value jsrt_closure(const JSRTClosure *c) {
   return JSRT_BOX(JSRT_TAG_CLOSURE, (uintptr_t)c);
 }
@@ -1875,8 +1885,7 @@ void jsrt_promise_subscribe(jsrt_value promise, JSRTSettle on_settle, void *stat
 
 jsrt_value jsrt_promise_resolve(jsrt_value v);      /* Promise.resolve: passes a promise through */
 jsrt_value jsrt_promise_reject(jsrt_value reason);  /* Promise.reject */
-jsrt_value jsrt_promise_all(jsrt_value array);      /* Promise.all over an ARRAY, the only iterable
-                                                     * the subset can hand it */
+jsrt_value jsrt_promise_all(jsrt_value iterable);   /* Promise.all, in iteration order */
 jsrt_value jsrt_promise_then(jsrt_value promise, jsrt_value on_fulfilled, jsrt_value on_rejected);
 jsrt_value jsrt_promise_catch(jsrt_value promise, jsrt_value on_rejected);
 jsrt_value jsrt_promise_finally(jsrt_value promise, jsrt_value on_finally);

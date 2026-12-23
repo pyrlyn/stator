@@ -654,7 +654,8 @@ const Verifier = struct {
             return;
         }
         switch (expr) {
-            // These nodes own their child walk. CollectionNew checks its type before its iterable.
+            // These nodes own their child walk: each opens a scope or checks an entry first.
+            // CollectionNew checks its type before its iterable.
             .function, .object_literal, .dyn_object_literal, .collection_new => {},
             inline else => |node| try self.childrenOf(node, scope),
         }
@@ -914,13 +915,7 @@ const Verifier = struct {
                     try self.report("await", "STA4087", span, "await of '{s}' results in '{s}', not '{s}'", .{ value_type, t, value_type.promise.value });
                 }
             },
-            .promise_static => |node| {
-                const method = @tagName(node.method);
-                const arg_type = node.arg.getType();
-                var claim = self.check("promise-static", "STA4088", span);
-                try claim.that(t.* == .promise, "Promise.{s} results in '{s}', not a promise", .{ method, t });
-                try claim.that(node.method != .all or arg_type.* == .array or arg_type.* == .unknown, "Promise.{s} takes an array, not '{s}'", .{ method, arg_type });
-            },
+            .promise_static => |node| try self.reportIf(t.* != .promise, "promise-static", "STA4088", span, "Promise.{s} results in '{s}', not a promise", .{ @tagName(node.method), t }),
             .promise_method => |node| {
                 const method = @tagName(node.method);
                 const target_type = node.target.getType();

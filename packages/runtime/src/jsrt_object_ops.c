@@ -49,9 +49,11 @@ static bool shape_slot_hit(jsrt_value *out, jsrt_value *slots, JSRTShape *shape,
 }
 
 /* One walk serves all three entry points: what varies is only what each index becomes. */
-typedef enum { OBJ_KEYS, OBJ_VALUES, OBJ_ENTRIES } ObjSelect;
+typedef enum { OBJ_KEYS, OBJ_KEYS_AND_SYMBOLS, OBJ_VALUES, OBJ_ENTRIES } ObjSelect;
 
-static jsrt_value collect(jsrt_value v, ObjSelect select) {
+static jsrt_value collect(jsrt_value v, ObjSelect wanted) {
+  const bool symbols = wanted == OBJ_KEYS_AND_SYMBOLS;
+  const ObjSelect select = symbols ? OBJ_KEYS : wanted;
   if (
     !jsrt_is(v, JSRT_TAG_OBJECT) && !jsrt_is(v, JSRT_TAG_ARRAY) && !jsrt_is(v, JSRT_TAG_STRING)
   ) {
@@ -127,6 +129,9 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
     const JSRTShape *link = declared || links == NULL ? NULL : links[i - fixed_count];
     const uint32_t slot = link != NULL ? link->offset : fixed_order[i];
     const char *key = link != NULL ? link->key : jsrt_fixed_own_key(fixed->cls, slot);
+    if (!symbols && jsrt_key_is_symbol(key)) {
+      continue;
+    }
     jsrt_value value = link != NULL && slots != NULL ? slots[slot] : fixed->fields[slot];
     /* An accessor's value is what its getter RETURNS: Object.values and Object.entries perform a
      * [[Get]], while Object.keys needs only the key and must not call anything. jsrt_get_prop is
@@ -166,7 +171,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
  * Map, a Set, a Date, a RegExp, a Promise, an ArrayBuffer) and every other primitive answer [];
  * objects, arrays and strings take the walk. A Uint8Array keeps the loud STA4084 -- its index
  * keys are not walked yet. A closure answers [] (its own properties are not walked yet). */
-jsrt_value jsrt_object_keys(jsrt_value v) {
+static jsrt_value enumerable_keys(jsrt_value v, ObjSelect select) {
   if (reject_nullish_object(v)) {
     return JSRT_UNDEFINED;
   }
@@ -180,7 +185,13 @@ jsrt_value jsrt_object_keys(jsrt_value v) {
                   !jsrt_is(v, JSRT_TAG_STRING))) {
     return jsrt_array_new(0, NULL);
   }
-  return collect(v, OBJ_KEYS);
+  return collect(v, select);
+}
+
+jsrt_value jsrt_object_keys(jsrt_value v) { return enumerable_keys(v, OBJ_KEYS); }
+
+jsrt_value jsrt_object_keys_and_symbols(jsrt_value v) {
+  return enumerable_keys(v, OBJ_KEYS_AND_SYMBOLS);
 }
 
 jsrt_value jsrt_object_values(jsrt_value v) { return collect(v, OBJ_VALUES); }
@@ -202,9 +213,9 @@ jsrt_value jsrt_object_for_in_keys(jsrt_value v) {
 /* getOwnPropertyNames answers the same list as keys for every object the subset can build: both
  * layouts hold only string-keyed, enumerable own properties -- a class field and a literal
  * property are both. A standard error is the exception: its slots are non-enumerable own keys. */
-jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
+static jsrt_value own_keys(jsrt_value v, ObjSelect select) {
   if (!jsrt_is_error(v)) {
-    return collect(v, OBJ_KEYS);
+    return collect(v, select);
   }
   /* A standard error is the one fixed layout with non-enumerable own keys: `message` and a present
    * `cause` lead, as §20.5.1.1 defines them first; Node's `stack` has no counterpart here. */
@@ -216,7 +227,7 @@ jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
     JSRT_LOCAL(1) = key_string("cause");
     jsrt_array_push(JSRT_LOCAL(0), JSRT_LOCAL(1));
   }
-  JSRT_LOCAL(1) = collect(v, OBJ_KEYS);
+  JSRT_LOCAL(1) = collect(v, select);
   const JSRTArray *rest = jsrt_as_array(JSRT_LOCAL(1));
   for (uint32_t i = 0; i < rest->length; i++) {
     jsrt_array_push(JSRT_LOCAL(0), rest->elements[i]);
@@ -225,6 +236,8 @@ jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
   JSRT_FRAME_POP();
   return names;
 }
+
+jsrt_value jsrt_object_get_own_property_names(jsrt_value v) { return own_keys(v, OBJ_KEYS); }
 
 /* Object.hasOwn (§20.1.2.13). The shape chain and the class descriptor each list exactly the own
  * properties, so "own" needs no prototype question asked -- neither layout HAS a prototype the
@@ -320,7 +333,7 @@ jsrt_value jsrt_object_assign(jsrt_value target, jsrt_value source) {
     return target;
   }
   JSRT_FRAME(2);
-  JSRT_LOCAL(0) = collect(source, OBJ_KEYS);
+  JSRT_LOCAL(0) = collect(source, OBJ_KEYS_AND_SYMBOLS);
   if (jsrt_pending()) {
     JSRT_FRAME_POP();
     return JSRT_UNDEFINED;
@@ -737,16 +750,14 @@ jsrt_value jsrt_object_define_properties(jsrt_value obj, jsrt_value props) {
     jsrt_throw_error(&jsrt_class_type_error, "Object.defineProperties called on non-object");
     return JSRT_UNDEFINED;
   }
-  const jsrt_value keys = jsrt_object_keys(props);
+  const jsrt_value keys = jsrt_object_keys_and_symbols(props);
   JSRT_FRAME(2);
   JSRT_LOCAL(0) = keys;
   const JSRTArray *arr = (const JSRTArray *)jsrt_ptr(keys);
   for (uint32_t i = 0; i < arr->length; i++) {
-    const jsrt_value k = arr->elements[i];
-    JSRT_LOCAL(1) = jsrt_get_prop_value(props, k, NULL);
-    char *key = jsrt_shape_key_ephemeral(jsrt_to_string(k));
+    const char *key = jsrt_shape_key(arr->elements[i]);
+    JSRT_LOCAL(1) = jsrt_get_prop(props, key, NULL);
     define_from_descriptor(obj, key, JSRT_LOCAL(1));
-    free(key);
     if (jsrt_pending()) {
       JSRT_FRAME_POP();
       return JSRT_UNDEFINED;
@@ -774,18 +785,20 @@ jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj) {
   if (!object_reflect_target(obj)) {
     return JSRT_UNDEFINED;
   }
-  const jsrt_value names = jsrt_object_get_own_property_names(obj);
+  const jsrt_value names = own_keys(obj, OBJ_KEYS_AND_SYMBOLS);
   JSRT_FRAME(2);
   JSRT_LOCAL(0) = jsrt_dynobj_new();
   JSRT_LOCAL(1) = names;
   const JSRTArray *arr = (const JSRTArray *)jsrt_ptr(names);
   for (uint32_t i = 0; i < arr->length; i++) {
-    const jsrt_value k = arr->elements[i];
-    const jsrt_value desc = jsrt_object_get_own_property_descriptor(obj, k);
-    if (desc != JSRT_UNDEFINED) {
-      char *key = jsrt_shape_key_ephemeral(jsrt_to_string(k));
-      descriptor_put(JSRT_LOCAL(0), key, desc);
-      free(key);
+    if (!jsrt_truthy(jsrt_object_has_own(obj, arr->elements[i]))) {
+      continue;
+    }
+    const char *key = jsrt_shape_key(arr->elements[i]);
+    bool found = false;
+    const jsrt_value slot = own_property_slot(obj, key, &found);
+    if (found) {
+      descriptor_put(JSRT_LOCAL(0), key, make_property_descriptor(slot));
     }
   }
   const jsrt_value out = JSRT_LOCAL(0);

@@ -6559,7 +6559,11 @@ function lowerExpression(
       // ordinary function with the receiver as parameter zero; the receiver is Unknown because the
       // gate made this literal dynamic, so `this.x` inside is a shape-table read.
       if (ts.isMethodDeclaration(property)) {
-        if (!(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))) {
+        if (
+          !ts.isIdentifier(property.name) &&
+          !ts.isStringLiteral(property.name) &&
+          !frontendTypes.isGlobalSymbolIteratorName(property.name, checker)
+        ) {
           diagnostics.push(
             lowerDiagnostic(
               property,
@@ -7788,7 +7792,7 @@ function lowerExpression(
       }
 
       // The three Promise statics the subset carries. `resolve` defaults to undefined. Both it and
-      // `reject` accept any value. `all` takes an array. The promise value type comes from
+      // `reject` accept any value. `all` takes an iterable. The promise value type comes from
       // the checker -- which knows `Promise.resolve(1)` is `Promise<number>` and, for `all`, the
       // tuple-or-array element the awaited result carries. Where the checker's answer does not
       // map to a promise (an untyped argument in js mode) the value degrades to Unknown, which

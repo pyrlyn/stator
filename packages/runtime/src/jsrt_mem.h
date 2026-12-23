@@ -12,6 +12,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* As jsrt_get_iterator, also capturing an ordinary iterator's next method in a rooted slot.
+ * Built-in cursors and generators leave next undefined. */
+jsrt_value jsrt_get_iterator_record(jsrt_value value, jsrt_value *next);
+
 /* ------------------------------------------------------------ growable buffers (jsrt_buf.zig) */
 
 /* A growable byte buffer. Output whose layout depends on every element (an array that may fit on

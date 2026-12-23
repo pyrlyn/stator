@@ -2490,11 +2490,7 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
-    // The Promise statics. All three answer a promise -- `jsrt_promise_resolve` and its siblings
-    // return one unconditionally -- and `Promise.all` reads its argument as an array without
-    // asking, which is a wrong dereference rather than a wrong answer if the type is not one.
-    // An Unknown argument is admitted: js mode's untyped array is the norm, and the runtime's
-    // own tag check is the honest place to settle it.
+    // Promise.all checks iterability at run time. Even a failed walk produces a promise.
     case 'promise-static': {
       verifyExpression(expr.arg, problems, bindings);
       if (expr.type.kind !== 'promise') {
@@ -2503,17 +2499,6 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
           span: expr.span,
           code: 'STA4088',
           message: `Promise.${expr.method} results in '${hTypeName(expr.type)}', not a promise`,
-        });
-      } else if (
-        expr.method === 'all' &&
-        expr.arg.type.kind !== 'array' &&
-        expr.arg.type.kind !== 'unknown'
-      ) {
-        problems.push({
-          kind: 'promise-static',
-          span: expr.span,
-          code: 'STA4088',
-          message: `Promise.${expr.method} takes an array, not '${hTypeName(expr.arg.type)}'`,
         });
       }
       break;
