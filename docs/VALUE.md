@@ -1813,6 +1813,9 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
 - **`f.call(t, ...args)` / `f.apply(t, list)`** on any plain function value: every closure answers
   both names (§20.2.3.1/3). The result is Unknown. A class object and a spread argument stay
   not-yet (STA1214).
+- **Untyped promise receivers.** `then/catch/finally` resolve by name on an Unknown receiver, such
+  as the result of a JS prototype method, which a program can replace. Spreading such a result
+  builds a dynamic object.
 - **Untyped Map/Set/Date receivers.** `size`, `has/get/set/add/delete/clear/keys/values/entries/
   forEach`, `getTime/valueOf/toISOString` resolve by name on an Unknown receiver.
 - **New statics.** `Number.isFinite` and `Number.isNaN` (no ToNumber, unlike the globals) and
