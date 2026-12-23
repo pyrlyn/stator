@@ -1,6 +1,9 @@
 // The Node half of print_classes.c — the same classes, printed in the same order.
 class S { static v = 5; }
-class T extends S { static v = 10; }
+class T extends S {
+  static v = 10;
+  static fromBase(k) { return super[k]; }
+}
 class U extends T {}
 class E {}
 class F extends E {
@@ -43,3 +46,5 @@ console.log(S === S);
 try { T(); } catch (e) { console.log(e.message); }
 S.v = 6;
 console.log(S);
+console.log(T.fromBase('v'));
+console.log(Object.getPrototypeOf(S).v);

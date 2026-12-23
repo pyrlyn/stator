@@ -491,6 +491,8 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       if (expr.kind !== 'new') {
         emitter.countExpression(expr.target);
       }
+      if (expr.kind === 'dyn-method-call' && expr.key !== undefined)
+        emitter.countExpression(expr.key);
       for (const arg of expr.args) {
         emitter.countExpression(arg);
       }

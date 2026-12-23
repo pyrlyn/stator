@@ -31,7 +31,8 @@ const bindsThis = c.api.funcKindIn(&.{ .decl, .expr, .method, .ctor, .getter, .s
 
 /// A `this` whose binding function is `function`; a nested function that binds its own is skipped.
 fn thisOfStep(function: *Node, n: *Node) ast_walk.Step {
-    if (n.data != .this_expr) return if (bindsThis(n)) .skip else .descend;
+    const super_tag = n.data == .super_expr and n.parent != null and c.api.isTemplateTag(n.parent.?);
+    if (n.data != .this_expr and !super_tag) return if (bindsThis(n)) .skip else .descend;
     var at: ?*Node = n.parent;
     while (at) |p| : (at = p.parent) {
         if (c.api.isArrowFunction(p)) continue;

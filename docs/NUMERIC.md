@@ -147,6 +147,10 @@ the operator cannot be resolved statically and lowers to a runtime helper that i
 `ToPrimitive` → "if either is a string, concatenate, else add" rule (§7). Only when *both* operands
 are statically HType `number` does the table above apply.
 
+At runtime, `jsrt_op_add` can also recognize two Number values directly. It reads both as
+doubles before adding, so even two boxed integers can sum beyond the signed 32-bit range.
+All other pairs keep the left-to-right conversion order in §7.
+
 ---
 
 ## 4. Bitwise operators and `ToInt32`/`ToUint32`

@@ -493,10 +493,30 @@ const Classify = struct {
         return null;
     }
 
+    fn isEmptyStringRawCall(k: *Classify, d: Printed) bool {
+        const call = innermostAt(d.file, d.start, .call) orelse return false;
+        if (api.nodes(call.data.call.args).len != 0) return false;
+        var callee = api.skipParens(call.data.call.callee);
+        if (callee.data == .identifier) {
+            const decl = k.gate.declarationOf(k.gate.symbolAt(callee)) orelse return false;
+            if (decl.data != .var_decl or !gate_types.isSingleConstDeclarator(decl)) return false;
+            callee = api.skipParens(decl.data.var_decl.init orelse return false);
+        }
+        const receiver = switch (callee.data) {
+            .prop_access => |x| x.expr,
+            .elem_access => |x| x.expr,
+            else => return false,
+        };
+        return gate_globals.isStringRawReceiver(&k.gate, receiver);
+    }
+
     fn diagnostic(k: *Classify, d: Printed) void {
+        // The file-level STA1111 takes precedence over JSX typing errors in build.
+        if (gate_modules.isJsxFile(d.file.path)) return;
         // A free `__filename` is the gate's STA1110 in both modes.
         if (isNodePathGlobalRead(d)) return;
         const is_js = k.request.mode == .js;
+        if (is_js and d.code == 2555 and k.isEmptyStringRawCall(d)) return;
         const keep_proto = is_js and d.code == 1117 and isDuplicateProtoDataProperty(d.file, d.start);
         // A named function expression's own name is immutable, so widening would compile a write
         // JavaScript never performs. Only a function declaration's binding is writable.

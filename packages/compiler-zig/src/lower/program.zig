@@ -184,12 +184,16 @@ fn lowerFiles(l: *Lower, files: []const *File, bindings: *Scope, statements: *St
         for (class_specs) |spec| bindings.set(spec.name, classes.classSpecType(l, spec));
         const hoisted = hoist.hoistVarDeclarations(l, file.root, true, scope);
         for (specializations) |spec| {
-            const home = l.module_scopes.get(l.fileOfNode(spec.declaration)) orelse scope;
+            l.sf = l.fileOfNode(spec.declaration);
+            defer l.sf = file;
+            const home = l.module_scopes.get(l.sf) orelse scope;
             l.push(statements, try specialize.lowerSpecialization(l, spec, home));
         }
         for (class_specs) |spec| {
-            if (l.fileOfNode(spec.declaration) == file) continue;
-            const home = l.module_scopes.get(l.fileOfNode(spec.declaration)) orelse scope;
+            l.sf = l.fileOfNode(spec.declaration);
+            defer l.sf = file;
+            if (l.sf == file) continue;
+            const home = l.module_scopes.get(l.sf) orelse scope;
             l.push(statements, try classes.lowerClassSpecialization(l, spec, home));
         }
         l.a_appendAll(statements, hoisted);
@@ -242,6 +246,10 @@ pub fn lowerProgram(a: std.mem.Allocator, input: Input) Result {
 
     var statements: StmtList = .empty;
     lowerFiles(l, files, bindings, &statements) catch return .{ .module = null, .diagnostics = l.diagnostics.items };
+    if (l.template_sites.items.len != 0) {
+        l.a_appendAll(&l.template_sites, statements.items);
+        statements = l.template_sites;
+    }
     var env_vars: std.ArrayList([]const u8) = .empty;
     for (files) |file| {
         const info = l.capturesFor(file).get(file.root) orelse continue;

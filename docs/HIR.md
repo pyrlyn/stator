@@ -38,6 +38,10 @@ interface Span {
 
 These are UTF-16 offsets because the TypeScript API uses them; the frontend copies them directly from `ts.Node` without conversion. The `line` field is 1-indexed and is computed once during lowering—the emitter never has to recompute it from source text, so source never leaks below the frontend.
 
+When a module specializes an imported generic function or class, spans in the specialized
+body refer to the source file that declares it. The emitted `#line` directives use that
+file and its line numbers.
+
 ### 1.3 Expressions and statements
 
 Expressions produce values; statements do not. An expression-statement wraps an expression and discards its value.
@@ -160,6 +164,7 @@ Rung 6b then added inheritance: `HObject` grew a `bases` list (nearest ancestor 
 - **`MethodCall.className` is the DECLARING class, not the receiver's.** `d.describe()` on a `Dog` names `Animal` when `Animal` is where `describe` is written, because that is the function a direct call reaches. The verifier checks ancestry rather than equality (`STA4047`).
 - **`MethodCall.dispatch` is a fact about the program, not about the call site.** A method is `virtual` exactly when some chain containing the receiver's class declares it twice — which the lowering asks of the whole file, because a call through a base-typed reference may land on any descendant. Everything else stays `direct` and costs exactly what rung 6a's call cost. `super.m()` is `direct` even where the same method is virtual everywhere else: skipping the override is what `super` means, and a virtual call there would find the override again and recur.
 - **`ClassDeclaration.vtable` is empty for a class that participates in no overriding.** That is a real answer rather than a missing one: a table's entries are file-scope constants, so a class whose methods capture could not have one, which is why the gate refuses overriding for a class declared inside a function.
+- **Computed tagged calls** use `DynMethodCall.key` for the key expression and `target` for the receiver. The emitter evaluates both before `args` and roots the key until the callable replaces it. Lookup by a changing key bypasses the fixed-name cache. `superHome` names the lexical class for a computed or static `super` read. An instance `super.tag` with a known slot uses direct `MethodCall` dispatch (T88).
 - **`SuperCall` is a statement, not an expression.** It names the BASE, carries the receiver explicitly, and evaluates to nothing: it is the base constructor run against the receiver this constructor was handed, not an allocation. Making it a statement is what lets the field-initializer prologue be *inserted after it* — initializers must run once the base has written its fields, since one may read them.
 - **A derived class always has a constructor in the HIR, even when the source writes none.** The lowering synthesizes JavaScript's implicit `constructor(...args) { super(...args) }`, taking the parameters of the nearest ancestor that actually declares one, and marks that constructor `implicit`. The class object's `.length` is 0. Without the constructor a `new Blob(…)` would allocate the slots and run nothing.
 
@@ -227,6 +232,10 @@ the property is a NAME resolved through the shape table at run time, with a per-
   other dynamic call aborts `STA2006`. An `IndexAccess`/`IndexAssignment` on an object target
   takes a string or number index too, besides step 44b's object key: `js` mode's computed key on
   a fixed shape, read and written by name through the same degrading entry points.
+  JavaScript can replace a function constructor's prototype method or a reflected descriptor
+  callback. Its inferred result stays Unknown through binding and assignment. Addition
+  involving this result can switch between numeric addition and string concatenation,
+  so consumers of the sum must also allow either type.
 - **No pending check follows a dynamic access.** `jsrt_get_prop` allocates nothing and runs no
   user code; `jsrt_set_prop` can grow slot storage — which is why its operands sit in rooted
   frame slots. A nullish receiver is a TypeError; a primitive read answers `undefined`; a

@@ -6,17 +6,26 @@ import * as ts from 'typescript';
 import type { Diagnostic } from '../support/diagnostics.ts';
 import { BuildError, diagnosticFromFile, renderDiagnostic } from '../support/diagnostics.ts';
 import { hasTypeScriptAnnotation } from './annotation.ts';
-import { strictReservedImports } from './modules.ts';
+import { hasJsxExtension, strictReservedImports } from './modules.ts';
 import { isCheckable } from './narrowing.ts';
 import {
   classifyNodeMember,
   classifyNodeSpecifier,
   type NodeNotYet,
+  isNodeSourceFile,
   nodeGlobalsFile,
   nodePathMapping,
 } from './node.ts';
 import { classifyStdSpecifier, type StdSpecifier, stdPathMapping } from './std.ts';
-import { evalVisibleDeclarations, isDirectEval, tsTypeToHType } from './types.ts';
+import { skipParens } from './gate.ts';
+import {
+  evalVisibleDeclarations,
+  isDirectEval,
+  isJavaScriptNode,
+  isSingleConstDeclarator,
+  isStringRawReceiver,
+  tsTypeToHType,
+} from './types.ts';
 
 type Mode = 'ts' | 'js';
 
@@ -36,6 +45,33 @@ function innermostAt<T extends ts.Node>(
   };
   visit(source);
   return found;
+}
+
+// TS2555 also covers unrelated variadic calls. Only the ambient raw function
+// (or a const bound directly to it) already implements the missing-template throw.
+function isEmptyStringRawCall(
+  source: ts.SourceFile,
+  start: number,
+  checker: ts.TypeChecker,
+): boolean {
+  const call = innermostAt(source, start, ts.isCallExpression);
+  if (call === undefined || call.arguments.length !== 0) return false;
+  let callee = skipParens(call.expression);
+  if (ts.isIdentifier(callee)) {
+    const decl = checker.getSymbolAtLocation(callee)?.valueDeclaration;
+    if (
+      decl === undefined ||
+      !ts.isVariableDeclaration(decl) ||
+      decl.initializer === undefined ||
+      !isSingleConstDeclarator(decl)
+    )
+      return false;
+    callee = skipParens(decl.initializer);
+  }
+  return (
+    (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
+    isStringRawReceiver(callee.expression, checker)
+  );
 }
 
 function identifierAt(source: ts.SourceFile, position: number): ts.Identifier | undefined {
@@ -739,6 +775,52 @@ function overlayHost(base: ts.CompilerHost, files: ReadonlyMap<string, string>):
   };
 }
 
+/** TypeScript aliases a JS `const m = require("path")` to the module even
+ * when require is a local function. That would turn m.basename into a direct
+ * export read, bypassing the returned object. Leave only those calls dynamic. */
+function runtimeRequireHost(
+  base: ts.CompilerHost,
+  loads: Set<ts.StringLiteralLike>,
+): ts.CompilerHost {
+  return {
+    ...base,
+    resolveModuleNameLiterals(literals, file, redirect, options, source, reused) {
+      const resolved =
+        base.resolveModuleNameLiterals?.(literals, file, redirect, options, source, reused) ??
+        literals.map((literal) =>
+          ts.resolveModuleName(
+            literal.text,
+            file,
+            options,
+            base,
+            undefined,
+            redirect,
+            ts.getModeForUsageLocation(source, literal, options),
+          ),
+        );
+      if (!isJavaScriptNode(source)) return resolved;
+      return resolved.map((result, index) => {
+        const literal = literals[index];
+        const call = literal?.parent;
+        const target = result.resolvedModule;
+        if (
+          literal !== undefined &&
+          call !== undefined &&
+          ts.isCallExpression(call) &&
+          ts.isIdentifier(call.expression) &&
+          call.expression.text === 'require' &&
+          target !== undefined &&
+          isNodeSourceFile(target.resolvedFileName)
+        ) {
+          loads.add(literal);
+          return { resolvedModule: undefined };
+        }
+        return result;
+      });
+    },
+  };
+}
+
 /** `ts.getPreEmitDiagnostics`, with the checker's stack overflow named as STA0013 instead of
  * falling through to the CLI's STA4072 catch-all. TypeScript infers an unannotated return type on
  * demand, nesting one inference (about thirty JS frames) per link, and re-enters functions whose
@@ -849,6 +931,8 @@ function createProgramUncached(
     // user does not want a compiler flag, they want `--mode=js` (plan.md §8 step 2). `checkJs`
     // stays js-mode-only: ts mode must not type-check a file it is about to refuse.
     allowJs: true,
+    // Resolve JSX imports so the gate can reject the file itself (STA1111).
+    jsx: ts.JsxEmit.Preserve,
     checkJs: mode === 'js',
 
     // Utility options
@@ -865,6 +949,11 @@ function createProgramUncached(
   // dependencies -- legal multi-file source then dies as STA4035 in the lowering. Forward slashes
   // because that is the separator TypeScript normalizes every fileName to.
   const nodeGlobals = node ? nodeGlobalsFile() : undefined;
+  const runtimeLoads = new Set<ts.StringLiteralLike>();
+  const base =
+    overlay === undefined
+      ? host
+      : overlayHost(host ?? ts.createCompilerHost(compilerOptions), overlay.files);
   const program = ts.createProgram(
     [
       globals,
@@ -872,9 +961,9 @@ function createProgramUncached(
       resolve(entryFile).replace(/\\/g, '/'),
     ],
     compilerOptions,
-    overlay === undefined
-      ? host
-      : overlayHost(host ?? ts.createCompilerHost(compilerOptions), overlay.files),
+    node && mode === 'js'
+      ? runtimeRequireHost(base ?? ts.createCompilerHost(compilerOptions), runtimeLoads)
+      : base,
   );
   const diagnostics: Diagnostic[] = [];
   const parseDiagnostics: Diagnostic[] = [];
@@ -884,6 +973,28 @@ function createProgramUncached(
   const tsDiagnostics = preEmitDiagnostics(program);
   const parsePhase = parsePhaseKeys(program);
   for (const diag of tsDiagnostics) {
+    // build reports checker errors before running the gate. JSX typing cannot change STA1111.
+    if (diag.file !== undefined && hasJsxExtension(diag.file.fileName)) continue;
+    // A decorator is rejected before its signature matters (STA1112), even in build.
+    if (
+      diag.file !== undefined &&
+      diag.start !== undefined &&
+      diag.file.text[diag.start] === '@' &&
+      innermostAt(diag.file, diag.start, ts.isDecorator) !== undefined
+    ) {
+      continue;
+    }
+    // Only the literals deliberately left to runtime above can lack a module
+    // here. Keep diagnostics for ordinary imports and for the callee itself.
+    if (
+      runtimeLoads.size > 0 &&
+      UNRESOLVED_MODULE_CODES.has(diag.code) &&
+      diag.file !== undefined &&
+      diag.start !== undefined
+    ) {
+      const literal = innermostAt(diag.file, diag.start, ts.isStringLiteralLike);
+      if (literal !== undefined && runtimeLoads.has(literal)) continue;
+    }
     // A free `__filename` or `__dirname` is the gate's STA1110 (plan-notes 316), in both modes:
     // the checker's "cannot find name" would make it an STA0012 type error in ts mode and silent
     // in js mode, where Node either defines it (CommonJS) or throws. The vendor module's reads
@@ -891,6 +1002,14 @@ function createProgramUncached(
     if (isNodePathGlobalRead(diag)) {
       continue;
     }
+    if (
+      mode === 'js' &&
+      diag.code === 2555 &&
+      diag.file !== undefined &&
+      diag.start !== undefined &&
+      isEmptyStringRawCall(diag.file, diag.start, program.getTypeChecker())
+    )
+      continue;
     // Duplicate `__proto__` data properties are the one 1117 js mode keeps: an early
     // SyntaxError (spec B.3.1), not last-wins JavaScript — see isDuplicateProtoDataProperty.
     const keepProtoRefusal =

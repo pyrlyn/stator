@@ -131,3 +131,40 @@ export fn jsrt_string_concat(a: c.jsrt_value, b: c.jsrt_value) c.jsrt_value {
     @memcpy(out.data[sa.length..len], units(sb));
     return box(out);
 }
+
+/// String.raw reads the length once. An indexed getter or a conversion can
+/// allocate, throw, or change the next segment before it is read.
+export fn jsrt_string_raw(argc: u32, argv: [*c]const c.jsrt_value, _: ?*c.JSRTEnv) c.jsrt_value {
+    const array_like = @import("jsrt_typed.zig");
+    var frame: mem.Frame(3) = .{};
+    frame.push();
+    defer frame.pop();
+    const raw = &frame.slots[0];
+    const result = &frame.slots[1];
+    const part = &frame.slots[2];
+    const template = c.jsrt_arg(argc, argv, 0);
+    if (!c.jsrt_is_nullish(template)) raw.* = c.jsrt_get_prop(template, "raw", null);
+    if (c.jsrt_pending()) return c.JSRT_UNDEFINED;
+    if (c.jsrt_is_nullish(raw.*)) {
+        c.jsrt_throw_error(&c.jsrt_class_type_error, "Cannot convert undefined or null to object");
+        return c.JSRT_UNDEFINED;
+    }
+    const count = array_like.lengthOf(raw.*) orelse return c.JSRT_UNDEFINED;
+    result.* = c.jsrt_string_from_utf8("", 0);
+    for (0..count) |i| {
+        if (i != 0 and i < argc) {
+            part.* = argv[i];
+            if (!appendPart(result, part)) return c.JSRT_UNDEFINED;
+        }
+        part.* = array_like.elementOf(raw.*, i);
+        if (c.jsrt_pending() or !appendPart(result, part)) return c.JSRT_UNDEFINED;
+    }
+    return result.*;
+}
+
+fn appendPart(result: *c.jsrt_value, part: *c.jsrt_value) bool {
+    part.* = c.jsrt_to_string(part.*);
+    if (c.jsrt_pending()) return false;
+    result.* = jsrt_string_concat(result.*, part.*);
+    return !c.jsrt_pending();
+}

@@ -74,26 +74,37 @@ Both ratchet against a `baseline.json` next to them and fail when a count gets w
 reports a stage the binary cannot run as `not ported`, never as passed. On macOS 27 mise's clang
 cannot link against the SDK's `.tbd` files; linking Zig-emitted C used `CC=/usr/bin/clang`.
 
+The `synthetic/folds` probe supplies hand-built HIR. It checks both verifier inputs
+and the optimization result. Only fixtures with source files contribute to the gate and
+lowering counts. Run `pnpm run test:zigdiff --filter=synthetic/folds` to inspect this split.
+
 ## Where it stands
 
-Over `packages/tests/subset` and `packages/tests/golden`, as ratcheted in
-`packages/tests/typediff/baseline.json` and `packages/tests/zigdiff/baseline.json`; the CLI row has no
-ratchet file and is the last `cli.ts` run on the T41 branch:
+Use `pnpm run test:zigdiff` for the counts on the current tree. A passing stage
+downstream of lowering proves parity on the dumps supplied to that stage.
+The regression limits are in `packages/tests/zigdiff/baseline.json` and
+`packages/tests/typediff/baseline.json`. The CLI comparison has no ratchet file.
 
-| Stage | Result |
-| --- | --- |
-| Types (`typediff`, 736 fixtures) | 36886/36886 expression types identical, 0 degraded |
-| Gate | 1483/1520 identical; the rest are Stator Transpiler checks not yet reported (STA0012), JSDoc and bundler cases |
-| Lower | 1139/1161 identical, 11 different, 11 refused (bundler and package paths) |
-| Verifier | 4642/4642 |
-| Passes | 1161/1161 |
-| Codegen | 1160/1160 byte-identical; the golden programs built from Zig-emitted C match Node |
-| CLI | 595/609 cases identical: 12 need TS2882 in Stator Transpiler, 2 are `--emit-header` |
+## JavaScript packages
+
+The Zig CLI invokes the pinned Node for package imports and CommonJS projects that need a
+bundler. It shares the [adapter and vendor planner](BUNDLER.md#5-the-api) with the TypeScript
+CLI. The planner currently uses the TypeScript API to find import bindings and rewrite Node
+locations. The version 1 JSON reply carries rewritten sources, input paths and source map segments
+or a bundler failure. An incompatible reply fails with STA0015.
+Stator Transpiler resolves the virtual files, checks the new graph and supplies the Zig gate
+and lowerer. Both CLIs report a global `new Proxy()` in JS package code as
+[`STA1203`](DIAGNOSTICS.md) at the original source location. A local constructor named
+`Proxy` follows ordinary name resolution. Plain graphs, TypeScript mode and `--bundler=none` do not need the bridge.
+
+The internal `lower` command now defaults to Vite in JS mode, as `build` and `explain` do.
+`dump-program` continues to compare the unbundled graph. Run
+`node packages/tests/zigdiff/cli.ts bundle` after building both the runtime and the Zig CLI.
 
 ## Not ported
 
-`frontend/vendor.ts` and the bundler adapter path (a program with package imports gets the
-`--bundler=none` answer), the Ink TUI, OpenTelemetry, and `STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
+The vendor planner still needs a native replacement before T41 can remove the TypeScript
+compiler. The remaining CLI work includes the Ink TUI, OpenTelemetry, and `STATOR_COMPILE_TIMING`. `packages/vite-stator` calls `statorc/api` in process; with a Zig
 compiler it has to call the binary through a JSON protocol instead.
 
 ## Enable / disable

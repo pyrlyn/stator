@@ -6,7 +6,11 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 
 ## Stator compiler
 
-`plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T77. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
+[T87](T87/task.md) covers Zig parity for Promise constructor reads (#399).
+
+[T88](T88/task.md) covers JavaScript tagged template calls (#391).
+
+`plan.md`'s phases keep a one-line heading for every task id below. Tasks with a T-id live here: T9.1–T41, T61 and T62–T78. Older phase tasks (`Task N.N`) keep their records in `done.md`. Paths in this section and in those task folders are relative to the repository root.
 
 ### Decisions
 
@@ -15,6 +19,8 @@ Ahead-of-time compiler from TypeScript/JavaScript to native binaries. The spec i
 - `priority`, `complexity` and `readiness` come from the old status table at the top of `plan.md` where it had a row, otherwise from the card heading (`[Dn · Pn]`) and its phase heading. P2 is used where neither gave a priority, and 0% where no readiness was recorded.
 
 ### Card groups
+
+**Lowering parity ([T90](T90/done.md)).** JavaScript method results, local Node loads and imported specialization locations.
 
 **Full local test throughput ([T72](T72/done.md)).** Creator-directed optimization of the
 complete local test run, preserving every fixture and comparison; uses the existing process

@@ -29,6 +29,9 @@ static jsrt_value *const s_cells[] = {&JSRT_GLOBAL(S_V)};
 static jsrt_value *const t_cells[] = {&JSRT_GLOBAL(T_V)};
 static const JSRTClassObject S = CLASS("S", NULL, 1, v_names, s_cells);
 static const JSRTClassObject T = CLASS("T", &S, 1, v_names, t_cells);
+static const JSRTStaticEntry s_statics[] = {{"v", &JSRT_GLOBAL(S_V), JSRT_STATIC_FIELD}, {0}};
+static const JSRTClass s_home = {.name = "S", .statics = s_statics};
+static const JSRTClass t_home = {.name = "T", .parent = &s_home};
 static const JSRTClassObject U = CLASS("U", &T, 0, NULL, NULL);
 static const JSRTClassObject E = CLASS("E", NULL, 0, NULL, NULL);
 
@@ -114,6 +117,9 @@ int main(void) {
   /* `S.v = 6` by name writes the cell the class object prints from. */
   JSRT_GLOBAL(S_V) = num(6);
   jsrt_print(s);
+  JSRT_LOCAL(0) = str("v");
+  jsrt_print(jsrt_super_get_prop_value(t, &t_home, JSRT_LOCAL(0)));
+  jsrt_print(jsrt_super_get_prop_value(t, &s_home, JSRT_LOCAL(0)));
 
   JSRT_FRAME_POP();
   return 0;

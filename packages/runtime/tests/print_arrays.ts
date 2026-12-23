@@ -70,3 +70,16 @@ console.log('' + []);
   console.log(array);
   console.log(array.length);
 }
+
+function inspectTemplate(strings: TemplateStringsArray): void {
+  console.log(strings);
+  console.log(Object.keys(strings));
+  console.log(strings.raw);
+  console.log(Object.isFrozen(strings));
+  console.log(Object.isFrozen(strings.raw));
+  console.log(Object.hasOwn(strings, 'raw'));
+  console.log(Object.hasOwn(strings.raw, 'raw'));
+  console.log(Object.getOwnPropertyDescriptor(strings, 'raw'));
+  console.log(String.raw(strings));
+}
+inspectTemplate`a\n`;

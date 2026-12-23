@@ -122,6 +122,13 @@ int main(void) {
   jsrt_print(jsrt_op_add(JSRT_NULL, jsrt_string_from_utf8("x", 1))); /* null + "x" -> "nullx" */
   jsrt_print(jsrt_op_add(JSRT_UNDEFINED, jsrt_string_from_utf8("x", 1))); /* undefined + "x" -> "undefinedx" */
   jsrt_print(jsrt_op_add(jsrt_number(1.0), jsrt_number(2.0))); /* 1 + 2 -> 3 (numeric) */
+  jsrt_print(jsrt_op_add(JSRT_BOX(JSRT_TAG_INT32, INT32_MAX), JSRT_BOX(JSRT_TAG_INT32, 1)));
+  jsrt_print(jsrt_op_add(jsrt_number(0.5), JSRT_BOX(JSRT_TAG_INT32, (uint32_t)-1)));
+  jsrt_print(jsrt_op_add(jsrt_number(-0.0), jsrt_number(-0.0)));
+  jsrt_print(jsrt_op_add(jsrt_number(INFINITY), jsrt_number(-INFINITY)));
+  jsrt_throw(JSRT_TRUE);
+  if (jsrt_op_add(jsrt_number(1), jsrt_number(2)) != JSRT_UNDEFINED ||
+      jsrt_take_exception() != JSRT_TRUE) return 1;
   jsrt_print(jsrt_op_add(jsrt_string_from_utf8("a", 1), jsrt_string_from_utf8("b", 1))); /* "a" + "b" -> "ab" (string) */
 
   /* Relational comparison with mixed types (must convert to number, not string) */

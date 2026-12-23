@@ -522,7 +522,7 @@ static void inspect_list(JSRTBuf *out, jsrt_value v, uint32_t length,
   /* A RegExp match is an array with NAMED properties, and Node prints them after the elements:
    * `[ 'a', index: 0, input: 'a', groups: undefined ]`. Every other array has none, so this is
    * zero and nothing below it changes. */
-  const size_t props = a != NULL ? jsrt_shape_property_count(a->shape) : 0;
+  const size_t props = a != NULL && !a->template_frozen ? jsrt_shape_property_count(a->shape) : 0;
 
   /* Emptiness first: Node prints an empty container in full past the depth cap
    * (`[[[[]]]]` is `[ [ [ [] ] ] ]`), abbreviating only the non-empty ones. */

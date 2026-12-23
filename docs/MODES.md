@@ -36,7 +36,7 @@ is rejected for using `var`.
 
 - `eval`: `STA1101` — dynamic code execution defeats static analysis outright.
 - `new Function`: `STA1103` — the constructor form of the same thing.
-- `Proxy`, `Reflect`: `STA1106` — every property access becomes an opaque trap call.
+- `new Proxy(...)`: `STA1106` — every property access becomes an opaque trap call.
 - Prototype mutation (`Object.setPrototypeOf`, `__proto__` writes): `STA1107` — shapes are fixed at compile time.
 - `delete` on a class field: `STA1108` — class instances are C structs with a fixed layout.
 - `var` declarations: `STA1104` — function scoping, hoisting, and `undefined` initialization; use `let`/`const`.
@@ -126,7 +126,7 @@ Inside checked `ts` code, types are trusted fully. At boundaries where typed and
 
 - `eval`, `new Function`: dynamic since T14.3 — the interpreter runs them
   (`docs/INTERPRETER.md` §3). A direct `eval` in sloppy CommonJS code stays `STA1206`.
-- `Proxy`: `STA1203`. Prototype mutation: `STA1204`. `delete` on a statically-shaped object: `STA1205`.
+- `Proxy`: `STA1203`. `Object.setPrototypeOf` works on dynamic objects. Writes to `__proto__` remain deferred (`STA1204`). `delete` on a statically-shaped object: `STA1205`.
 
 These are constructs `ts` mode rejects permanently, which is the clearest illustration of what a
 mode is: identical code, identical pipeline below the gate, different policy. In `ts` mode the
@@ -549,7 +549,14 @@ written. Packages are bundled either way. With `--node` in `js` mode the bundle'
 build time and nothing is left to load. An ES module gets the same `require` from
 `createRequire(import.meta.url)`. A free `require`, `module.exports` or `exports` that still
 reaches the gate under `--node` (beside ES-module syntax, or under `--bundler=none`) is `STA1110`,
-as in Node, where an ES module has none of them. `require` is a plain function: `require.resolve`,
+as in Node, where an ES module has none of them. A local JavaScript `require('path')` reads
+members from the object the call returned, including any subsequent replacements. A named
+ES import still reads its export. A locally declared, untyped JS function such as
+`const require = (name, key, ...rest) => ({ name, key, rest })` accepts `require('path')`.
+The omitted `key` is `undefined`, `rest` is empty and `require.length` stays 2. A typed
+signature still enforces required arguments.
+
+The loader returned by `createRequire` is a plain function. `require.resolve`,
 `require.cache` and `require.main` are absent (a function with properties is not-yet).
 
 **`__filename`, `__dirname` and `import.meta`** (decided 2026-10-02, plan-notes 312; landed in

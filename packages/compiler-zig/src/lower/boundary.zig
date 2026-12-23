@@ -12,7 +12,7 @@ const expressions = @import("expressions.zig");
 const calls = @import("calls.zig");
 
 pub fn checkCallArgs(l: *Lower, signature: ?*const HType, args: []const Expression, node: *Node) []const Expression {
-    const sites = callArguments(node);
+    const sites = if (node.data == .tagged_template) templateArguments(l, node) else callArguments(node);
     var has_spread = false;
     for (sites) |s| if (s.data == .spread_elem) {
         has_spread = true;
@@ -39,6 +39,16 @@ pub fn checkCallArgs(l: *Lower, signature: ?*const HType, args: []const Expressi
         slot.* = maybeBoundary(l, arg, expected.?, site.?, param != null and !param.?.data.param.dotdotdot and c.hasTypeScriptAnnotation(l, param.?));
     }
     return out;
+}
+
+pub fn templateArguments(l: *Lower, node: *Node) []const *Node {
+    const tpl = node.data.tagged_template.template;
+    if (tpl.data == .no_subst_template) return l.dupe(*Node, &.{tpl});
+    const spans = tpl.data.template_expr.spans;
+    const sites = l.a.alloc(*Node, spans.len + 1) catch c.oom();
+    sites[0] = tpl;
+    for (spans, sites[1..]) |s, *site| site.* = s.data.template_span.expr;
+    return sites;
 }
 
 pub fn callArguments(node: *const Node) []const *Node {
@@ -153,7 +163,11 @@ fn paramTouchesMethod(l: *Lower, f: *Node, param: *c.Symbol) bool {
 pub const Callee = struct { declaration: *Node, parameters: []const *Node };
 
 pub fn calleeParameters(l: *Lower, node: *Node) ?Callee {
-    const callee = if (node.data == .call) node.data.call.callee else node.data.new_expr.callee;
+    const callee = switch (node.data) {
+        .tagged_template => |x| x.tag,
+        .call => |x| x.callee,
+        else => node.data.new_expr.callee,
+    };
     if (c.isFunctionLike(callee)) return .{ .declaration = callee, .parameters = callee.data.func.params };
     const symbol = if (callee.data == .identifier or callee.data == .prop_access) l.g.symbolAt(callee) else null;
     const resolved = calleeTargetDeclaration(l, symbol, 0);

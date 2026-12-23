@@ -554,6 +554,12 @@ pub fn outermostParen(n0: *Node) *Node {
     return n;
 }
 
+pub fn isTemplateTag(access: *Node) bool {
+    const outer = outermostParen(access);
+    const parent = outer.parent orelse return false;
+    return parent.data == .tagged_template and parent.data.tagged_template.tag == outer;
+}
+
 pub fn isCallee(n: *const Node) bool {
     const p = n.parent orelse return false;
     return p.data == .call and p.data.call.callee == n;

@@ -202,6 +202,22 @@ static bool spells(const char *name, const char *half, const char *key) {
   return strncmp(name, half, n) == 0 && strcmp(name + n, key) == 0;
 }
 
+static jsrt_value class_member_get(const JSRTClass *cls, const char *half, const char *key,
+                                   bool *found) {
+  if (cls->method_names != NULL && cls->methods != NULL) {
+    for (uint32_t i = 0; i < cls->method_count; i++) {
+      const char *name = cls->method_names[i];
+      const JSRTClosure *entry = cls->methods[i];
+      if (name != NULL && entry != NULL && ((half[0] == '\0' && name == key) || spells(name, half, key))) {
+        *found = true;
+        return jsrt_closure(entry);
+      }
+    }
+  }
+  *found = false;
+  return JSRT_UNDEFINED;
+}
+
 /* The member `half` + `key` names: `half` is "" for a method, or "get " / "set " for an accessor
  * half, the name no source can spell under which a class declares it (docs/SUBSET.md, rung 6b). */
 static jsrt_value fixed_member_get(jsrt_value obj, const char *half, const char *key,
@@ -217,18 +233,7 @@ static jsrt_value fixed_member_get(jsrt_value obj, const char *half, const char 
       }
     }
   }
-  if (cls->method_names != NULL && cls->methods != NULL) {
-    for (uint32_t i = 0; i < cls->method_count; i++) {
-      const char *name = cls->method_names[i];
-      const JSRTClosure *entry = cls->methods[i];
-      if (name != NULL && entry != NULL && ((half[0] == '\0' && name == key) || spells(name, half, key))) {
-        *found = true;
-        return jsrt_closure(entry);
-      }
-    }
-  }
-  *found = false;
-  return JSRT_UNDEFINED;
+  return class_member_get(cls, half, key, found);
 }
 
 static jsrt_value fixed_method_get(jsrt_value obj, const char *key, bool *found) {
@@ -274,26 +279,20 @@ static bool fixed_set(jsrt_value obj, const char *key, jsrt_value value) {
 }
 
 static bool fixed_has(jsrt_value obj, const char *key) {
-  const int32_t slot = fixed_slot(obj, key);
-  if (slot >= 0) {
-    return !jsrt_error_slot_absent(jsrt_as_object(obj), (uint32_t)slot);
-  }
-  /* An object literal's own method, under the name its hidden slot answers. */
-  const JSRTClass *cls = jsrt_as_object(obj)->cls;
-  for (uint32_t i = 0; i < cls->field_count; i++) {
-    const char *own = jsrt_fixed_own_key(cls, i);
-    if (own != NULL && own != cls->fields[i] && strcmp(own, key) == 0) {
-      return true;
-    }
+  const JSRTObject *fixed = jsrt_as_object(obj);
+  for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
+    const char *own = jsrt_fixed_own_key(fixed->cls, i);
+    if (own != NULL && strcmp(own, key) == 0 && !jsrt_error_slot_absent(fixed, i)) return true;
   }
   return false;
 }
 
-/* Own keys on a fixed layout: declared slots, methods and accessor halves, then overflow extras. */
-static bool fixed_own_has(jsrt_value obj, const char *key) {
-  if (fixed_has(obj, key)) {
-    return true;
-  }
+/* A class method or accessor lives on the prototype. A presence query never invokes it. */
+static bool fixed_has_property(jsrt_value obj, const char *key, bool own_only) {
+  if (fixed_has(obj, key)) return true;
+  const JSRTDynObject *extras = jsrt_fixed_extras(obj);
+  if (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL) return true;
+  if (own_only) return false;
   bool found = false;
   (void)fixed_method_get(obj, key, &found);
   if (found) {
@@ -304,11 +303,7 @@ static bool fixed_own_has(jsrt_value obj, const char *key) {
     return true;
   }
   (void)fixed_member_get(obj, "set ", key, &found);
-  if (found) {
-    return true;
-  }
-  const JSRTDynObject *extras = jsrt_fixed_extras(obj);
-  return extras != NULL && jsrt_shape_find(extras->shape, key) != NULL;
+  return found;
 }
 
 /* The property table, as the two receivers that own one both expose it: a dynamic object keeps it
@@ -357,18 +352,18 @@ const char *jsrt_shape_key(jsrt_value name) { return jsrt_shape_intern(shape_key
 
 char *jsrt_shape_key_ephemeral(jsrt_value name) { return shape_key_bytes(name); }
 
+/* A failed ToPropertyKey must not run a getter for the fallback empty string. */
+static char *read_key(jsrt_value name) {
+  const jsrt_value text = jsrt_to_string(name);
+  return jsrt_pending() ? NULL : jsrt_shape_key_ephemeral(text);
+}
+
 jsrt_value jsrt_get_prop_value(jsrt_value obj, jsrt_value name, JSRTIC *ic) {
-  char *key = shape_key_bytes(jsrt_to_string(name));
+  char *key = read_key(name);
+  if (key == NULL) return JSRT_UNDEFINED;
   const jsrt_value value = jsrt_get_prop(obj, key, ic);
   free(key);
   return value;
-}
-
-bool jsrt_has_prop_value(jsrt_value obj, jsrt_value name) {
-  char *key = shape_key_bytes(name);
-  const bool answer = jsrt_has_prop(obj, key);
-  free(key);
-  return answer;
 }
 
 /* A loaded slot, resolved. An accessor cell becomes a call with the receiver as argument zero --
@@ -457,14 +452,11 @@ static const JSRTStaticEntry *statics_entry(const JSRTClass *k, const char *key,
  * `static name = 5` hides the class's own name in JavaScript), which is why the table is asked
  * first. A name's getter wins a read and its setter wins a write; a same-named FIELD/METHOD is
  * the fallback when no accessor half matches. */
-static const JSRTStaticEntry *class_static_find(const JSRTClosure *c, const char *key,
+static const JSRTStaticEntry *class_static_find(const JSRTClass *cls, const char *key,
                                                 bool for_write) {
-  if (c->klass == NULL) {
-    return NULL;
-  }
   const uint32_t accessor = 1u << (for_write ? JSRT_STATIC_SETTER : JSRT_STATIC_GETTER);
   const uint32_t plain = (1u << JSRT_STATIC_FIELD) | (1u << JSRT_STATIC_METHOD);
-  for (const JSRTClass *k = c->klass; k != NULL; k = k->parent) {
+  for (const JSRTClass *k = cls; k != NULL; k = k->parent) {
     const JSRTStaticEntry *e = statics_entry(k, key, accessor);
     if (e == NULL) {
       e = statics_entry(k, key, plain);
@@ -474,6 +466,30 @@ static const JSRTStaticEntry *class_static_find(const JSRTClosure *c, const char
     }
   }
   return NULL;
+}
+
+/* The lexical home determines where lookup starts, even on a further subclass.
+ * Neither the receiver's own fields nor its overrides participate in a super read. */
+jsrt_value jsrt_super_get_prop_value(jsrt_value receiver, const JSRTClass *home, jsrt_value name) {
+  const JSRTClass *base = home->parent;
+  if (base == NULL) return JSRT_UNDEFINED;
+  char *key = read_key(name);
+  if (key == NULL) return JSRT_UNDEFINED;
+  jsrt_value value = JSRT_UNDEFINED;
+  bool getter = false;
+  if (jsrt_is(receiver, JSRT_TAG_CLOSURE)) {
+    const JSRTStaticEntry *entry = class_static_find(base, key, false);
+    if (entry != NULL) {
+      value = *entry->slot;
+      getter = entry->kind == JSRT_STATIC_GETTER;
+    }
+  } else {
+    bool found = false;
+    value = class_member_get(base, "", key, &found);
+    if (!found) value = class_member_get(base, "get ", key, &getter);
+  }
+  free(key);
+  return getter ? jsrt_call_with_this(value, receiver, 0, NULL) : value;
 }
 
 /* True when `entry` is in the class's OWN statics table rather than an ancestor's. */
@@ -637,7 +653,7 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
    * (`static name = 5` hides the class name in JavaScript), so its table is asked first. */
   if (jsrt_is(obj, JSRT_TAG_CLOSURE)) {
     const JSRTClosure *c = jsrt_as_closure(obj);
-    const JSRTStaticEntry *entry = class_static_find(c, key, false);
+    const JSRTStaticEntry *entry = class_static_find(c->klass, key, false);
     if (entry != NULL) {
       if (entry->kind == JSRT_STATIC_GETTER) {
         return jsrt_call_with_this(*entry->slot, obj, 0, NULL);
@@ -837,7 +853,7 @@ bool jsrt_user_get(jsrt_value obj, const char *key, jsrt_value *out, const char 
   jsrt_value value = JSRT_UNDEFINED;
   if (jsrt_is(obj, JSRT_TAG_CLOSURE)) {
     const JSRTClosure *c = jsrt_as_closure(obj);
-    const JSRTStaticEntry *entry = class_static_find(c, key, false);
+    const JSRTStaticEntry *entry = class_static_find(c->klass, key, false);
     if (entry != NULL) {
       found = true;
       value = entry->kind == JSRT_STATIC_GETTER ? jsrt_call_with_this(*entry->slot, obj, 0, NULL)
@@ -892,33 +908,40 @@ bool jsrt_user_get(jsrt_value obj, const char *key, jsrt_value *out, const char 
   return found;
 }
 
-bool jsrt_has_prop(jsrt_value obj, const char *key) {
-  if (jsrt_is_nullish(obj)) {
-    return false;
-  }
+static bool has_property(jsrt_value obj, const char *key, bool own_only) {
+  if (jsrt_is_nullish(obj)) return false;
   if (jsrt_is(obj, JSRT_TAG_CLOSURE)) {
-    /* The same presence `jsrt_get_prop` reads through: a class object's statics (own and
-     * inherited), then the closure's own `length`/`name`. */
     const JSRTClosure *c = jsrt_as_closure(obj);
-    if (c->klass != NULL) {
-      for (const JSRTClass *k = c->klass; k != NULL; k = k->parent) {
-        if (k->statics == NULL) {
-          continue;
-        }
-        for (const JSRTStaticEntry *e = k->statics; e->name != NULL; e++) {
-          if (strcmp(e->name, key) == 0) {
-            return true;
-          }
-        }
-      }
+    if (strcmp(key, "length") == 0 || strcmp(key, "name") == 0) return true;
+    if (strcmp(key, "prototype") == 0 && (c->klass != NULL || c->constructible || c->has_prototype)) {
+      return true;
     }
-    jsrt_value own = JSRT_UNDEFINED;
-    return strcmp(key, "length") == 0 || strcmp(key, "name") == 0 ||
-           (c->klass == NULL && function_own_get(obj, key, &own));
+    for (const JSRTClass *k = c->klass; k != NULL; k = k->parent) {
+      if (statics_entry(k, key, UINT32_MAX) != NULL) return true;
+      if (own_only) break;
+    }
+    return c->props != NULL && jsrt_shape_find(c->props->shape, key) != NULL;
   }
+  /* Canonical indices exclude names like "01". A present undefined value
+   * counts, while a hole does not. Named array slots still use the shape. */
+  if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
+    const JSRTArray *a = jsrt_as_array(obj);
+    uint32_t i = 0;
+    if (strcmp(key, "length") == 0 ||
+        (jsrt_key_is_array_index(key, &i) && i < a->length && a->elements[i] != JSRT_HOLE)) {
+      return true;
+    }
+  }
+  if (jsrt_is_uint8array(obj)) {
+    uint32_t i = 0;
+    if (jsrt_key_is_array_index(key, &i)) return i < jsrt_number_value(jsrt_uint8array_length(obj));
+  }
+  if (jsrt_is_regexp(obj) && strcmp(key, "lastIndex") == 0) return true;
+  if (own_only && jsrt_is_dynobj(obj) && strcmp(key, "constructor") == 0 &&
+      ((const JSRTDynObject *)jsrt_ptr(obj))->ctor != 0) return true;
   if (!has_prop_table(obj)) {
     if (jsrt_is(obj, JSRT_TAG_OBJECT)) {
-      return fixed_own_has(obj, key);
+      return fixed_has_property(obj, key, own_only);
     }
     if (jsrt_is(obj, JSRT_TAG_STRING)) {
       if (strcmp(key, "length") == 0) {
@@ -932,6 +955,17 @@ bool jsrt_has_prop(jsrt_value obj, const char *key) {
   }
   const PropTable o = as_prop_table(obj, "has");
   return jsrt_shape_find(*o.shape, key) != NULL;
+}
+
+bool jsrt_has_prop(jsrt_value obj, const char *key) {
+  return has_property(obj, key, false);
+}
+
+bool jsrt_has_prop_value(jsrt_value obj, jsrt_value name) {
+  char *key = shape_key_bytes(name);
+  const bool answer = has_property(obj, key, true);
+  free(key);
+  return answer;
 }
 
 bool jsrt_in(jsrt_value key, jsrt_value obj) {
@@ -957,21 +991,8 @@ bool jsrt_in(jsrt_value key, jsrt_value obj) {
     jsrt_throw_error(&jsrt_class_type_error, message);
     return false;
   }
-  bool answer = false;
-  if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
-    /* An INDEX test, not a decimal parse: `strtoul` accepts a sign and leading zeros, so `'01' in
-     * a`, `'+1' in a` and `'-0' in a` all answered `true` where Node answers `false`. The canonical
-     * spelling `jsrt_key_is_array_index` is the one test the rest of this file uses. */
-    uint32_t index = 0;
-    const JSRTArray *a = jsrt_as_array(obj);
-    answer = strcmp(k, "length") == 0 || (jsrt_key_is_array_index(k, &index) &&
-                                          index < a->length && a->elements[index] != JSRT_HOLE);
-  }
-  if (!answer) {
-    answer = jsrt_has_prop(obj, k);
-  }
-  /* `in` sees the prototype chain, where `Object.hasOwn` (the other `jsrt_has_prop` caller) must
-   * not: `'get' in new F()` is true when `F.prototype.get` is (§10.1.7.1 OrdinaryHasProperty). */
+  bool answer = jsrt_has_prop(obj, k);
+  /* Only `in` follows a dynamic prototype chain on a miss: `'get' in new F()` is true when `F.prototype.get` is (§10.1.7.1 OrdinaryHasProperty). */
   jsrt_value inherited = JSRT_UNDEFINED;
   if (!answer && jsrt_is_dynobj(obj)) {
     answer = inherited_get(obj, k, obj, &inherited);
@@ -1024,6 +1045,7 @@ static void write_own_slot(jsrt_value *slot, const char *key, jsrt_value obj, js
  * which is what makes `o.x = v` on an accessor a call. */
 static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC *ic,
                        bool honor_accessor) {
+  if (jsrt_is(obj, JSRT_TAG_ARRAY) && !jsrt_array_writable(jsrt_as_array(obj))) return;
   if (jsrt_is_nullish(obj)) {
     char message[256];
     snprintf(message, sizeof message, "Cannot set properties of %s (setting '%s')",
@@ -1045,7 +1067,7 @@ static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC
      * answer to writing a getter-only name is a TypeError, and adding a NEW static is the same
      * growth a fixed shape refuses below (STA2004, Phase 8's surface). */
     const JSRTClosure *c = jsrt_as_closure(obj);
-    const JSRTStaticEntry *entry = class_static_find(c, key, true);
+    const JSRTStaticEntry *entry = class_static_find(c->klass, key, true);
     if (entry != NULL) {
       if (entry->kind == JSRT_STATIC_SETTER) {
         /* A static accessor takes no receiver today, so `jsrt_call_with_this` drops `obj`
@@ -1201,6 +1223,10 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
     } else if (jsrt_key_is_array_index(k, &index)) {
       answer = jsrt_array_delete(obj, index);
     }
+    if (!answer) {
+      free(k);
+      return false;
+    }
   } else if (!has_prop_table(obj)) {
     /* A fixed layout is slots at compile-time offsets; a missing one has no encoding. Deleting a
      * key it never had is still `true` -- there was nothing to remove. Symmetric with STA2004,
@@ -1236,6 +1262,11 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
      * not there succeeds. Only an existing non-configurable property raises. */
     free(k);
     return true;
+  }
+  /* A pending exception does not unwind C. Reject an existing frozen slot before removal. */
+  if (jsrt_is(obj, JSRT_TAG_ARRAY) && !jsrt_array_writable(jsrt_as_array(obj))) {
+    free(k);
+    return false;
   }
   if (jsrt_is_dynobj(obj) && ((JSRTDynObject *)jsrt_ptr(obj))->frozen) {
     char msg[256];

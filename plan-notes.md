@@ -15375,3 +15375,69 @@ follows Node's Windows rules when `platform()` is `win32`, and the POSIX rules o
 skipped or cancelled (macOS twins optional when `MACOS_CI_DISABLED=true`). Unit tests lock the
 workflow shape (#339 zig commands, no operational `SKIP_CI_TESTS`). docs/TOOLCHAIN.md separates the
 fast `protect-main` contexts from full correctness.
+
+## 422. JSX file diagnostics in both modes (T78)
+
+The input rule in §1.1 gave JSX files the same switch-to-JavaScript hint as a plain
+`.js` file. Switching modes cannot make JSX legal. On 161535b0 the TSX decision
+returned STA1003 and the JSX decision returned STA1214. Building the TSX entry
+reported a missing JSX type through STA0012. Align the input rule with the
+allocated STA1111 in docs/DIAGNOSTICS.md and the file policy in docs/MODES.md.
+Resolving JSX imports lets the gate reject the dependency by extension even
+when its source contains no JSX expression.
+
+## 430. Promise prototype constructor identity (#399, T87)
+
+At 161535b0 the #412 JS golden prints true through the main compiler but
+`statorc-zig explain --mode=js --json` reports STA1216 at 1:11. The plain
+global read already has an interned value, so both the gate and lowering
+can use the builtin classifier. The TypeScript member gate separately accepted
+`Promise.resolve(1).constructor`, which reached STA4031 during lowering.
+Removing that broader exception keeps unsupported reads at STA1216.
+
+## 431. Tagged template calls in JS mode (T88, #391)
+
+At `161535b0`, `stator build --mode=js tag.js` and the Zig driver refused
+the issue example at 2:13 with STA1214. Node 26.7.0 printed `n=1`. The
+ordinary interpolation row cannot describe a call that receives a stable
+array and unchanged values. Plan §8 T88 and SUBSET now distinguish them.
+
+The `tagged_template_order.js` fixture also reproduced a shared emitter bug.
+Replacing the method in the first substitution invoked the replacement
+and threw `Error: tag`. Node kept the original and returned 13. Both emitters
+now root the loaded method before evaluating arguments. The callable check
+still follows argument evaluation. Strict TS keeps STA1214.
+
+### T88 follow-up. Computed tag lookup and inherited receivers (#391)
+
+At `e4508ec7` both CLIs refused computed and `super` tags with STA1214.
+The first implementation of `tagged_template_static.js` printed
+`override child:1 child:2 child#3`. Node 26.7.0 printed
+`override child:1 leaf:2 leaf#3`. A static body forwarding `super` as a
+tag needs the calling class even without an explicit `this` read.
+
+The computed fixture also checks that throwing key conversion stops lookup.
+Both binaries ran a getter named by the fallback empty string after the throw
+until the shared property read checked the pending exception. Named calls
+still use their inline cache. Computed reads use the evaluated key each time.
+
+### T88 follow-up. String.raw and template property descriptors (#391)
+
+At 0c4f2ba8 both JS CLIs refused the String.raw tag with STA1214. Reading
+`Object.getOwnPropertyDescriptor(strings, 'raw').enumerable` reached
+STA4084 in Object.hasOwn on the array. Node 26.7.0 prints false.
+Both compilers now use the ambient String closure and its raw method.
+The descriptor reads the existing slot directly. The plural descriptor
+fixture also exposed a lifetime bug. The new object's shape retained a key
+after its temporary buffer was freed. Stored keys now use jsrt_shape_key
+and the result, key list and current descriptor stay rooted during assembly.
+
+### T88 follow-up. Missing templates and own properties on Unknown (#391)
+
+At dfe26e44 both CLIs reported STA0012 for `String.raw()` (TS2555) and
+STA1214 for `Object.hasOwn(s, 'raw')` inside a JS tag. Node 26.7.0 throws a
+catchable TypeError in the first case and returns true in the second.
+The JS exception to TS2555 checks the call site, argument count and ambient
+binding. The same arity diagnostic on an unrelated method remains STA0012.
+The shared presence test distinguishes a hole from an own undefined value.
+Only the prototype-aware query follows inherited statics and prototype members.

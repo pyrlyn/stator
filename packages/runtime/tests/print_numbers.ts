@@ -99,6 +99,10 @@ console.log(true + 'x'); // true + "x" -> "truex"
 console.log(null + 'x'); // null + "x" -> "nullx"
 console.log(undefined + 'x'); // undefined + "x" -> "undefinedx"
 console.log(1 + 2); // 1 + 2 -> 3 (numeric)
+console.log(2147483647 + 1);
+console.log(0.5 + -1);
+console.log(-0 + -0);
+console.log(Infinity + -Infinity);
 console.log('a' + 'b'); // "a" + "b" -> "ab" (string)
 
 // Relational comparison with mixed types (must convert to number, not string)

@@ -5125,8 +5125,19 @@ fn hasFreshMember(t: *Type) bool {
     return false;
 }
 
-fn arityOk(c: *Checker, s: *Sig, args: []Arg) bool {
+/// For an untyped JS rest function, callers may omit the fixed arguments.
+/// Keep the declared parameters intact for inference and Function.length.
+fn callArity(c: *Checker, s: *Sig) relate.Arity {
     const a = relate.arityOf(c, s);
+    if (!s.has_rest or a.min == 0 or a.max != null) return a;
+    const n = s.decl orelse return a;
+    if (n.data != .func or !neverContextual(n) or !inJs(c, n)) return a;
+    for (n.data.func.params) |p| if (!isUntypedParam(p)) return a;
+    return .{ .min = 0, .max = null };
+}
+
+fn arityOk(c: *Checker, s: *Sig, args: []Arg) bool {
+    const a = callArity(c, s);
     var spread_at: ?usize = null;
     for (args, 0..) |x, i| if (x.spread) {
         spread_at = i;
@@ -5431,7 +5442,7 @@ fn reportArity(c: *Checker, n: *Node, sigs: []*Sig, args: []Arg, node_args: []*N
     var max: u32 = 0;
     var unbounded = false;
     for (sigs) |s| {
-        const a = relate.arityOf(c, s);
+        const a = callArity(c, s);
         min = @min(min, a.min);
         if (a.max) |m| max = @max(max, m) else unbounded = true;
     }
@@ -5447,7 +5458,7 @@ fn reportArity(c: *Checker, n: *Node, sigs: []*Sig, args: []Arg, node_args: []*N
             var below: u32 = 0;
             var above: u32 = std.math.maxInt(u32);
             for (sigs) |s| {
-                const a = relate.arityOf(c, s);
+                const a = callArity(c, s);
                 const hi = a.max orelse a.min;
                 if (hi < got) below = @max(below, hi);
                 if (a.min > got) above = @min(above, a.min);

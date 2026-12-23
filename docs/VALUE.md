@@ -426,6 +426,49 @@ member, because the buffer grows and a flexible member cannot move without inval
 `jsrt_value` that boxes the header. The header's address is therefore stable for the array's whole
 life, which is what lets the emitter hold an array in a frame slot across a push.
 
+### Template objects (T88)
+
+In `js` mode each supported tagged template site owns a module binding.
+Repeated calls share the same frozen array, even inside a function. Equal
+text at two sites creates two objects. The array contains the cooked text
+(or `undefined` for an invalid escape). Its non-enumerable `raw` slot holds
+a second frozen array with escapes preserved. Both normalize source CR and
+CRLF to LF. The ordinary array trace visits the slot, keeping both arrays live.
+
+The runtime marks just these two arrays with `template_frozen` after installing
+the slot. Indexed and named writes and mutating array operations reject changes
+with `TypeError` under Stator's strict write policy. Both descriptor APIs return
+the original frozen raw array as the value of the cooked array's own `raw`
+property. Its writable, enumerable and configurable flags are false. Only
+`Object.getOwnPropertyNames` includes `length` and `raw` alongside the indices
+when compared with `Object.keys`. The raw array itself has no `raw` property.
+
+In JS, `String.raw` is a function on the builtin String constructor. A tag, a
+direct call and a saved reference share the same implementation. It reads
+`template.raw` and its array-like length once. Each segment and intervening
+substitution is converted in order. A missing substitution contributes nothing,
+excess arguments are ignored after evaluation and a throw stops subsequent
+reads. A missing or nullish template or raw value raises TypeError at runtime.
+In JS the zero-argument case includes `String.raw()`, `String['raw']()` and a
+direct reference such as `const raw = String.raw; raw()`. The checker still
+reports unrelated missing arguments. Strict TS retains its existing gate.
+
+The call reads
+the tag before evaluating substitutions left to right, preserving the receiver
+for named and computed methods. Substitutions keep their values without string conversion.
+
+For a computed tag, the receiver and key run once in source order. The key
+and then the resolved function occupy the same rooted frame slot. A throwing
+key or getter prevents all substitutions. A non-callable result throws after
+the substitutions. Each evaluation reads the current method, even though the
+template object itself is shared.
+
+In an instance or static method of a derived class, `super.tag` and `super[key]`
+start lookup on the parent of the class defining the method. The call keeps
+the actual `this`, including a further subclass inheriting that method. This
+uses the existing class descriptors and method tables. It does not add
+object-literal prototype mutation, general symbol keys or a new interpreter path.
+
 ### Holes (plan.md §11c T11.4 step 4b)
 
 An index below `length` can be ABSENT: `new Array(3)`, `a[5] = 1` on a shorter array, and
@@ -1244,9 +1287,9 @@ load on it. No conversion can bridge that (a slot cannot hold "call this on read
 refuses an accessor literal in a position typed as a fixed shape rather than emitting a program
 that reads a raw slot word back as a number. **Implemented 2026-09-04; plan-notes 192.**
 
-**Deliberately not here, and it has an owner.** Property attributes (`enumerable`, `configurable`,
-`writable`), `Object.defineProperty` and `getOwnPropertyDescriptor` are Phase 8's descriptor
-surface. A `JSRTAccessorCell` is two function values, not a property descriptor, and the gap is the
+General enforcement of arbitrary property attributes remains outside this
+subset. The descriptor APIs synthesize flags for supported layouts, including
+the frozen template properties in §4.4. A `JSRTAccessorCell` is two function values, not a property descriptor, and the gap is the
 point: this pair answers "which function runs", never "what may be done to the property".
 
 ## 4.16 A method used as a value is the method's own closure — there is no bound closure (Phase 5 step 12e)
@@ -1787,6 +1830,11 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
   `DataView`, the typed arrays, `Promise`, `Function`) lowers to the global-call `%ctor`
   (`jsrt_builtin_ctor_value`), and `X.prototype` to `%proto`. Each name is interned once per process,
   so `===` is identity, as in Node. The result is typed Unknown.
+- **`Promise.prototype.constructor` (T87).** A plain read of the global spelling lowers
+  directly to `%ctor("Promise")` in both compilers. This preserves identity without
+  constructing a prototype object. A local binding called `Promise` keeps its own value.
+  Calls and writes do not get this shortcut. A statically known promise instance's
+  `.constructor` is still STA1216. The dynamic property lookup below applies to untyped receivers.
 - **`.constructor`.** `jsrt_get_prop` answers `constructor` for arrays, typed arrays, ArrayBuffer,
   Map/Set/WeakMap/WeakSet, Date, RegExp, Promise and the number/string/boolean primitives with the
   interned constructor. Ordinary (dynamic or literal-layout) objects answer `Object`. A class
@@ -1796,6 +1844,13 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
   callee forms. Any other constructor called without `new` throws a TypeError.
 - **`Object.prototype.hasOwnProperty` / `toString`** read as values (`%objectProto`) are closures
   that take their receiver from `call`/`apply`.
+- **`Object.hasOwn(obj, key)` on an Unknown receiver in JS.** A nullish receiver
+  throws TypeError before key conversion. Other receivers use the runtime
+  property key and share the own-property test with `hasOwnProperty.call`.
+  A present `undefined` counts. An array hole, an inherited method or a getter
+  on the prototype does not. A getter on the object counts without being
+  invoked. Template arrays expose their own `length` and the cooked array
+  also owns `raw`. The `in` operator still checks the prototype chain.
 - **`f.call(t, ...args)` / `f.apply(t, list)`** on any plain function value: every closure answers
   both names (§20.2.3.1/3). The result is Unknown. A class object and a spread argument stay
   not-yet (STA1214).

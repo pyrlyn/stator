@@ -196,5 +196,26 @@ int main(void) {
     jsrt_print(jsrt_array_length(array));
   }
 
+  {
+    JSRT_FRAME(3);
+    JSRT_LOCAL(0) = str("a\n");
+    JSRT_LOCAL(1) = jsrt_array_new(1, &JSRT_LOCAL(0));
+    JSRT_LOCAL(0) = str("a\\n");
+    JSRT_LOCAL(2) = jsrt_array_new(1, &JSRT_LOCAL(0));
+    JSRT_LOCAL(0) = jsrt_template_object(JSRT_LOCAL(1), JSRT_LOCAL(2));
+    jsrt_print(JSRT_LOCAL(0));
+    jsrt_print(jsrt_object_keys(JSRT_LOCAL(0)));
+    jsrt_print(jsrt_get_prop(JSRT_LOCAL(0), "raw", NULL));
+    jsrt_print(jsrt_object_is_frozen(JSRT_LOCAL(0)));
+    jsrt_print(jsrt_object_is_frozen(JSRT_LOCAL(2)));
+    JSRT_LOCAL(1) = str("raw");
+    jsrt_print(jsrt_object_has_own(JSRT_LOCAL(0), JSRT_LOCAL(1)));
+    jsrt_print(jsrt_object_has_own(JSRT_LOCAL(2), JSRT_LOCAL(1)));
+    JSRT_LOCAL(2) = jsrt_object_get_own_property_descriptor(JSRT_LOCAL(0), JSRT_LOCAL(1));
+    jsrt_print(JSRT_LOCAL(2));
+    jsrt_print(jsrt_string_raw(1, &JSRT_LOCAL(0), NULL));
+    JSRT_FRAME_POP();
+  }
+
   return 0;
 }

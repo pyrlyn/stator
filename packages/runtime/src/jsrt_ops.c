@@ -79,6 +79,13 @@ jsrt_value jsrt_to_primitive(jsrt_value v, jsrt_hint hint) {
 /* --- Addition operator (+) — ECMA-262 §12.8.3 --- */
 
 jsrt_value jsrt_op_add(jsrt_value a, jsrt_value b) {
+  /* Two Numbers need no coercion, allocation or roots. Widen even two i32s before
+   * adding so overflow and signed zero follow Number semantics. */
+  if (jsrt_is_number(a) && jsrt_is_number(b)) {
+    if (jsrt_pending()) return JSRT_UNDEFINED;
+    return jsrt_number(jsrt_number_value(a) + jsrt_number_value(b));
+  }
+
   /* ToPrimitive BOTH, THEN ask about strings. The order is the whole operator: `[1] + [2]` is
    * "12" because the arrays become strings before the test, not after -- test first and both
    * become NaN instead. NUMERIC.md §7 names this as the easy thing to get backwards.

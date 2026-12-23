@@ -256,6 +256,9 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         inline .dyn_method_call, .field_call => |x| {
             try claimSlots(e, &e.call_slots, x, 2 + x.args.len);
             try e.countExpression(x.target);
+            if (@hasField(@TypeOf(x.*), "key")) {
+                if (x.key) |key| try e.countExpression(key);
+            }
             for (x.args) |arg| try e.countExpression(arg);
         },
         .object_literal => |x| {

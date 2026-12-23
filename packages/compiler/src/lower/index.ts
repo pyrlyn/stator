@@ -43,6 +43,7 @@ import {
   globalTypeofOf,
   isGlobalArray,
   isUserClassMember,
+  skipParens,
 } from '../frontend/gate.ts';
 import { numberConstant } from '../frontend/gate.ts';
 import type { GlobalFunction } from '../frontend/gate.ts';
@@ -626,7 +627,6 @@ export function lowerProgram(
       for (const specialization of specializations) {
         const declaration = lowerSpecialization(
           specialization,
-          sourceFile,
           checker,
           homeScope(specialization.declaration),
           diagnostics,
@@ -645,7 +645,6 @@ export function lowerProgram(
         }
         const declaration = lowerClassSpecialization(
           specialization,
-          sourceFile,
           checker,
           homeScope(specialization.declaration),
           diagnostics,
@@ -671,7 +670,6 @@ export function lowerProgram(
           const lowered = lowerGenericClassDeclaration(
             node,
             classSpecializations.filter((spec) => spec.declaration === node),
-            sourceFile,
             checker,
             scope,
             diagnostics,
@@ -732,7 +730,7 @@ export function lowerProgram(
       type: H_UNDEFINED,
       span: makeSpan(0, entry.getEnd(), entry),
       fileName: entry.fileName,
-      statements,
+      statements: [...bindings.templateSites.statements, ...statements],
       isAsync: moduleAwaits,
       envVars,
     };
@@ -890,14 +888,7 @@ function lowerStatement(
     // holds several declarations, so they are wrapped flat — the same wrapper static blocks use.
     if (isGenericClass(node)) {
       const mine = currentFileClassSpecs.filter((spec) => spec.declaration === node);
-      const lowered = lowerGenericClassDeclaration(
-        node,
-        mine,
-        sourceFile,
-        checker,
-        bindings,
-        diagnostics,
-      );
+      const lowered = lowerGenericClassDeclaration(node, mine, checker, bindings, diagnostics);
       if (lowered === null) {
         return null;
       }
@@ -1155,11 +1146,13 @@ function lowerStatement(
 function checkCallArgs(
   signature: HType | undefined,
   args: Expression[],
-  node: ts.CallExpression | ts.NewExpression,
+  node: ts.TaggedTemplateExpression | ts.CallExpression | ts.NewExpression,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
 ): Expression[] {
-  const sites = node.arguments ?? [];
+  const sites = ts.isTaggedTemplateExpression(node)
+    ? templateArguments(node)
+    : (node.arguments ?? []);
   const callee = sites.some(ts.isSpreadElement) ? undefined : calleeParameters(node, checker);
   const declared =
     callee !== undefined &&
@@ -1320,6 +1313,45 @@ const DYNAMIC_RESULT_OBJECT_STATICS: ReadonlySet<string> = new Set<ObjectStaticM
   'setPrototypeOf',
 ]);
 
+// Track only these aliases. A binding widened for an unrelated checker
+// diagnostic can still hold a statically known function when copied.
+const mutableJsAliases = new WeakSet<ts.Symbol>();
+
+/** A JS constructor's prototype methods and reflected descriptor callbacks can be
+ * replaced without changing the signature TypeScript inferred. A bound copy,
+ * a call through it and aliases of the result share that uncertainty. */
+function mutableJsValue(node: ts.Expression, checker: ts.TypeChecker): boolean {
+  if (!frontendTypes.isJavaScriptNode(node)) return false;
+  let current = node;
+  for (;;) {
+    if (ts.isParenthesizedExpression(current) || ts.isCallExpression(current)) {
+      current = current.expression;
+      continue;
+    }
+    // Addition can switch between concatenation and numeric addition if the
+    // replacement changes an operand's type. Other arithmetic coerces to number.
+    if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      return mutableJsValue(current.left, checker) || mutableJsValue(current.right, checker);
+    }
+    if (ts.isIdentifier(current)) {
+      const symbol = checker.getSymbolAtLocation(current);
+      return symbol !== undefined && mutableJsAliases.has(symbol);
+    }
+    if (!ts.isPropertyAccessExpression(current)) return false;
+    const obj = current.expression;
+    if (isFunctionProtoCall(current.name.text, obj, checker)) {
+      current = obj;
+      continue;
+    }
+    const receiver = checker.getTypeAtLocation(obj);
+    return (
+      (frontendTypes.isFunctionConstructorInstance(receiver) &&
+        receiver.getCallSignatures().length === 0) ||
+      frontendTypes.isLibInterface(receiver, 'TypedPropertyDescriptor')
+    );
+  }
+}
+
 function effectiveValueType(
   node: ts.Expression,
   checker: ts.TypeChecker,
@@ -1448,12 +1480,12 @@ function paramTouchesMethod(fn: ts.Node, param: ts.Symbol, checker: ts.TypeCheck
  * than in `node.arguments`. Anything without a static declaration (a dynamic call, an
  * element-access callee, a builtin) has no parameters to widen. */
 function calleeParameters(
-  node: ts.CallExpression | ts.NewExpression,
+  node: ts.TaggedTemplateExpression | ts.CallExpression | ts.NewExpression,
   checker: ts.TypeChecker,
 ):
   | { readonly declaration: ts.Node; readonly parameters: readonly ts.ParameterDeclaration[] }
   | undefined {
-  const callee = node.expression;
+  const callee = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
   if (isFunctionLike(callee)) {
     return { declaration: callee, parameters: callee.parameters };
   }
@@ -1617,9 +1649,13 @@ function collectDynamicSlotsPass(
       checker.getTypeOfSymbolAtLocation(symbol, declaration),
       checker,
     );
-    if (declared.kind !== 'object') {
+    if (declared.kind === 'unknown') return;
+    if (mutableJsValue(value, checker)) {
+      mutableJsAliases.add(symbol);
+      fqns.add(checker.getFullyQualifiedName(symbol));
       return;
     }
+    if (declared.kind !== 'object') return;
     if (
       !staticallySafeValue(effectiveValueType(value, checker, knownDynamic, knownReturn), declared)
     ) {
@@ -5810,6 +5846,9 @@ function lowerExpression(
 
   // `` `no holes` `` carries no substitutions, so it IS a string literal -- distinguishing it
   // from one below the frontend would be preserving syntax, not meaning.
+  if (ts.isTaggedTemplateExpression(node)) {
+    return lowerTaggedTemplate(node, sourceFile, checker, bindings, diagnostics);
+  }
   if (ts.isNoSubstitutionTemplateLiteral(node)) {
     return {
       kind: 'string-literal',
@@ -6297,7 +6336,8 @@ function lowerExpression(
   // function that reads it (whose parameter zero is the dynamic receiver) — and every such
   // parameter list starts with that parameter. There is no `this` node in the HIR because there
   // is nothing left for one to mean.
-  if (node.kind === ts.SyntaxKind.ThisKeyword) {
+  // A super tag uses this as its receiver. The lookup origin is carried separately.
+  if (node.kind === ts.SyntaxKind.ThisKeyword || node.kind === ts.SyntaxKind.SuperKeyword) {
     // A bare `this` in a static method no subclass reaches is the defining class's one object.
     const self =
       bindings.get(RECEIVER) === undefined ? frontendTypes.staticThisClass(node) : undefined;
@@ -7747,10 +7787,10 @@ function lowerExpression(
         };
       }
 
-      // `String.fromCharCode(...codes)` (plan.md §8 step 19): the one `String` namespace call.
+      // `String.fromCharCode(...codes)` (plan.md §8 step 19) uses a dedicated intrinsic.
       // Variadic in the source and variadic in the node — the arguments lower left to right
       // through the shared global prologue, and the emitter passes the count the runtime
-      // iterates. The gate proved the name; anything else on `String` never reaches here.
+      // iterates. The gate proved the name.
       if (staticCall(isGlobalString, STRING_STATICS)) {
         const prologue = globalPrologue();
         if (prologue === null) {
@@ -8677,7 +8717,7 @@ function notFunctionSubject(callee: ts.Expression, sourceFile: ts.SourceFile): s
  * lowering invariant: mirroring its `fn`-or-Unknown rule here is what makes that code
  * unreachable rather than merely untested. */
 function nonFunctionCall(
-  node: ts.CallExpression,
+  node: ts.TaggedTemplateExpression | ts.CallExpression,
   calleeNode: ts.Expression,
   callee: Expression,
   args: readonly Expression[],
@@ -10212,11 +10252,11 @@ function substituteMembers(type: HObject, lookup: (name: string) => HType | unde
  * enclosing scope where later statements read them. */
 function lowerClassSpecialization(
   spec: ClassSpecialization,
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
 ): ClassDeclaration | Block | null {
+  const sourceFile = spec.declaration.getSourceFile();
   if (spec.staticsOnly) {
     return lowerClass(spec.declaration, sourceFile, checker, bindings, diagnostics, {
       name: spec.name,
@@ -10247,7 +10287,6 @@ function lowerClassSpecialization(
 function lowerGenericClassDeclaration(
   node: ts.ClassDeclaration,
   mine: readonly ClassSpecialization[],
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
@@ -10262,7 +10301,7 @@ function lowerGenericClassDeclaration(
   const ordered = [carrier, ...mine.filter((item) => !item.staticsOnly)];
   const lowered: (ClassDeclaration | Block)[] = [];
   for (const spec of ordered) {
-    const declaration = lowerClassSpecialization(spec, sourceFile, checker, bindings, diagnostics);
+    const declaration = lowerClassSpecialization(spec, checker, bindings, diagnostics);
     if (declaration === null) {
       return null;
     }
@@ -11395,7 +11434,7 @@ function declaringClassOfProperty(
 /** The `method-call` node both the private-field and named-method paths build after resolving
  * a slot. One constructor so span, type and argument checking cannot drift. */
 function methodCallAtSlot(
-  node: ts.CallExpression,
+  node: ts.CallExpression | ts.TaggedTemplateExpression,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
@@ -11989,11 +12028,11 @@ function specializationType(specialization: Specialization, checker: ts.TypeChec
  * as Node prints it) — only the binding it is reached through is mangled. */
 function lowerSpecialization(
   specialization: Specialization,
-  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   bindings: Scope,
   diagnostics: Diagnostic[],
 ): FunctionDeclaration | null {
+  const sourceFile = specialization.declaration.getSourceFile();
   const inner = bindings.child();
   for (const [parameter, type] of specialization.substitution) {
     inner.set(typeParameterKey(parameter), type);
@@ -12083,6 +12122,7 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
     // An expando namespace has a checker shape, but its runtime read throws instead of producing
     // an object with that layout. Property consumers must agree with the reference-error's type.
     // Parameters skip this: the test names an identifier position, and a parameter has none.
+    if (frontendTypes.isStringRawReceiver(node, checker)) return hUnknown(false);
     if (ts.isIdentifier(node) && isUnresolvableIdentifier(node, checker, bindings)) {
       return hUnknown(false);
     }
@@ -12109,6 +12149,13 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
     frontendTypes.tsTypeToHType(checkerTypeAt(node, checker), checker),
     (name) => bindings.get(typeParameterKey(name)),
   );
+  if (
+    type.kind !== 'unknown' &&
+    (ts.isCallExpression(node) || ts.isBinaryExpression(node)) &&
+    mutableJsValue(node, checker)
+  ) {
+    return hUnknown(false);
+  }
   // A narrowing the compiler does not CHECK is not a fact about the value. `getTypeAtLocation`
   // answers with the checker's narrowed type at this use, but an identifier lowers to its BINDING,
   // and the boundary-check that would reconcile them is only inserted for the three types a tag can
@@ -12246,6 +12293,140 @@ function lowerNewCallArgs(
     return null;
   }
   return { span, args };
+}
+
+function templateArguments(node: ts.TaggedTemplateExpression): readonly ts.Expression[] {
+  const tpl = node.template;
+  return ts.isTemplateExpression(tpl)
+    ? [tpl, ...tpl.templateSpans.map((s) => s.expression)]
+    : [tpl];
+}
+
+function templateObject(
+  node: ts.TaggedTemplateExpression,
+  span: Span,
+  bindings: Scope,
+): Identifier {
+  const sites = bindings.templateSites;
+  const held = sites.values.get(node);
+  if (held !== undefined) return held;
+  const tpl = node.template;
+  const parts: ts.TemplateLiteralLikeNode[] = ts.isTemplateExpression(tpl)
+    ? [tpl.head, ...tpl.templateSpans.map((s) => s.literal)]
+    : [tpl];
+  const literal = (value: string): Expression => ({
+    kind: 'string-literal',
+    type: H_STRING,
+    span,
+    value,
+  });
+  const type = hArray(hUnknown(false));
+  const values: Expression[] = [];
+  const spellings: Expression[] = [];
+  for (const part of parts) {
+    values.push(
+      frontendTypes.invalidTemplateEscape(part)
+        ? { kind: 'undefined-literal', type: H_UNDEFINED, span }
+        : literal(part.text),
+    );
+    spellings.push(
+      literal((part.rawText ?? part.text).replaceAll('\r\n', '\n').replaceAll('\r', '\n')),
+    );
+  }
+  const cooked: ArrayLiteral = { kind: 'array-literal', type, span, elements: values };
+  const raw: ArrayLiteral = {
+    kind: 'array-literal',
+    type: hArray(H_STRING),
+    span,
+    elements: spellings,
+  };
+  const site = holdInTemp(
+    globalCallNode('%template', [cooked, raw], type, span),
+    span,
+    bindings,
+    sites.statements,
+  );
+  sites.values.set(node, site);
+  return site;
+}
+
+function lowerTaggedTemplate(
+  node: ts.TaggedTemplateExpression,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  bindings: Scope,
+  diagnostics: Diagnostic[],
+): Expression | null {
+  const span = nodeSpan(node, sourceFile);
+  const site = templateObject(node, span, bindings);
+  const tag = skipParens(node.tag);
+  const member = ts.isPropertyAccessExpression(tag) || ts.isElementAccessExpression(tag);
+  const receiver = member ? tag.expression : tag;
+  const viaSuper = receiver.kind === ts.SyntaxKind.SuperKeyword;
+  const staticHome = viaSuper ? frontendTypes.staticThisClass(receiver) : undefined;
+  const target = lowerExpression(receiver, sourceFile, checker, bindings, diagnostics);
+  if (target === null) return null;
+  const key = ts.isElementAccessExpression(tag)
+    ? lowerExpression(tag.argumentExpression, sourceFile, checker, bindings, diagnostics)
+    : undefined;
+  if (key === null) return null;
+  const holes = lowerArguments(
+    templateArguments(node).slice(1),
+    sourceFile,
+    checker,
+    bindings,
+    diagnostics,
+  );
+  if (holes === null) return null;
+  const args = [site, ...holes];
+  const type = typeAt(node, checker, bindings);
+  if (member) {
+    const name = ts.isPropertyAccessExpression(tag) ? tag.name.text : '';
+    const layout = classLayoutOf(target.type);
+    const slot = layout?.methods.findIndex((m) => m.name === name) ?? -1;
+    if (layout !== undefined && slot >= 0 && key === undefined && staticHome === undefined) {
+      const owner =
+        declaringClassName(tag.expression, name, checker, bindings, sourceFile) ?? layout.name;
+      return methodCallAtSlot(
+        node,
+        sourceFile,
+        checker,
+        bindings,
+        target,
+        owner,
+        name,
+        slot,
+        !viaSuper && isOverridden(layout.name, name, checker) ? 'virtual' : 'direct',
+        args,
+      );
+    }
+    const superHome =
+      staticHome !== undefined ? hirClassName(staticHome) : viaSuper ? layout?.name : undefined;
+    return {
+      kind: 'dyn-method-call',
+      target,
+      method: name,
+      ...(key !== undefined && { key }),
+      ...(superHome !== undefined && {
+        superHome,
+        key: key ?? { kind: 'string-literal' as const, type: H_STRING, span, value: name },
+      }),
+      type,
+      span,
+      args: checkCallArgs(undefined, args, node, sourceFile, checker),
+      notFunction: notFunctionSubject(tag, sourceFile),
+    };
+  }
+  if (target.type.kind !== 'fn' && target.type.kind !== 'unknown') {
+    return nonFunctionCall(node, tag, target, args, sourceFile);
+  }
+  return {
+    kind: 'call',
+    type,
+    span,
+    callee: target,
+    args: checkCallArgs(target.type, args, node, sourceFile, checker),
+  };
 }
 
 function lowerArguments(
@@ -12422,6 +12603,7 @@ function globalFunctionNode(
       }
       return globalCallNode(name, args, created, span);
     case 'Array.from':
+    case '%template':
     case '...':
       return globalCallNode(
         name,

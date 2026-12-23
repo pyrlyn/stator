@@ -191,6 +191,9 @@ fn gateJson(g: *Gate, method: []const u8, args: []const *Node) Result {
 }
 
 fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
+    if (g.mode == .ts and eql(method, "setPrototypeOf")) {
+        return api.never("STA1107", "prototype mutation is not supported in ts mode — Object.setPrototypeOf, __proto__, and similar are incompatible with static shape analysis");
+    }
     const shape = globals.objectStatic(method) orelse {
         return g.notYet(g.fmt("Object.{s} is not yet supported", .{method}), globals.objectStaticOwner(method) orelse 5);
     };
@@ -230,7 +233,8 @@ fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
     if (args.len != shape.arity or argument == null) {
         return g.notYet(g.fmt("Object.{s} with other than {d} arguments is not yet supported", .{ method, shape.arity }), 5);
     }
-    const unknown_keys = eql(method, "keys") and hirKind(g, argument.?) == .unknown;
+    if (g.mode == .js and eql(method, "hasOwn") and hirKind(g, argument.?) == .unknown) return accept;
+    const unknown_query = (eql(method, "keys") or (g.mode == .js and eql(method, "isFrozen"))) and hirKind(g, argument.?) == .unknown;
     const unknown_reflect =
         (eql(method, "defineProperties") or
             eql(method, "getOwnPropertyDescriptor") or
@@ -239,7 +243,7 @@ fn gateObjectStatic(g: *Gate, method: []const u8, args: []const *Node) Result {
             eql(method, "getPrototypeOf") or
             eql(method, "setPrototypeOf")) and
         hirKind(g, argument.?) == .unknown;
-    if (!unknown_keys and !unknown_reflect and !globals.acceptsObjectArgument(g, shape.receiver, argument.?)) {
+    if (!unknown_query and !unknown_reflect and !globals.acceptsObjectArgument(g, shape.receiver, argument.?)) {
         return g.notYet(g.fmt("Object.{s} on this argument type is not yet supported", .{method}), 5);
     }
     if (shape.second == .none) return accept;
@@ -374,6 +378,7 @@ fn gateMethodCall(g: *Gate, call: *Node, callee: *Node, args: []const *Node) Res
     if (globals.isGlobalDate(g, receiver)) return gateDateStatic(g, name, args);
     if (globals.isGlobalPromise(g, receiver)) return gatePromiseStatic(g, name, args);
     if (globals.isGlobalString(g, receiver)) {
+        if (g.mode == .js and eql(name, "raw")) return accept;
         if (!eql(name, "fromCharCode")) return g.notYet(g.fmt("String.{s} is not yet supported", .{name}), 5);
         if (hasSpread(args)) return g.notYet("a spread argument to String.fromCharCode is not yet supported", 5);
         return accept;
@@ -573,6 +578,12 @@ pub fn functionMemberResult(g: *Gate) Result {
 pub fn gateNew(g: *Gate, n: *Node) Result {
     const x = n.data.new_expr;
     if (core.dynamicCodeGeneration(g, x.callee) == .function) return core.functionCtorResult(g);
+    if (globals.isGlobalNamed(g, x.callee, "Proxy")) {
+        return if (g.mode == .ts)
+            api.never("STA1106", "Proxy is not supported in ts mode — metaprogramming is outside the static compilation model")
+        else
+            api.notYetCode("STA1203", "Proxy is not yet supported in js mode; planned for Phase 8 (dynamic tier)", 8);
+    }
     const args = api.nodes(x.args);
     if (collectionOf(g, n)) |collection| {
         if (args.len == 0) return accept;

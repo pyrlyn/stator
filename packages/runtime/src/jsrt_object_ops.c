@@ -34,18 +34,12 @@ static bool reject_nullish_object(jsrt_value v) {
 }
 
 static jsrt_value slot_at_shape(jsrt_value *slots, JSRTShape *shape, const char *key, bool *found) {
-  const JSRTShape *hit = jsrt_shape_find(shape, key);
+  const JSRTShape *hit = shape == NULL ? NULL : jsrt_shape_find(shape, key);
   if (hit == NULL) {
     return JSRT_UNDEFINED;
   }
   *found = true;
   return slots[hit->offset];
-}
-
-static bool shape_slot_hit(jsrt_value *out, jsrt_value *slots, JSRTShape *shape, const char *key) {
-  bool found = false;
-  *out = slot_at_shape(slots, shape, key, &found);
-  return found;
 }
 
 /* One walk serves all three entry points: what varies is only what each index becomes. */
@@ -79,7 +73,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
    * every declared key: its keys were all added after construction. */
   const JSRTDynObject *table = dynamic ? dyn : jsrt_fixed_extras(v);
   JSRTShape *shape =
-      table != NULL ? table->shape : (array && arr != NULL ? arr->shape : NULL);
+      table != NULL ? table->shape : (array && arr != NULL && !arr->template_frozen ? arr->shape : NULL);
   jsrt_value *slots =
       table != NULL ? table->slots : (array && arr != NULL ? arr->slots : NULL);
   const uint32_t shape_count = shape == NULL ? 0 : jsrt_shape_property_count(shape);
@@ -203,6 +197,19 @@ jsrt_value jsrt_object_for_in_keys(jsrt_value v) {
  * layouts hold only string-keyed, enumerable own properties -- a class field and a literal
  * property are both. A standard error is the exception: its slots are non-enumerable own keys. */
 jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
+  if (jsrt_is(v, JSRT_TAG_ARRAY) && jsrt_as_array(v)->template_frozen) {
+    JSRT_FRAME(2);
+    JSRT_LOCAL(0) = collect(v, OBJ_KEYS);
+    JSRT_LOCAL(1) = key_string("length");
+    jsrt_array_push(JSRT_LOCAL(0), JSRT_LOCAL(1));
+    if (jsrt_has_prop(v, "raw")) {
+      JSRT_LOCAL(1) = key_string("raw");
+      jsrt_array_push(JSRT_LOCAL(0), JSRT_LOCAL(1));
+    }
+    const jsrt_value result = JSRT_LOCAL(0);
+    JSRT_FRAME_POP();
+    return result;
+  }
   if (!jsrt_is_error(v)) {
     return collect(v, OBJ_KEYS);
   }
@@ -226,34 +233,13 @@ jsrt_value jsrt_object_get_own_property_names(jsrt_value v) {
   return names;
 }
 
-/* Object.hasOwn (§20.1.2.13). The shape chain and the class descriptor each list exactly the own
- * properties, so "own" needs no prototype question asked -- neither layout HAS a prototype the
- * subset can reach. The key arrives as a value because it is an arbitrary expression; the gate
- * has already held it to a string type. */
+/* Object.hasOwn performs ToObject before converting the key. An own query
+ * must never call a getter or consult an inherited method. */
 jsrt_value jsrt_object_has_own(jsrt_value v, jsrt_value key) {
-  if (!jsrt_is(v, JSRT_TAG_OBJECT)) {
-    jsrt_panic("STA4084: Object.hasOwn on a non-object value");
-  }
-  if (!jsrt_is(key, JSRT_TAG_STRING)) {
-    jsrt_panic("STA2005: Object.hasOwn with a non-string key is not yet supported");
-  }
-  const JSRTObject *fixed = (const JSRTObject *)jsrt_ptr(v);
-  if (jsrt_is_dynobj(v)) {
-    return jsrt_bool(jsrt_has_prop_value(v, key));
-  }
-  for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
-    const char *own = jsrt_fixed_own_key(fixed->cls, i);
-    if (own == NULL || jsrt_error_slot_absent(fixed, i)) {
-      continue;
-    }
-    if (jsrt_string_equals(key_string(own), key)) {
-      return JSRT_TRUE;
-    }
-  }
-  const JSRTDynObject *extras = jsrt_fixed_extras(v);
-  return extras != NULL ? jsrt_bool(jsrt_has_prop_value(
-                             JSRT_BOX(JSRT_TAG_OBJECT, (uintptr_t)extras), key))
-                        : JSRT_FALSE;
+  if (reject_nullish_object(v)) return JSRT_UNDEFINED;
+  key = jsrt_to_string(key);
+  if (jsrt_pending()) return JSRT_UNDEFINED;
+  return jsrt_bool(jsrt_has_prop_value(v, key));
 }
 
 /* Object.fromEntries (§20.1.2.7) over an ARRAY of pairs -- the iterable form the gate accepts.
@@ -371,6 +357,9 @@ jsrt_value jsrt_object_freeze(jsrt_value v) {
 }
 
 jsrt_value jsrt_object_is_frozen(jsrt_value v) {
+  if (jsrt_is(v, JSRT_TAG_ARRAY)) {
+    return jsrt_bool(jsrt_as_array(v)->template_frozen);
+  }
   if (jsrt_is_dynobj(v)) {
     return jsrt_bool(((const JSRTDynObject *)jsrt_ptr(v))->frozen);
   }
@@ -378,7 +367,7 @@ jsrt_value jsrt_object_is_frozen(jsrt_value v) {
     return jsrt_bool(jsrt_as_object(v)->frozen);
   }
   /* Primitives are frozen. Builtin objects this landing does not mark are not. */
-  return jsrt_is(v, JSRT_TAG_OBJECT) || jsrt_is(v, JSRT_TAG_ARRAY) ? JSRT_FALSE : JSRT_TRUE;
+  return jsrt_is(v, JSRT_TAG_OBJECT) ? JSRT_FALSE : JSRT_TRUE;
 }
 
 /* ---------------------------------------------------------------- spread order
@@ -652,14 +641,9 @@ static jsrt_value own_property_slot(jsrt_value obj, const char *key, bool *found
   *found = false;
   if (jsrt_is_dynobj(obj)) {
     JSRTDynObject *o = (JSRTDynObject *)jsrt_ptr(obj);
-    const JSRTShape *hit = jsrt_shape_find(o->shape, key);
-    if (hit == NULL) {
-      return JSRT_UNDEFINED;
-    }
-    *found = true;
-    return o->slots[hit->offset];
+    return slot_at_shape(o->slots, o->shape, key, found);
   }
-  if (jsrt_is(obj, JSRT_TAG_OBJECT) && !jsrt_is_dynobj(obj)) {
+  if (jsrt_is(obj, JSRT_TAG_OBJECT)) {
     const JSRTObject *fixed = jsrt_as_object(obj);
     for (uint32_t i = 0; i < fixed->cls->field_count; i++) {
       const char *own = jsrt_fixed_own_key(fixed->cls, i);
@@ -668,25 +652,26 @@ static jsrt_value own_property_slot(jsrt_value obj, const char *key, bool *found
         return fixed->fields[i];
       }
     }
-    jsrt_value slot = JSRT_UNDEFINED;
     const JSRTDynObject *extras = jsrt_fixed_extras(obj);
-    if (extras != NULL && shape_slot_hit(&slot, extras->slots, extras->shape, key)) {
-      *found = true;
-      return slot;
-    }
+    return extras == NULL ? JSRT_UNDEFINED : slot_at_shape(extras->slots, extras->shape, key, found);
   }
   if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
-    JSRTArray *arr = jsrt_as_array(obj);
-    jsrt_value slot = JSRT_UNDEFINED;
-    if (shape_slot_hit(&slot, arr->slots, arr->shape, key)) {
+    const JSRTArray *arr = jsrt_as_array(obj);
+    if (strcmp(key, "length") == 0) {
       *found = true;
-      return slot;
+      return jsrt_array_length(obj);
     }
+    uint32_t index = 0;
+    if (jsrt_key_is_array_index(key, &index) && index < arr->length && arr->elements[index] != JSRT_HOLE) {
+      *found = true;
+      return arr->elements[index];
+    }
+    return slot_at_shape(arr->slots, arr->shape, key, found);
   }
   return JSRT_UNDEFINED;
 }
 
-static jsrt_value make_property_descriptor(jsrt_value slot) {
+static jsrt_value make_property_descriptor(jsrt_value slot, bool frozen, bool length, bool raw) {
   JSRT_FRAME(1);
   JSRT_LOCAL(0) = jsrt_dynobj_new();
   if (jsrt_is_accessor_cell(slot)) {
@@ -695,10 +680,10 @@ static jsrt_value make_property_descriptor(jsrt_value slot) {
     descriptor_put(JSRT_LOCAL(0), "set", cell->set);
   } else {
     descriptor_put(JSRT_LOCAL(0), "value", slot);
-    descriptor_put(JSRT_LOCAL(0), "writable", JSRT_TRUE);
+    descriptor_put(JSRT_LOCAL(0), "writable", jsrt_bool(!frozen));
   }
-  descriptor_put(JSRT_LOCAL(0), "enumerable", JSRT_TRUE);
-  descriptor_put(JSRT_LOCAL(0), "configurable", JSRT_TRUE);
+  descriptor_put(JSRT_LOCAL(0), "enumerable", jsrt_bool(!length && !raw));
+  descriptor_put(JSRT_LOCAL(0), "configurable", jsrt_bool(!frozen && !length));
   const jsrt_value out = JSRT_LOCAL(0);
   JSRT_FRAME_POP();
   return out;
@@ -760,32 +745,33 @@ jsrt_value jsrt_object_get_own_property_descriptor(jsrt_value obj, jsrt_value ke
   if (!object_reflect_target(obj)) {
     return JSRT_UNDEFINED;
   }
-  if (!jsrt_truthy(jsrt_object_has_own(obj, key))) {
-    return JSRT_UNDEFINED;
-  }
-  char *k = jsrt_shape_key_ephemeral(jsrt_to_string(key));
+  const jsrt_value name = jsrt_to_string(key);
+  if (jsrt_pending()) return JSRT_UNDEFINED;
+  char *k = jsrt_shape_key_ephemeral(name);
   bool found = false;
   const jsrt_value slot = own_property_slot(obj, k, &found);
+  const bool array = jsrt_is(obj, JSRT_TAG_ARRAY);
+  const bool frozen = array && jsrt_as_array(obj)->template_frozen;
+  const bool length = array && strcmp(k, "length") == 0;
+  const bool raw = frozen && strcmp(k, "raw") == 0;
   free(k);
-  return found ? make_property_descriptor(slot) : JSRT_UNDEFINED;
+  return found ? make_property_descriptor(slot, frozen, length, raw) : JSRT_UNDEFINED;
 }
 
 jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj) {
   if (!object_reflect_target(obj)) {
     return JSRT_UNDEFINED;
   }
-  const jsrt_value names = jsrt_object_get_own_property_names(obj);
-  JSRT_FRAME(2);
+  JSRT_FRAME(3);
+  JSRT_LOCAL(1) = jsrt_object_get_own_property_names(obj);
   JSRT_LOCAL(0) = jsrt_dynobj_new();
-  JSRT_LOCAL(1) = names;
-  const JSRTArray *arr = (const JSRTArray *)jsrt_ptr(names);
+  const JSRTArray *arr = jsrt_as_array(JSRT_LOCAL(1));
   for (uint32_t i = 0; i < arr->length; i++) {
     const jsrt_value k = arr->elements[i];
-    const jsrt_value desc = jsrt_object_get_own_property_descriptor(obj, k);
-    if (desc != JSRT_UNDEFINED) {
-      char *key = jsrt_shape_key_ephemeral(jsrt_to_string(k));
-      descriptor_put(JSRT_LOCAL(0), key, desc);
-      free(key);
+    JSRT_LOCAL(2) = jsrt_object_get_own_property_descriptor(obj, k);
+    if (JSRT_LOCAL(2) != JSRT_UNDEFINED) {
+      /* The new shape retains its key beyond this call. */
+      descriptor_put(JSRT_LOCAL(0), jsrt_shape_key(k), JSRT_LOCAL(2));
     }
   }
   const jsrt_value out = JSRT_LOCAL(0);

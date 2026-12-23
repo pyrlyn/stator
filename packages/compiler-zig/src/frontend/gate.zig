@@ -80,6 +80,11 @@ fn collectJsGlobals(g: *Gate, prog: *const api.project.Program) void {
             if (assignment.data != .binary or assignment.data.binary.op != .assign) continue;
             var cursor = assignment.data.binary.left;
             if (cursor.data != .prop_access) continue;
+            // Writing a builtin prototype's constructor does not declare the global.
+            // Keep its library symbol so the assignment gate can reject the write.
+            if (globals.builtinValueOf(g, cursor)) |builtin| {
+                if (builtin.row == .ctor) continue;
+            }
             while (cursor.data == .prop_access) cursor = cursor.data.prop_access.expr;
             if (cursor.data != .identifier or api.identifierIs(cursor, "exports") or api.identifierIs(cursor, "module")) continue;
             if (locals != null and locals.?.get(cursor.data.identifier) != null) continue;
@@ -95,6 +100,11 @@ pub fn gateProgram(g: *Gate, prog: *const api.project.Program) void {
         const file = source.file;
         if (isLibrary(source, file)) {
             extern_.gateExternDeclarations(g, file);
+            continue;
+        }
+        if (modules.isJsxFile(file.path)) {
+            const d = report.fromFile(file.path, 1, 1, "STA1111", .never, g.mode, ".tsx and .jsx files are not supported in v1 — JSX is a post-MVP goal", null, null);
+            g.diagnostics.append(g.a, d) catch oom();
             continue;
         }
         if (g.mode == .ts and std.mem.endsWith(u8, file.path, ".js")) {
@@ -143,6 +153,10 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
     if (isToken(node)) return accept;
     if (gateModuleSyntax(g, node)) |result| return result;
     if (globals.isBuiltinValueOrPart(g, node)) return accept;
+    if (g.mode == .js and node.data == .tagged_template) {
+        const tag = api.skipParens(node.data.tagged_template.tag);
+        if (dynamicCodeGeneration(g, tag) == null) return accept;
+    }
     switch (node.data) {
         .source_file, .var_stmt, .expr_stmt, .block, .lazy_body, .if_stmt, .while_stmt, .do_stmt, .for_stmt, .switch_stmt, .case_clause, .default_clause => return accept,
         .break_stmt, .continue_stmt, .throw_stmt, .try_stmt => return accept,
@@ -183,6 +197,7 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
             const parent = node.parent orelse return accept;
             if (parent.data == .call and parent.data.call.callee == node) return accept;
             if (parent.data == .prop_access and parent.data.prop_access.expr == node) return accept;
+            if (g.mode == .js and parent.data == .elem_access and parent.data.elem_access.expr == node and api.isTemplateTag(parent)) return accept;
             return g.notYet("super as a value is not yet supported", 5);
         },
         .heritage_clause, .expr_with_type_args, .template_expr, .template_span => return accept,
@@ -202,6 +217,7 @@ pub fn gateConstruct(g: *Gate, node: *Node) Result {
         .property_decl, .static_block => return accept,
         .new_expr => return call_.gateNew(g, node),
         .this_expr => return member.gateThis(g, node),
+        .decorator => return api.never("STA1112", "decorators are not supported in v1"),
         .with_stmt => return api.never("STA1109", "with statements are not allowed — ESM is always strict mode"),
         .await_expr => return fn_.gateAwait(g, node),
         .yield_expr => return fn_.gateYield(g, node),
@@ -342,6 +358,7 @@ fn gateImport(g: *Gate, node: *Node) Result {
 }
 
 fn hasScriptExtension(text: []const u8) bool {
+    if (modules.isJsxFile(text)) return true;
     const dot = std.mem.lastIndexOfScalar(u8, text, '.') orelse return false;
     const extension = text[dot + 1 ..];
     if (extension.len == 2) return (extension[0] == 't' or extension[0] == 'j') and extension[1] == 's';

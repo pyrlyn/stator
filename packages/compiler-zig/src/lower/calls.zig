@@ -24,6 +24,7 @@ const functions = @import("functions.zig");
 const members = @import("members.zig");
 const arrays = @import("arrays.zig");
 const boundary = @import("boundary.zig");
+const patterns = @import("patterns.zig");
 const specialize = @import("specialize.zig");
 const program = @import("program.zig");
 const gate_globals = @import("../frontend/gate_globals.zig");
@@ -97,6 +98,88 @@ fn globalFunctionNode(l: *Lower, name: []const u8, args: []const Expression, spa
 }
 
 // ---- arguments
+
+fn templateRaw(l: *Lower, raw: []const u8) []const u8 {
+    if (std.mem.indexOfScalar(u8, raw, '\r') == null) return raw;
+    const buf = l.a.alloc(u8, raw.len) catch c.oom();
+    var n: usize = 0;
+    for (raw, 0..) |ch, i| {
+        if (ch == '\n' and i > 0 and raw[i - 1] == '\r') continue;
+        buf[n] = if (ch == '\r') '\n' else ch;
+        n += 1;
+    }
+    return buf[0..n];
+}
+
+fn templateObject(l: *Lower, node: *Node, b: *Scope) Expression {
+    if (l.template_values.get(node)) |site| return site;
+    const tagged = node.data.tagged_template;
+    const tpl = tagged.template;
+    const span = l.span(node);
+    const cooked = l.a.alloc(Expression, tagged.parts.len) catch c.oom();
+    const raw = l.a.alloc(Expression, tagged.parts.len) catch c.oom();
+    for (tagged.parts, 0..) |part, i| {
+        const text = if (tpl.data == .no_subst_template) tpl.data.no_subst_template else if (i == 0) tpl.data.template_expr.head else tpl.data.template_expr.spans[i - 1].data.template_span.text;
+        cooked[i] = if (part.invalid) l.undef(span) else l.string(span, text);
+        raw[i] = l.string(span, templateRaw(l, part.raw));
+    }
+    const t = l.hArray(c.hUnknown(false));
+    const value = globalCallNode(l, .@"%template", &.{
+        l.ex(.array_literal, .{ .type = t, .span = span, .elements = cooked }),
+        l.ex(.array_literal, .{ .type = l.hArray(H_STRING), .span = span, .elements = raw }),
+    }, t, span);
+    const site = patterns.holdInTemp(l, value, span, b, &l.template_sites);
+    l.template_values.put(l.a, node, site) catch c.oom();
+    return site;
+}
+
+pub fn lowerTaggedTemplate(l: *Lower, node: *Node, b: *Scope) E!Expression {
+    const span = l.span(node);
+    const site = templateObject(l, node, b);
+    const tag = api.skipParens(node.data.tagged_template.tag);
+    const receiver = switch (tag.data) {
+        .prop_access => |x| x.expr,
+        .elem_access => |x| x.expr,
+        else => tag,
+    };
+    const via_super = receiver.data == .super_expr;
+    const static_home = if (via_super) gt.staticThisClass(receiver) else null;
+    const target = try lowerExpression(l, receiver, b);
+    const key = if (tag.data == .elem_access) try lowerExpression(l, tag.data.elem_access.index, b) else null;
+    const sites = boundary.templateArguments(l, node);
+    const args = l.a.alloc(Expression, sites.len) catch c.oom();
+    args[0] = site;
+    @memcpy(args[1..], try lowerArguments(l, sites[1..], b, null));
+    const t = typeAt(l, node, b);
+    if (tag.data == .prop_access or tag.data == .elem_access) {
+        const name = if (tag.data == .prop_access) members.propertyText(tag) else "";
+        const ct = target.getType();
+        var super_home: ?[]const u8 = null;
+        if (static_home) |home| {
+            super_home = members.hirClassName(l, home);
+        } else if (H.classLayoutOf(ct)) |layout| {
+            const slot = members.methodSlot(ct, name);
+            if (slot >= 0 and key == null) {
+                const owner = members.declaringClassName(l, receiver, name, b) orelse layout.name;
+                return methodCallAtSlot(l, node, target, owner, name, slot, if (via_super) .direct else members.dispatchOf(l, layout.name, name), args, b);
+            }
+            if (via_super) super_home = layout.name;
+        }
+        return l.ex(.dyn_method_call, .{
+            .key = if (super_home != null and key == null) l.string(span, name) else key,
+            .super_home = super_home,
+            .type = t,
+            .span = span,
+            .target = target,
+            .method = name,
+            .args = boundary.checkCallArgs(l, null, args, node),
+            .not_function = notFunctionSubject(l, tag),
+        });
+    }
+    const ct = target.getType();
+    if (ct.* != .@"fn" and ct.* != .unknown) return nonFunctionCall(l, node, tag, target, args);
+    return l.ex(.call, .{ .type = t, .span = span, .callee = target, .args = boundary.checkCallArgs(l, ct, args, node) });
+}
 
 pub fn lowerArguments(l: *Lower, nodes: []const *Node, b: *Scope, outer_call: ?*Node) E![]const Expression {
     var args: ExprList = .empty;
