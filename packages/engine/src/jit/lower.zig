@@ -73,6 +73,10 @@ const Known = struct {
     /// The address of the dynamic object it is, or of the array it is.
     dyn: ?VReg = null,
     array: ?VReg = null,
+    /// The shape and the slots of that dynamic object, once a read through a cache has
+    /// loaded them: the chain changes neither in an object it did not make.
+    shape: ?VReg = null,
+    slots: ?VReg = null,
     /// The window does not hold it yet: one of the above has the value, and `save` stores it
     /// before anything but the chain reads the slot. An operand popped before then is never
     /// stored.
@@ -80,12 +84,19 @@ const Known = struct {
     /// The window slot `bits` was loaded from. While that slot still holds them (`atHome`), a
     /// copy that waits for its own slot is read from there.
     home: ?u32 = null,
+    /// It is the method a `get_method` of the chain read (`Lowerer.boundMethod`).
+    bound: ?Bound = null,
 
     /// Whether a register or the bytecode has the value, so that the window need not.
     fn held(k: Known) bool {
         return k.bits != null or k.f != null or k.konst != null or k.word != null;
     }
 };
+
+/// A callee the chain read from an activation's method cache: the bound method that window
+/// slot `cache + 1` holds for the array at `p`, whose bits are `this`. The chain calls nothing,
+/// so the cache holds the same pair when the callee is called.
+const Bound = struct { cache: u32, this: VReg, p: VReg };
 
 /// The properties the fast chain follows in one object literal; a longer one has no form.
 const max_fields = 8;
@@ -199,7 +210,7 @@ fn chained(t: *const bc.Template, i: analyze.Insn) bool {
 /// the instruction.
 fn followed(o: Op) bool {
     return switch (o) {
-        .new_object, .define, .set_prop, .get_prop, .get_prop_local, .store_env, .store_env_checked, .load_env, .load_env_checked => true,
+        .new_object, .define, .set_prop, .get_prop, .get_prop_local, .store_env, .store_env_checked, .load_env, .load_env_checked, .get_method, .call, .call1 => true,
         else => false,
     };
 }
@@ -245,6 +256,15 @@ const Loop = struct {
     from: u32,
     to: u32,
     carried: []const Carried,
+    /// By local, whether no instruction of the loop stores into it.
+    fixed: []const bool,
+    /// How many instructions of the loop may append to an array, which changes the array's
+    /// length.
+    pushes: u32,
+    /// The index of its first instruction, and by instruction from there, whether no jump
+    /// inside the loop passes over it: a turn that goes on runs it.
+    head: usize,
+    every: []const bool,
 
     fn holds(loop: *const Loop, pc: u32) bool {
         return loop.from <= pc and pc <= loop.to;
@@ -306,6 +326,8 @@ fn carriedIn(f: *ir.Func, t: *const bc.Template, region: []const analyze.Insn) !
                 .new_object, .load_env, .load_env_checked => from[d] = null,
                 // An assignment's value is what was assigned.
                 .set_prop => from[d - 2] = from[d - 1],
+                .get_method => from[d - 1] = null,
+                .call, .call1 => from[d - i.a - 2] = null,
                 else => {},
             },
             .pop, .store, .jump, .cond_jump => {},
@@ -337,6 +359,8 @@ fn carriedIn(f: *ir.Func, t: *const bc.Template, region: []const analyze.Insn) !
                 .none => switch (i.op) {
                     .new_object, .load_env, .load_env_checked => double[d] = false,
                     .set_prop => double[d - 2] = double[d - 1],
+                    .get_method => double[d - 1] = false,
+                    .call, .call1 => double[d - i.a - 2] = false,
                     else => {},
                 },
                 .pop, .jump, .cond_jump => {},
@@ -374,7 +398,24 @@ fn carriedLoops(f: *ir.Func, t: *const bc.Template, insns: []const analyze.Insn,
         if (!whole or (!sure and !try takenWhole(f, t, insns, dead, head, k))) continue;
         const carried = try carriedIn(f, t, region);
         if (carried.len == 0) continue;
-        try out.append(f.alloc(), .{ .from = j.a, .to = j.pc, .carried = carried });
+        const fixed = try f.alloc().alloc(bool, t.nlocals);
+        @memset(fixed, true);
+        var pushes: u32 = 0;
+        const every = try f.alloc().alloc(bool, region.len);
+        @memset(every, true);
+        for (region, 0..) |i, n| {
+            switch (i.op) {
+                .store, .store_checked, .inc_local, .dec_local, .add_store_local => fixed[i.a] = false,
+                .call, .call1 => pushes += 1,
+                else => {},
+            }
+            if ((form(i.op) != .jump and form(i.op) != .cond_jump) or i.a <= i.pc or i.a > j.pc) continue;
+            for (region[n + 1 ..], every[n + 1 ..]) |x, *runs| {
+                if (x.pc >= i.a) break;
+                runs.* = false;
+            }
+        }
+        try out.append(f.alloc(), .{ .from = j.a, .to = j.pc, .carried = carried, .fixed = fixed, .pushes = pushes, .head = head, .every = every });
         lowest = head;
     }
     return out.items;
@@ -426,6 +467,32 @@ const Pooled = struct { bits: u64, float: bool, v: VReg };
 
 /// Of each kind, integer and float: the registers are also the loop's own to compute with.
 const max_pooled = 8;
+
+/// Something the register copy of a loop asks that no turn of it changes: an instruction whose
+/// operands are such values, or a guard on them. The copy calls nothing that writes, and what
+/// these read it does not write, so each is asked where the loop is entered and not on every
+/// turn (`Lowerer.closeLoop`): a local no instruction of the loop stores into, what kind of
+/// value it is, a site's cache, an array's buffer. A guard, and a read through a pointer a
+/// guard vouches for, is taken there only from an instruction every turn runs (`Loop.every`):
+/// one a turn may pass over would leave the whole loop to the generic code for a value the
+/// loop never meets.
+const Steady = union(enum) {
+    op: ir.Op,
+    guard: struct { cond: ir.CondCode, a: VReg, b: VReg },
+};
+
+/// A word of memory the register copy of a loop keeps in register `v` as well: read where the
+/// loop is entered, after what the loop asks there, and from then on written to both by the
+/// one place of the copy that changes it. A turn that read the word back from memory would
+/// wait for the turn before it to have stored it.
+const Mirror = struct { v: VReg, base: VReg, disp: i32 };
+
+/// The most a loop asks where it is entered: each answer it reads on a turn keeps a register
+/// for all of the loop.
+const max_steady = 40;
+
+/// The block that ends a window entry of a loop, and the instruction the entry is of.
+const Entry = struct { block: u32, at: usize };
 
 /// Whether `bits` takes the backend more than one instruction: a value with one 16-bit part
 /// that is not all zeros, or one that is not all ones, is a single move.
@@ -482,7 +549,17 @@ const Lowerer = struct {
     pool: std.ArrayList(Pooled) = .empty,
     /// The blocks that end the window entries of `loop`: each jumps to a register entry, and
     /// makes the constants of `pool` first.
-    entries: std.ArrayList(u32) = .empty,
+    entries: std.ArrayList(Entry) = .empty,
+    /// What the register copy of `loop` asks where it is entered, in the order it was first
+    /// asked, and the registers that hold the same on every turn: those of `pool` and those
+    /// `prelude` writes, each with whether the loop itself reads it (`keep`).
+    prelude: std.ArrayList(Steady) = .empty,
+    steadies: std.AutoHashMapUnmanaged(VReg, bool) = .empty,
+    mirrors: std.ArrayList(Mirror) = .empty,
+    /// The code being written is `prelude`'s: it goes to no block.
+    hoisting: bool = false,
+    /// The constants of the block being lowered that took no register of `pool`, by register.
+    consts: std.AutoHashMapUnmanaged(VReg, i64) = .empty,
     /// By pc outside `loop`, the block its register copy leaves for it through.
     exits: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     /// What is being written seldom runs (`seldom`), and the blocks of `loop` first written
@@ -510,6 +587,22 @@ const Lowerer = struct {
     }
 
     fn emit(l: *Lowerer, o: ir.Op) !void {
+        if (l.hoisting) return l.prelude.append(l.f.alloc(), .{ .op = o });
+        l.keep(o);
+        try l.emitOwn(o);
+    }
+
+    /// Notes the steady registers `o` reads: the loop needs them past where it is entered.
+    fn keep(l: *Lowerer, o: ir.Op) void {
+        if (l.steadies.count() == 0) return;
+        var buf: [ir.max_args]VReg = undefined;
+        for (o.uses(&buf)) |v| {
+            if (l.steadies.getPtr(v)) |kept| kept.* = true;
+        }
+    }
+
+    /// `emit` of what is no instruction of the loop's.
+    fn emitOwn(l: *Lowerer, o: ir.Op) !void {
         const b = l.cur.?;
         if (l.f.blocks.items[b].ops.items.len == 0) try (if (l.rare) &l.late else &l.order).append(l.f.alloc(), b);
         try l.f.emit(b, o);
@@ -526,14 +619,117 @@ const Lowerer = struct {
     /// `payload.dst` is overwritten.
     fn def(l: *Lowerer, comptime tag: std.meta.Tag(ir.Op), payload: @FieldType(ir.Op, @tagName(tag))) !VReg {
         var p = payload;
+        if (l.hoisting) if (l.steadied(tag, p)) |dst| return dst;
         p.dst = l.f.newVReg();
+        if (l.hoisting) try l.steadies.put(l.f.alloc(), p.dst, false);
         try l.emit(@unionInit(ir.Op, @tagName(tag), p));
         return p.dst;
     }
 
+    /// The register the prelude has `tag` of `payload` in, if it computes that already.
+    fn steadied(l: *Lowerer, comptime tag: std.meta.Tag(ir.Op), payload: @FieldType(ir.Op, @tagName(tag))) ?VReg {
+        var p = payload;
+        p.dst = 0;
+        for (l.prelude.items) |x| {
+            if (x != .op or std.meta.activeTag(x.op) != tag) continue;
+            var have = @field(x.op, @tagName(tag));
+            const dst = have.dst;
+            have.dst = 0;
+            if (std.meta.eql(have, p)) return dst;
+        }
+        return null;
+    }
+
+    /// `def` in the prelude, whose operands are steady: what it computes already, or with
+    /// `may` and room there, one more instruction of it.
+    fn defEarly(l: *Lowerer, comptime tag: std.meta.Tag(ir.Op), payload: @FieldType(ir.Op, @tagName(tag)), may: bool) !?VReg {
+        if (l.steadied(tag, payload)) |dst| return dst;
+        if (!may or l.prelude.items.len >= max_steady) return null;
+        l.hoisting = true;
+        defer l.hoisting = false;
+        return try l.def(tag, payload);
+    }
+
+    /// Whether `v` holds the same on every turn of the loop being lowered.
+    fn steady(l: *Lowerer, v: VReg) bool {
+        return l.pooling and (v == l.w or v == l.ctx or l.steadies.contains(v));
+    }
+
+    /// Whether every turn of the loop being lowered runs the instruction being lowered.
+    fn everyTurn(l: *Lowerer) bool {
+        const loop = l.loop.?;
+        return loop.every[l.at - loop.head];
+    }
+
+    /// `v` as the prelude reads it, when it is steady or a constant.
+    fn early(l: *Lowerer, v: VReg) !?VReg {
+        if (l.steady(v)) return v;
+        const x = l.consts.get(v) orelse return null;
+        l.hoisting = true;
+        defer l.hoisting = false;
+        return try l.konst(x);
+    }
+
+    /// Both operands as the prelude reads them, when one is steady and the other is steady
+    /// or a constant: what is computed from them is steady too.
+    fn earlyPair(l: *Lowerer, a: VReg, b: VReg) !?struct { VReg, VReg } {
+        if (!l.pooling or (!l.steady(a) and !l.steady(b))) return null;
+        const x = try l.early(a) orelse return null;
+        const y = try l.early(b) orelse return null;
+        return .{ x, y };
+    }
+
+    /// A load from `base + at`, in the prelude when `fixed` and `base` is steady: its caller
+    /// knows that the register copy of the loop writes nothing there. Every turn must ask
+    /// for a read through a pointer; the window is there to read whatever it holds.
+    fn loadAt(l: *Lowerer, base: VReg, at: i32, ty: ir.Type, fixed: bool) !VReg {
+        const p: @FieldType(ir.Op, "load") = .{ .dst = undefined, .base = base, .disp = at, .ty = ty };
+        if (fixed and l.steady(base)) {
+            if (try l.defEarly(.load, p, base == l.w or l.everyTurn())) |v| return v;
+        }
+        return l.def(.load, p);
+    }
+
+    /// The register that mirrors the word at `base + at` while the register copy of the loop
+    /// being lowered runs, when `base` is there to read where the loop is entered. Its caller
+    /// is the only place of the copy that writes the word, and writes both.
+    fn mirror(l: *Lowerer, base: VReg, at: i32) !?VReg {
+        if (!l.pooling) return null;
+        const b = try l.early(base) orelse return null;
+        for (l.mirrors.items) |m| {
+            if (m.base == b and m.disp == at) return m.v;
+        }
+        const v = l.f.newVReg();
+        try l.mirrors.append(l.f.alloc(), .{ .v = v, .base = b, .disp = at });
+        return v;
+    }
+
+    /// A word of the site's cache `ic`. In a loop's register copy it is read where the loop
+    /// is entered: a cache is written by the helpers, which the copy does not call.
+    fn cacheWord(l: *Lowerer, ic: *const c.JSRTIC, comptime field: []const u8) !VReg {
+        const icp = try l.konst(@intCast(@intFromPtr(ic)));
+        const p: @FieldType(ir.Op, "load") = .{ .dst = undefined, .base = icp, .disp = @offsetOf(c.JSRTIC, field) };
+        if (l.pooling) if (try l.early(icp)) |base| {
+            var q = p;
+            q.base = base;
+            if (try l.defEarly(.load, q, true)) |v| return v;
+        };
+        return l.def(.load, p);
+    }
+
+    /// Whether no instruction of the loop being lowered stores into window slot `index`: the
+    /// frame's header, or a local the loop only reads.
+    fn fixedSlot(l: *Lowerer, index: u32) bool {
+        if (!l.pooling) return false;
+        if (index < vm.header) return true;
+        return index < vm.header + l.t.nlocals and l.loop.?.fixed[index - vm.header];
+    }
+
     fn konst(l: *Lowerer, v: i64) !VReg {
         if (try l.pooled(@bitCast(v), false)) |k| return k;
-        return l.def(.@"const", .{ .dst = undefined, .imm = v });
+        const k = try l.def(.@"const", .{ .dst = undefined, .imm = v });
+        if (l.pooling and !l.hoisting) try l.consts.put(l.f.alloc(), k, v);
+        return k;
     }
 
     /// The register that holds `bits` for the whole of the loop being lowered, when the
@@ -549,6 +745,7 @@ const Lowerer = struct {
         if (kind == max_pooled) return null;
         const v = l.f.newVReg();
         try l.pool.append(l.f.alloc(), .{ .bits = bits, .float = float, .v = v });
+        try l.steadies.put(l.f.alloc(), v, false);
         return v;
     }
 
@@ -562,11 +759,11 @@ const Lowerer = struct {
     }
 
     fn load(l: *Lowerer, index: u32) !VReg {
-        return l.def(.load, .{ .dst = undefined, .base = l.w, .disp = disp(index) });
+        return l.loadAt(l.w, disp(index), .i64, l.fixedSlot(index));
     }
 
     fn loadF(l: *Lowerer, index: u32) !VReg {
-        return l.def(.load, .{ .dst = undefined, .base = l.w, .disp = disp(index), .ty = .f64 });
+        return l.loadAt(l.w, disp(index), .f64, l.fixedSlot(index));
     }
 
     fn store(l: *Lowerer, index: u32, v: VReg) !void {
@@ -582,10 +779,30 @@ const Lowerer = struct {
     }
 
     fn arith(l: *Lowerer, o: ir.Arith, a: VReg, b: VReg) !VReg {
+        if (try l.earlyPair(a, b)) |x| {
+            if (try l.defEarly(.arith, .{ .op = o, .dst = undefined, .a = x[0], .b = x[1] }, true)) |v| return v;
+        }
         return l.def(.arith, .{ .op = o, .dst = undefined, .a = a, .b = b });
     }
 
+    /// Whether the prelude leaves the chain when `a cond b`, so that no turn need ask: the
+    /// guard is on steady values, and it is the prelude's already or every turn would ask it.
+    /// It fails where the loop is entered, for the generic code of the instruction the entry
+    /// is of (`closeLoop`).
+    fn asked(l: *Lowerer, cond: ir.CondCode, a: VReg, b: VReg) !bool {
+        const x, const y = try l.earlyPair(a, b) orelse return false;
+        for (l.prelude.items) |g| {
+            if (g == .guard and g.guard.cond == cond and g.guard.a == x and g.guard.b == y) return true;
+        }
+        if (!l.everyTurn() or l.prelude.items.len >= max_steady) return false;
+        try l.prelude.append(l.f.alloc(), .{ .guard = .{ .cond = cond, .a = x, .b = y } });
+        return true;
+    }
+
     fn cbr(l: *Lowerer, cond: ir.CondCode, a: VReg, b: VReg, then: u32, else_: u32) !void {
+        // The path that goes on is then the only one.
+        if (then == leave and try l.asked(cond, a, b)) return l.br(else_);
+        std.debug.assert(!l.hoisting);
         // The instruction then runs from its start in the generic code, so every guard of an
         // instruction comes before the first value it puts.
         const owes: []const Owed = if (then == leave) try l.owed() else &.{};
@@ -779,8 +996,10 @@ const Lowerer = struct {
 
     /// Jumps to `no` unless `a` is `want`.
     fn guardEq(l: *Lowerer, a: VReg, want: u64, no: u32) !void {
+        const b = try l.konst(imm(want));
+        if (no == leave and try l.asked(.ne, a, b)) return;
         const yes = try l.block();
-        try l.cbr(.ne, a, try l.konst(imm(want)), no, yes);
+        try l.cbr(.ne, a, b, no, yes);
         l.cur = yes;
     }
 
@@ -812,13 +1031,19 @@ const Lowerer = struct {
         // A negative index is above every length when compared unsigned.
         try l.cbr(.uge, index, try l.arrayLength(p), no, inside);
         l.cur = inside;
-        const elements = try l.def(.load, .{ .dst = undefined, .base = p, .disp = @offsetOf(c.JSRTArray, "elements") });
-        return l.arith(.add, elements, try l.arith(.shl, index, try l.konst(3)));
+        return l.arith(.add, try l.elementsOf(p), try l.arith(.shl, index, try l.konst(3)));
+    }
+
+    /// The buffer of array `p`. The fast chain appends only where there is room, so the
+    /// buffer is the same on every turn of a loop.
+    fn elementsOf(l: *Lowerer, p: VReg) !VReg {
+        return l.loadAt(p, @offsetOf(c.JSRTArray, "elements"), .i64, true);
     }
 
     fn arrayLength(l: *Lowerer, p: VReg) !VReg {
         // `length` is a u32 and the IR loads 64 bits: keep the low half.
-        const raw = try l.def(.load, .{ .dst = undefined, .base = p, .disp = @offsetOf(c.JSRTArray, "length") });
+        // The fast chain changes an array's length only where it appends to one (`pushed`).
+        const raw = try l.loadAt(p, @offsetOf(c.JSRTArray, "length"), .i64, l.pooling and l.loop.?.pushes == 0);
         return l.arith(.@"and", raw, try l.konst(0xFFFF_FFFF));
     }
 
@@ -905,7 +1130,8 @@ const Lowerer = struct {
     fn dynObj(l: *Lowerer, v: VReg, no: u32) !VReg {
         try l.guardEq(try l.tagOf(v), boxTag(c.JSRT_TAG_OBJECT), no);
         const p = try l.ptrOf(v);
-        try l.guardEq(try l.def(.load, .{ .dst = undefined, .base = p, .disp = 0 }), @intFromPtr(&c.jsrt_class_dynamic), no);
+        // An object's class is the one it was made with.
+        try l.guardEq(try l.loadAt(p, 0, .i64, true), @intFromPtr(&c.jsrt_class_dynamic), no);
         return p;
     }
 
@@ -913,16 +1139,27 @@ const Lowerer = struct {
     /// the shape the cache recorded; else on to `slow`. A cache is filled only from an
     /// own-property hit on that shape, so a match is the site's key.
     fn cachedSlot(l: *Lowerer, p: VReg, ic: *const c.JSRTIC, slow: u32) !VReg {
-        const icp = try l.konst(@intCast(@intFromPtr(ic)));
-        const shape = try l.def(.load, .{ .dst = undefined, .base = p, .disp = @offsetOf(c.JSRTDynObject, "shape") });
-        const want = try l.def(.load, .{ .dst = undefined, .base = icp, .disp = @offsetOf(c.JSRTIC, "shape") });
+        return l.slotIn(try l.shapeOf(p), try l.slotsOf(p), ic, slow);
+    }
+
+    /// The register copy of a loop gives no object it found another shape or other slots: the
+    /// chain changes only its own literals.
+    fn shapeOf(l: *Lowerer, p: VReg) !VReg {
+        return l.loadAt(p, @offsetOf(c.JSRTDynObject, "shape"), .i64, true);
+    }
+
+    fn slotsOf(l: *Lowerer, p: VReg) !VReg {
+        return l.loadAt(p, @offsetOf(c.JSRTDynObject, "slots"), .i64, true);
+    }
+
+    /// `cachedSlot` of an object whose shape and slots are in registers.
+    fn slotIn(l: *Lowerer, shape: VReg, slots: VReg, ic: *const c.JSRTIC, slow: u32) !VReg {
         const hit = try l.block();
-        try l.cbr(.ne, shape, want, slow, hit);
+        try l.cbr(.ne, shape, try l.cacheWord(ic, "shape"), slow, hit);
         l.cur = hit;
         // `offset` is a u32 and the IR loads 64 bits: keep the low half.
-        const raw = try l.def(.load, .{ .dst = undefined, .base = icp, .disp = @offsetOf(c.JSRTIC, "offset") });
+        const raw = try l.cacheWord(ic, "offset");
         const off = try l.arith(.shl, try l.arith(.@"and", raw, try l.konst(0xFFFF_FFFF)), try l.konst(3));
-        const slots = try l.def(.load, .{ .dst = undefined, .base = p, .disp = @offsetOf(c.JSRTDynObject, "slots") });
         return l.arith(.add, slots, off);
     }
 
@@ -1189,6 +1426,7 @@ const Lowerer = struct {
 
     /// Leaves the fast chain when `a cond b`.
     fn bailIf(l: *Lowerer, cond: ir.CondCode, a: VReg, b: VReg) !void {
+        if (try l.asked(cond, a, b)) return;
         const next = try l.block();
         try l.cbr(cond, a, b, leave, next);
         l.cur = next;
@@ -1460,11 +1698,17 @@ const Lowerer = struct {
     /// `place` with a move of the run's pointer and a guard of its own, which starts a stretch.
     fn placeFirst(l: *Lowerer, site: c.JSRTYoungSite) !VReg {
         const run = try l.konst(@intCast(@intFromPtr(site.run)));
-        const top = try l.def(.load, .{ .dst = undefined, .base = run, .disp = @offsetOf(c.JSRTYoungRun, "bump") });
         l.grows.clearRetainingCapacity();
-        const at = try l.arith(.sub, top, try l.growing(site.total));
-        try l.bailIf(.ult, at, try l.def(.load, .{ .dst = undefined, .base = run, .disp = @offsetOf(c.JSRTYoungRun, "limit") }));
-        try l.emit(.{ .store = .{ .base = run, .disp = @offsetOf(c.JSRTYoungRun, "bump"), .src = at } });
+        const bump = @offsetOf(c.JSRTYoungRun, "bump");
+        // Every literal of a loop moves the one pointer. A guard that fails leaves the
+        // register ahead of the word, and the loop with it: its next entry reads the word.
+        const at = if (try l.mirror(run, bump)) |top| at: {
+            try l.emit(.{ .arith = .{ .op = .sub, .dst = top, .a = top, .b = try l.growing(site.total) } });
+            break :at top;
+        } else try l.arith(.sub, try l.def(.load, .{ .dst = undefined, .base = run, .disp = bump }), try l.growing(site.total));
+        // The allocator moves a run's end, and the chain does not call it.
+        try l.bailIf(.ult, at, try l.loadAt(run, @offsetOf(c.JSRTYoungRun, "limit"), .i64, true));
+        try l.emit(.{ .store = .{ .base = run, .disp = bump, .src = at } });
         l.fold = .{ .cur = l.cur.?, .bails = l.bails.items.len, .at = at, .bytes = site.total };
         return l.lowest(at);
     }
@@ -1553,8 +1797,94 @@ const Lowerer = struct {
                 if (i.op == .load_env_checked) try l.bailIf(.eq, v, try l.konst(imm(rt.uninitialized)));
                 try l.put(l.slot(d), .{ .bits = v });
             },
+            .get_method => return l.boundMethod(i),
+            .call, .call1 => return l.pushed(i),
             else => return false,
         }
+        return true;
+    }
+
+    /// `array.push` about to be called (`getMethod`), with its helper's paths as guards: the
+    /// receiver is an array with no properties of its own, and this activation's cache for the
+    /// site holds it. Any other name is as often asked of an object, whose method the generic
+    /// code reads without leaving a chain for it.
+    fn boundMethod(l: *Lowerer, i: analyze.Insn) !bool {
+        if (!std.mem.eql(u8, std.mem.span(l.t.keys[i.a]), "push")) return false;
+        const s = l.slot(i.depth - 1);
+        const p = try l.heapOf(s, .array);
+        var k = l.knownAt(s);
+        const this = try l.bitsOf(s, &k);
+        // The chain gives no array a property, and an activation's method cache is written by
+        // the helper that reads a method.
+        const shape = try l.loadAt(p, @offsetOf(c.JSRTArray, "shape"), .i64, true);
+        const root: i64 = @intCast(@intFromPtr(&c.jsrt_shape_root));
+        if (l.steady(shape)) {
+            // Where the loop is entered there is one path: the guard is that neither
+            // difference is zero, each as its top bit.
+            const zero = try l.konst(0);
+            const other = try l.arith(.xor, shape, try l.konst(root));
+            const a = try l.arith(.@"or", shape, try l.arith(.sub, zero, shape));
+            const b = try l.arith(.@"or", other, try l.arith(.sub, zero, other));
+            try l.bailIf(.ne, try l.arith(.shr, try l.arith(.@"and", a, b), try l.konst(63)), zero);
+        } else {
+            const named = try l.block();
+            const plain = try l.block();
+            try l.cbr(.eq, shape, try l.konst(0), plain, named);
+            l.seldom(true);
+            l.cur = named;
+            try l.cbr(.ne, shape, try l.konst(root), leave, plain);
+            l.seldom(false);
+            l.cur = plain;
+        }
+        const cache: u32 = @intCast(vm.methodCacheIndex(l.t, i.b));
+        // An empty cache holds undefined, which is no array.
+        try l.bailIf(.ne, this, try l.loadAt(l.w, disp(cache), .i64, true));
+        try l.put(s, .{ .bits = try l.loadAt(l.w, disp(cache + 1), .i64, true), .live = true, .bound = .{ .cache = cache, .this = this, .p = p } });
+        return true;
+    }
+
+    /// `a.push(v)` (`push`) whose callee the chain read for this receiver (`boundMethod`), so
+    /// it is the runtime's own `push` bound to that array. An array with room takes the
+    /// element in place. The chain calls nothing, so an array with no room, and one that is
+    /// not dirty and owes the collector its write barrier, leave it for the generic code.
+    fn pushed(l: *Lowerer, i: analyze.Insn) !bool {
+        if (i.a != 1) return false;
+        const base = i.depth - 3;
+        const s = l.slot(base);
+        const b = l.knownAt(s).bound orelse return false;
+        const ic = l.methodSite(base, "push") orelse return false;
+        if (b.cache != vm.methodCacheIndex(l.t, ic) or l.knownAt(s + 1).bits != b.this) return false;
+        // `length` and `capacity` are adjacent u32s, read and written as one word (`push`).
+        const length = @offsetOf(c.JSRTArray, "length");
+        // Only a collection takes the dirty bit away, and the chain calls nothing.
+        const prefix = try l.loadAt(b.p, -c.JSRT_GC_HEADER_BYTES, .i64, true);
+        try l.bailIf(.eq, try l.arith(.@"and", prefix, try l.konst(imm(@as(u64, 1) << c.JSRT_GC_DIRTY_BIT))), try l.konst(0));
+        // The only instruction of a loop that appends is the only one to change a length. The
+        // mirror is read where the loop is entered, so the array must be known for one there:
+        // it is when its prefix is read there, after the guards that it is an array.
+        const kept = if (l.steady(prefix) and l.loop.?.pushes == 1) try l.mirror(b.p, length) else null;
+        const word = kept orelse try l.def(.load, .{ .dst = undefined, .base = b.p, .disp = length });
+        const len = try l.arith(.@"and", word, try l.konst(0xFFFF_FFFF));
+        try l.bailIf(.uge, len, try l.arith(.shr, word, try l.konst(32)));
+        // A literal is now the array's to show: a read through the array finds its shape and
+        // slots as the runtime keeps them.
+        if (l.objectAt(s + 2)) |o| if (!o.whole()) {
+            try l.makeWhole(o.*);
+            o.stored = true;
+            o.filled = .full;
+        };
+        var v = l.knownAt(s + 2);
+        try l.storeKnown(&v, s + 2, try l.arith(.add, try l.elementsOf(b.p), try l.arith(.shl, len, try l.konst(3))), 0);
+        try l.know(s + 2, v);
+        // The length is below the capacity, so the sum does not carry into it.
+        const one = try l.konst(1);
+        const count = try l.arith(.add, len, one);
+        const next = if (kept) |w| next: {
+            try l.emit(.{ .arith = .{ .op = .add, .dst = w, .a = w, .b = one } });
+            break :next w;
+        } else try l.arith(.add, word, one);
+        try l.emit(.{ .store = .{ .base = b.p, .disp = length, .src = next } });
+        try l.putDouble(s, try l.def(.cvt, .{ .dst = undefined, .src = count, .from = .i64, .to = .f64 }));
         return true;
     }
 
@@ -1574,10 +1904,11 @@ const Lowerer = struct {
     /// What is known of the value at `at`, read into a register of each kind: a double is
     /// computed with in a float one, which the bits of an integer one reach only through
     /// memory.
-    fn valueAt(l: *Lowerer, at: VReg) !Known {
+    /// `fixed` when the register copy of a loop writes nothing at `at` (`loadAt`).
+    fn valueAt(l: *Lowerer, at: VReg, fixed: bool) !Known {
         return .{
-            .bits = try l.def(.load, .{ .dst = undefined, .base = at, .disp = 0 }),
-            .f = try l.def(.load, .{ .dst = undefined, .base = at, .disp = 0, .ty = .f64 }),
+            .bits = try l.loadAt(at, 0, .i64, fixed),
+            .f = try l.loadAt(at, 0, .f64, fixed),
             .live = true,
         };
     }
@@ -1596,16 +1927,49 @@ const Lowerer = struct {
     /// `obj.key` (window slot `from` -> slot `to`) as `cachedProp` reads it, with its helper's
     /// paths as guards: the generic code they leave for fills the site's cache.
     fn cachedField(l: *Lowerer, from: u32, ic: u32, to: u32) !void {
-        const k = try l.valueAt(try l.cachedSlot(try l.heapOf(from, .dyn), &l.t.ics[ic], leave));
-        try l.unlessAccessor(k.bits.?, leave);
+        const p = try l.heapOf(from, .dyn);
+        var o = l.knownAt(from);
+        if (o.shape == null) {
+            o.shape = try l.shapeOf(p);
+            o.slots = try l.slotsOf(p);
+            try l.know(from, o);
+        }
+        // The chain stores into the slots of its own literals only.
+        var k = try l.valueAt(try l.slotIn(o.shape.?, o.slots.?, &l.t.ics[ic], leave), true);
+        if (l.computedWith(to)) {
+            // The arithmetic would leave for anything but a number, and an accessor is none:
+            // the one guard is asked here, where the generic code reads the member again.
+            const m = try l.konst(imm(mask));
+            try l.bailIf(.eq, try l.arith(.@"and", k.bits.?, m), m);
+            k.double = true;
+        } else try l.unlessAccessor(k.bits.?, leave);
         try l.put(to, k);
+    }
+
+    /// Whether the instruction that takes window slot `index`, an operand the instruction
+    /// being lowered puts, computes with it as a number, with nothing but puts of other
+    /// operands before it.
+    fn computedWith(l: *Lowerer, index: u32) bool {
+        if (index < l.slot(0)) return false;
+        const d = index - l.slot(0);
+        for (l.insns[l.at + 1 ..]) |j| {
+            if (j.leader or j.depth <= d) return false;
+            switch (form(j.op)) {
+                .number, .literal, .frame, .load, .local_int, .locals, .local_prop => {},
+                .binary, .add_store => if (j.depth - 2 <= d) return true,
+                .prop => if (j.op != .get_prop_local and j.depth - 1 == d) return false,
+                .elem => if (j.op != .get_elem_locals and j.depth - 2 <= d) return false,
+                else => return false,
+            }
+        }
+        return false;
     }
 
     /// `array[index]` (window slots `from` and `index` -> slot `to`) as `getElem` reads it,
     /// with its helper's paths as guards.
     fn elementOf(l: *Lowerer, from: u32, index: u32, to: u32) !void {
         const p = try l.heapOf(from, .array);
-        const k = try l.valueAt(try l.elementAt(p, try l.indexOf(index), leave));
+        const k = try l.valueAt(try l.elementAt(p, try l.indexOf(index), leave), false);
         try l.bailIf(.eq, k.bits.?, try l.konst(imm(c.JSRT_HOLE)));
         try l.put(to, k);
     }
@@ -1648,15 +2012,60 @@ const Lowerer = struct {
     fn closeLoop(l: *Lowerer) !void {
         const loop = l.loop orelse return;
         l.pooling = false;
+        const was = l.cur;
+        l.rare = true;
+        var names: std.AutoHashMapUnmanaged(VReg, VReg) = .empty;
+        for (l.entries.items, 0..) |e, n| {
+            // Before the jump to the register entry, which ended the block.
+            const jump = l.f.blocks.items[e.block].ops.pop().?;
+            std.debug.assert(l.f.blocks.items[e.block].ops.items.len != 0);
+            l.cur = e.block;
+            names.clearRetainingCapacity();
+            for (l.pool.items) |x| {
+                const v = try l.entryName(&names, x.v, n);
+                try l.emitOwn(if (x.float) .{ .fconst = .{ .dst = v, .ty = .f64, .bits = x.bits } } else .{ .@"const" = .{ .dst = v, .imm = @bitCast(x.bits) } });
+            }
+            for (l.prelude.items) |x| switch (x) {
+                .op => |o| {
+                    var again = o;
+                    switch (again) {
+                        .@"const" => {},
+                        .load => |*y| y.base = names.get(y.base) orelse y.base,
+                        .cvt => |*y| y.src = names.get(y.src) orelse y.src,
+                        .arith => |*y| {
+                            y.a = names.get(y.a) orelse y.a;
+                            y.b = names.get(y.b) orelse y.b;
+                        },
+                        else => unreachable,
+                    }
+                    switch (again) {
+                        inline .@"const", .load, .cvt, .arith => |*y| y.dst = try l.entryName(&names, y.dst, n),
+                        else => unreachable,
+                    }
+                    try l.emitOwn(again);
+                },
+                .guard => |g| {
+                    const next = try l.block();
+                    try l.emitOwn(.{ .cbr = .{ .cond = g.cond, .a = names.get(g.a) orelse g.a, .b = names.get(g.b) orelse g.b, .then = leave, .@"else" = next } });
+                    // Among the guards of the instruction the entry is of, which `generic`
+                    // meets in the order of their instructions. The window is whole here.
+                    var k = l.bails.items.len;
+                    while (k > 0 and l.bails.items[k - 1].at > e.at) k -= 1;
+                    try l.bails.insert(l.f.alloc(), k, .{ .block = l.cur.?, .op = l.f.blocks.items[l.cur.?].ops.items.len - 1, .at = e.at });
+                    l.paid += 1;
+                    l.cur = next;
+                },
+            };
+            for (l.mirrors.items) |m| try l.emitOwn(.{ .load = .{ .dst = m.v, .base = names.get(m.base) orelse m.base, .disp = m.disp } });
+            try l.emitOwn(jump);
+        }
+        l.mirrors.clearRetainingCapacity();
+        l.rare = false;
         try l.order.appendSlice(l.f.alloc(), l.late.items);
         l.late.clearRetainingCapacity();
-        const was = l.cur;
-        for (l.entries.items) |b| {
-            const ops = &l.f.blocks.items[b].ops;
-            // Before the jump to the register entry, which ends the block.
-            const at = ops.items.len - 1;
-            for (l.pool.items) |x| try ops.insert(l.f.alloc(), at, if (x.float) .{ .fconst = .{ .dst = x.v, .ty = .f64, .bits = x.bits } } else .{ .@"const" = .{ .dst = x.v, .imm = @bitCast(x.bits) } });
-        }
+        l.prelude.clearRetainingCapacity();
+        l.steadies.clearRetainingCapacity();
+        l.consts.clearRetainingCapacity();
         var it = l.exits.iterator();
         while (it.next()) |e| {
             l.cur = e.value_ptr.*;
@@ -1667,6 +2076,17 @@ const Lowerer = struct {
         l.pool.clearRetainingCapacity();
         l.exits.clearRetainingCapacity();
         l.cur = was;
+    }
+
+    /// The register entry `n` of a loop writes steady register `v` to. Only what the loop
+    /// reads needs one name in every entry. The rest is done with before the loop begins, and
+    /// under one name it would hold a machine register from the first entry to the last:
+    /// the backend gives a register one stretch of the code, with no gaps.
+    fn entryName(l: *Lowerer, names: *std.AutoHashMapUnmanaged(VReg, VReg), v: VReg, n: usize) !VReg {
+        if (n == 0 or l.steadies.get(v).?) return v;
+        const fresh = l.f.newVReg();
+        try names.put(l.f.alloc(), v, fresh);
+        return fresh;
     }
 
     /// Where conditional jump `j` goes on true and on false.
@@ -1713,7 +2133,7 @@ const Lowerer = struct {
         const loop = l.loop orelse return;
         l.seldom(true);
         for (loop.carried) |x| try l.emit(.{ .copy = .{ .dst = x.v, .src = try l.doubleOf(vm.header + x.local) } });
-        try l.entries.append(l.f.alloc(), l.cur.?);
+        try l.entries.append(l.f.alloc(), .{ .block = l.cur.?, .at = l.at });
         try l.br(try l.edge(i.pc));
         l.seldom(false);
         l.cur = l.carried_blocks.get(i.pc).?;
@@ -1874,7 +2294,8 @@ const Lowerer = struct {
                 if (!chained(l.t, i)) return false;
                 const a = try l.doubleOf(vm.header + i.a);
                 const len = try l.arrayLength(try l.heapOf(vm.header + i.c, .array));
-                const b = try l.def(.cvt, .{ .dst = undefined, .src = len, .from = .i64, .to = .f64 });
+                const as: @FieldType(ir.Op, "cvt") = .{ .dst = undefined, .src = len, .from = .i64, .to = .f64 };
+                const b = (if (l.steady(len)) try l.defEarly(.cvt, as, true) else null) orelse try l.def(.cvt, as);
                 try l.fastBinary(bc.localOperator(i.op), a, b, null, l.slot(d));
             },
             // Outside a loop with carried locals a jump has nothing to carry: the generic one.

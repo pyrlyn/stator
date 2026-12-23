@@ -31,7 +31,9 @@ interface Ran {
 function run(command: string, args: readonly string[], env: NodeJS.ProcessEnv = {}): Ran {
   const r = spawnSync(command, args, {
     encoding: 'utf8',
-    timeout: 60_000,
+    // Under gc stress every allocation is a collection that verifies the heap, and the
+    // scripts that fill a run to its end allocate hundreds of thousands of objects.
+    timeout: 180_000,
     env: { ...process.env, ...env },
   });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
