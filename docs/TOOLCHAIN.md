@@ -23,7 +23,7 @@ that changes the pin, and note the reason in `plan-notes.md`.
 | oxlint                    | `1.94.0` (exact)   | `devDependencies`                                                                                                                                                                                                                |
 | oxlint-tsgolint           | `7.0.2008` (exact) | `devDependencies`. The type-aware backend `oxlint --type-aware` runs through (plan-notes 224).                                                                                                                                   |
 | oxfmt                     | `0.79.0` (exact)   | `devDependencies`                                                                                                                                                                                                                |
-| cpd (copy/paste detector) | `5.4.3` (exact)    | `devDependencies`. The Rust engine of jscpd. `.jscpd.json`: our TypeScript, JavaScript, C and Zig source only (tests, vendor, docs, `site/`, Stator Transpiler and the Zig compiler excluded), identifier-insensitive, AI reporter; fails on any clone not in `.jscpd-baseline.json` (AGENTS.md golden rule 10) |
+| cpd (copy/paste detector) | `5.4.3` (exact)    | `devDependencies`. The Rust engine of jscpd. `.jscpd.json`: our TypeScript, JavaScript, C and Zig source only (tests, vendor, docs, Stator Transpiler and the Zig compiler excluded), identifier-insensitive, AI reporter; fails on any clone not in `.jscpd-baseline.json` (AGENTS.md golden rule 10) |
 | vitest                    | `5.1.1` (exact)    | `devDependencies` (root + `packages/tests`). Unit-test runner (plan-notes 285); `test:impact` picks its files from the impact map (plan-notes 293).                                                                                                  |
 | c8                        | `12.0.0` (exact)   | `devDependencies`. `test:coverage`: V8 coverage across vitest workers and every CLI subprocess (plan-notes 285).                                                                                                                 |
 | vite                      | `8.4.1` (exact)    | `peerDependencies` (`^8.3.2`) and `devDependencies` of `packages/vite-stator`; `devDependencies` of `examples/vite`. The default bundler adapter and the `stator()` plugin (T12.2, plan-notes 321). Bumped 8.3.1 → 8.3.2 with the creator's permission; the devDependency has moved by patch bumps since (#141), then 8.3.8 → 8.4.1 (#369, plan-notes 415). The adapter coerces a null source-map source to `""`. |
@@ -49,24 +49,10 @@ TypeScript is deliberately **not** on `latest`: `latest` is now 7.x (the Go port
 public compiler API plan.md §0.3 rules out. `6.0.3` is the newest stable 6.x. Re-evaluate
 quarterly and record the outcome in `plan-notes.md`.
 
-Dependabot (`.github/dependabot.yml`, plan-notes 212) proposes weekly bumps for the npm trees (the
-root and `site/`) and the GitHub Actions, and Renovate (`renovate.json`) bumps the `mise.toml` pins.
+Dependabot (`.github/dependabot.yml`, plan-notes 212) proposes weekly bumps for the root npm workspace and the GitHub Actions, and Renovate (`renovate.json`) bumps the `mise.toml` pins.
 Neither keeps the rule above by itself: a PR that moves a row of this table needs that row (and the
 one in `toolchain.md`) updated before merge. Dependabot never proposes a TypeScript or `@types/node`
 major.
-
-## Site (`site/`)
-
-The landing page is its own Astro project with its own lockfile (`site/pnpm-lock.yaml`), built and
-checked by `.github/workflows/pages.yml`, never by `pnpm run ci`. That workflow publishes only when
-the repository has a GitHub Pages site; otherwise it still builds and checks, and skips the deploy.
-
-| Package                     | Pin                | Where pinned                                                                                                                                         |
-| --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| astro                       | `^7.4.13`          | `dependencies` in `site/package.json`. The static site build and its `<meta>` CSP (`security.csp`)                                                   |
-| `@fontsource/ibm-plex-sans` | `5.3.0` (exact)    | `dependencies` in `site/package.json`. Self-hosted IBM Plex Sans (OFL-1.1), so a visit requests nothing from a third party (Task 6.26, plan-notes 336) |
-| `@fontsource/ibm-plex-mono` | `5.3.0` (exact)    | `dependencies` in `site/package.json`. Self-hosted IBM Plex Mono, as above                                                                           |
-| playwright-core             | `1.65.1` (exact)   | `devDependencies` in `site/package.json`. `pnpm run check:browser` drives the installed Chrome over `dist/`; downloads no browser (plan-notes 336)   |
 
 ## Verified development host
 
@@ -108,7 +94,6 @@ Environment overrides for a packed `statorc` install match development: `STATOR_
 
 ```
 pnpm install --frozen-lockfile   # install exactly the pinned tree
-pnpm --dir site install --frozen-lockfile
 pnpm run ci                      # check-node -> check-js-sources -> typecheck -> lint -> dupes -> runtime -> unit -> runtime corpus -> subset -> golden -> selfhost -> builtins -> node-coverage -> leak -> asan
 pnpm run test                    # unit tests via vitest (the default; coverage is on-demand, not per-run)
 pnpm run test:impact             # only the tests your diff reaches, every harness (plan.md §9 Task 6.17); prints its reasons, falls back to the full run
@@ -154,46 +139,52 @@ from the last build rebuilds every object (`packages/runtime/build*/cflags.txt`)
 
 ## CI stages (`.github/workflows/ci.yml`)
 
-CI runs in two stages (plan-notes 292):
+The serial local gate is `pnpm run ci` above. `./ci.sh` adds the Zig suites and an ASan
+archive build. Hosted jobs use the pinned Node via the setup action. Stage 1 starts
+`static analysis` and `frontend (linux/x64)` immediately. Only desktop jobs wait for both.
+Other Linux jobs start independently.
 
-1. **Stage 1, Linux only:** `static analysis` (typecheck, `lint` = oxlint `--deny-warnings` + oxfmt
-   check, `dupes`, `scripts/check-js-sources.ts`, then jactionlint over the workflows against
-   `.github/jactionlint-baseline.json`, which is empty; the job installs the version `mise.toml` pins) and `frontend (linux/x64)` (subset tests, runtime archive, unit tests **with
-   coverage**; uploads the `coverage-lcov` artifact). This is the only job that collects coverage.
-2. **Stage 2, Windows and macOS:** `frontend-desktop` (macOS and Windows, plain `pnpm run test`),
-   plus the `-macos` twins of `runtime`, `asan`, `intl` and `ffi`. Each has
-   `needs: [static, frontend-coverage]`, so none starts unless every stage-1 job passed.
+| Configured on PR and main push | Linux x64 | Linux arm64 | macOS arm64 | Windows x64 and arm64 |
+| --- | --- | --- | --- | --- |
+| Static analysis, including workflow lint and `test:node-coverage` | yes | — | — | — |
+| Frontend typecheck, subset and unit tests | with coverage | yes | conditional | frontend only, native cases skip |
+| Runtime corpus, goldens, selfhost, builtins, leak | yes | yes | conditional | — |
+| Separate ASan/UBSan goldens, intl and FFI | yes | yes | conditional | — |
+| Test262, eight shards and aggregate | yes | — | — | — |
+| `zig-core:test`, `interp:test`, compiler build and `test:zigdiff` | yes | — | — | — |
+| Compile jobs smoke including `test:pack`, gcc goldens | yes | — | — | — |
 
-Other Linux jobs (`test262` in 8 shards plus its report job, `zig suites`, Linux arm64 `frontend`,
-Linux `runtime`/`asan`/`intl`/`ffi`, `impact map` and `impact select`, and the non-required
-`compile jobs smoke` and `gcc goldens`) belong to neither stage and run ungated, in parallel with
-stage 1. `zig suites` runs `zig-core:test` and `interp:test`, builds `statorc-zig` and runs
-`test:zigdiff`. `revert-on-failure` reverts a push to `main` whose run failed. `gcc goldens` builds the runtime and runs `test:golden` with `CC=gcc`
-(plan/T35, "C compiler" below). Every other job that builds or links C, Test262 included, first
-runs `.github/actions/clang`, so statorc's default and the justfiles' `clang` are mise's pinned
-LLVM 21.1.8 on Linux and macOS (plan-notes 410). Test commands in `ci.yml` and `nightly.yml` always
-run: the workflow does not read `SKIP_CI_TESTS` (issue #358, plan-notes 416). A green job is a job
-whose tests ran. `MACOS_CI_DISABLED` still omits the macOS jobs rather than reporting them skipped.
+The **correctness gate** reads job-level `needs` for the first six rows. Missing,
+cancelled, skipped or failed required jobs fail it. With `MACOS_CI_DISABLED=true`
+the frontend matrix excludes macOS and the four macOS twins are optional. A green
+matrix result cannot establish individual step counts or certify an omitted platform.
+Smoke, gcc and impact jobs are outside this gate. Typecheck builds the transpiler.
+Its own emit fixtures and TS7 differential suite are separate checks.
 
-**Required to merge into `main`** (the `protect-main` ruleset; cloud-review T21, plan-notes 370):
-`static analysis`, `frontend (linux/x64)`, `frontend (windows/x64)` and
-`frontend (windows/arm64)`. That set is the **fast merge gate** (stage 1 plus Windows compilers).
-It does not wait for runtime goldens, Zig suites, Test262, ASan, intl, or ffi — those jobs still
-run in parallel on every pull request and on `main`.
+**Observed main rules** at the 2026-12-19 audit (base `161535b0`) required static analysis,
+frontend on Linux x64 and both Windows architectures, all eight Test262 shards,
+`test262 conformance` and `zig suites`. Neither `correctness gate` nor a pipeline,
+branch-check or release status appeared in that list. The classic protection endpoint
+returned 404. The effective rules endpoint returned the checks above. No release
+workflow is defined here. The main-only revert job runs after a failure and has
+exceptions including workflow edits. It cannot prevent a merge.
 
-**Full correctness** is the `correctness gate` job: it succeeds only when every job in the list
-`scripts/ci-correctness-gate.ts` shares with `revert-on-failure` actually ran and passed
-(Test262 shards and report, static, both frontend stages, Linux and macOS runtime/asan/intl/ffi,
-and `zig suites`). Skipped or cancelled jobs fail the gate (macOS twins are omitted when
-`MACOS_CI_DISABLED=true`, same as today). The job writes commit SHA and status to the run
-summary. It is not yet a required ruleset context; add `correctness gate` to `protect-main` when
-release merges must prove the full matrix executed (issue #358).
+Only `nightly.yml` configures `engine:test` (including GC stress), alongside differential
+testing, impact recording and weekly benchmarks. GitHub reported this workflow as
+`disabled_manually` and returned no push run for the base SHA. Verify live settings and
+inspect individual steps for the intended SHA before claiming execution.
 
-The macOS frontend legs are not on the merge gate: under `MACOS_CI_DISABLED=true` the matrix
-drops them entirely rather than reporting `skipped`, so a required macOS context would block every
-PR with a check that never appears. Admin can still bypass on a PR; an ordinary merge cannot.
-The ruleset is GitHub state only — nothing in-tree re-applies it (the `repo-settings` caller never
-had `REPO_ADMIN_TOKEN`, plan-notes 370).
+```sh
+gh api repos/pyrlyn/stator/rules/branches/main --jq '.[] | select(.type=="required_status_checks")'
+gh workflow list --all --repo pyrlyn/stator
+gh run list --repo pyrlyn/stator --commit "$(git rev-parse HEAD)"
+gh run view RUN_ID --repo pyrlyn/stator --json headSha,jobs
+```
+
+For a downloaded shard set run `pnpm run test262 -- --aggregate shards`. Every
+index from 1 through the common divisor must appear exactly once, with a nonempty
+results array for the pinned Test262 commit. The corpus pin identifies the tests.
+Use the workflow run to establish the compiler SHA.
 
 ## Compile-time opt level (`STATOR_OPT` / `--opt`)
 
