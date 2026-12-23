@@ -296,10 +296,6 @@ and is proved in `unit/bundler.test.ts`.
 
 ## 5. The API
 
-The experimental Zig CLI uses the same Node adapter for JS package graphs. See
-[JavaScript packages in the Zig compiler](zig-core.md#javascript-packages) for the
-source overlay and the current dependency on the TypeScript planner.
-
 `statorc/api` (T12.1). The compiler imports no bundler (§0.9). It loads an adapter by module
 name only when the graph imports a package or, under `--node`, holds a CommonJS project file.
 `CompileRequest.node` and `vendorEntry(entry, mode, node)` carry the flag.

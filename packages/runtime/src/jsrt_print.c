@@ -302,7 +302,7 @@ static void inspect_scalar(JSRTBuf *out, jsrt_value v, bool quote_strings) {
     snprintf(buf, sizeof buf, "%d", jsrt_as_int32(v));
     jsrt_buf_puts(out, buf);
   } else if (jsrt_is(v, JSRT_TAG_CLOSURE)) {
-    const char *name = jsrt_as_closure(v)->name;
+    const char *name = jsrt_function_display_name(jsrt_as_closure(v));
     if (name[0] == '\0') {
       jsrt_buf_puts(out, "[Function (anonymous)]");
     } else {
@@ -719,6 +719,12 @@ static bool key_is_identifier(const char *key) {
 }
 
 static void append_key(JSRTBuf *out, const char *key) {
+  if (jsrt_key_is_symbol(key)) {
+    jsrt_buf_puts(out, "Symbol(");
+    jsrt_buf_puts(out, jsrt_symbol_key_description(key));
+    jsrt_buf_putc(out, ')');
+    return;
+  }
   if (key_is_identifier(key)) {
     jsrt_buf_puts(out, key);
     return;
@@ -1172,7 +1178,7 @@ static void inspect_function(JSRTBuf *out, jsrt_value v, int recurse, size_t ind
   if (c->name[0] == '\0') {
     snprintf(label, sizeof label, "[Function (anonymous)]");
   } else {
-    snprintf(label, sizeof label, "[Function: %s]", c->name);
+    snprintf(label, sizeof label, "[Function: %s]", jsrt_function_display_name(c));
   }
   emit_labeled(out, label, dyn_entries(c->props, count, recurse, indent), count, indent);
 }

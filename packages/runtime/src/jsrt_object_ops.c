@@ -49,9 +49,11 @@ static bool shape_slot_hit(jsrt_value *out, jsrt_value *slots, JSRTShape *shape,
 }
 
 /* One walk serves all three entry points: what varies is only what each index becomes. */
-typedef enum { OBJ_KEYS, OBJ_VALUES, OBJ_ENTRIES } ObjSelect;
+typedef enum { OBJ_KEYS, OBJ_KEYS_AND_SYMBOLS, OBJ_VALUES, OBJ_ENTRIES } ObjSelect;
 
-static jsrt_value collect(jsrt_value v, ObjSelect select) {
+static jsrt_value collect(jsrt_value v, ObjSelect wanted) {
+  const bool symbols = wanted == OBJ_KEYS_AND_SYMBOLS;
+  const ObjSelect select = symbols ? OBJ_KEYS : wanted;
   if (
     !jsrt_is(v, JSRT_TAG_OBJECT) && !jsrt_is(v, JSRT_TAG_ARRAY) && !jsrt_is(v, JSRT_TAG_STRING)
   ) {
@@ -127,6 +129,9 @@ static jsrt_value collect(jsrt_value v, ObjSelect select) {
     const JSRTShape *link = declared || links == NULL ? NULL : links[i - fixed_count];
     const uint32_t slot = link != NULL ? link->offset : fixed_order[i];
     const char *key = link != NULL ? link->key : jsrt_fixed_own_key(fixed->cls, slot);
+    if (!symbols && jsrt_key_is_symbol(key)) {
+      continue;
+    }
     jsrt_value value = link != NULL && slots != NULL ? slots[slot] : fixed->fields[slot];
     /* An accessor's value is what its getter RETURNS: Object.values and Object.entries perform a
      * [[Get]], while Object.keys needs only the key and must not call anything. jsrt_get_prop is
@@ -320,7 +325,7 @@ jsrt_value jsrt_object_assign(jsrt_value target, jsrt_value source) {
     return target;
   }
   JSRT_FRAME(2);
-  JSRT_LOCAL(0) = collect(source, OBJ_KEYS);
+  JSRT_LOCAL(0) = collect(source, OBJ_KEYS_AND_SYMBOLS);
   if (jsrt_pending()) {
     JSRT_FRAME_POP();
     return JSRT_UNDEFINED;

@@ -112,7 +112,7 @@ export fn jsrt_shape_intern(key: [*:0]u8) [*:0]const u8 {
 }
 
 /// Enumeration order (§10.1.11.1 OrdinaryOwnPropertyKeys): array-index keys first, ascending, then
-/// every other key in insertion order, which is offset order. Offsets are unique, so this is a
+/// every other string key in insertion order, which is offset order, then the symbols likewise. Offsets are unique, so this is a
 /// total order and any sort of it is deterministic. The index test is the one C spelling
 /// (`jsrt_key_is_array_index`), shared with fixed-shape enumeration, not a second copy.
 fn before(_: void, a: Link, b: Link) bool {
@@ -122,6 +122,8 @@ fn before(_: void, a: Link, b: Link) bool {
     const b_index = c.jsrt_key_is_array_index(b.key, &bi);
     if (a_index != b_index) return a_index;
     if (a_index and ai != bi) return ai < bi;
+    const a_symbol = c.jsrt_key_is_symbol(a.key);
+    if (a_symbol != c.jsrt_key_is_symbol(b.key)) return !a_symbol;
     return a.offset < b.offset;
 }
 

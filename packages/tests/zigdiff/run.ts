@@ -28,8 +28,7 @@ const firstDifferences = 50;
 
 /** No source behind it: the oracle builds this HIR by hand (folds.ts), so only the stages that read
  * a dump see it. */
-export const FOLD_PROBE = { key: 'synthetic/folds' } as const;
-type Fixture = CorpusFixture | typeof FOLD_PROBE;
+const FOLD_PROBE: CorpusFixture = { key: 'synthetic/folds', path: '', mode: 'ts', node: false };
 
 /** Written where the oracle's cache lives, so they leave the source tree as they found it. */
 function ruleFixtures(): CorpusFixture[] {
@@ -68,7 +67,7 @@ interface Difference {
 }
 
 /** A fixture's directory name: stable across runs, and free of the separators in its key. */
-function slug(fixture: Fixture): string {
+function slug(fixture: CorpusFixture): string {
   return fixture.key.replace(/[^A-Za-z0-9._-]/g, '_');
 }
 
@@ -104,10 +103,10 @@ function treeStamp(): string {
 /** The oracle's whole answer for one fixture, written to its own directory. A throw is recorded,
  * not raised: a fixture the oracle cannot compile is data about that fixture, and the worker has
  * hundreds more to get through. */
-async function oracleOne(fixture: Fixture, dir: string): Promise<void> {
+async function oracleOne(fixture: CorpusFixture, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   try {
-    if (!('path' in fixture)) {
+    if (fixture.key === FOLD_PROBE.key) {
       dumpFoldProbe(dir);
       return;
     }
@@ -140,7 +139,7 @@ async function oracleOne(fixture: Fixture, dir: string): Promise<void> {
 async function oracleWorker(listPath: string): Promise<number> {
   const work = JSON.parse(readFileSync(listPath, 'utf8')) as {
     readonly dir: string;
-    readonly fixtures: readonly Fixture[];
+    readonly fixtures: readonly CorpusFixture[];
   };
   for (const fixture of work.fixtures) {
     await oracleOne(fixture, join(work.dir, slug(fixture)));
@@ -148,7 +147,7 @@ async function oracleWorker(listPath: string): Promise<number> {
   return 0;
 }
 
-async function fillOracle(fixtures: readonly Fixture[], dir: string): Promise<void> {
+async function fillOracle(fixtures: readonly CorpusFixture[], dir: string): Promise<void> {
   const missing = fixtures.filter((f) => !existsSync(join(dir, slug(f), 'done')));
   if (missing.length === 0) return;
   console.log(`zigdiff: oracle over ${String(missing.length)} fixtures`);
@@ -203,8 +202,7 @@ function verdictKey(explanation: Explanation): string {
   });
 }
 
-async function gateCases(fixture: Fixture, dir: string): Promise<Outcome[]> {
-  if (!('path' in fixture)) return [];
+async function gateCases(fixture: CorpusFixture, dir: string): Promise<Outcome[]> {
   const path = join(dir, 'explain.json');
   if (!existsSync(path)) return [];
   const theirs = JSON.parse(readFileSync(path, 'utf8')) as Explanation;
@@ -227,8 +225,7 @@ async function gateCases(fixture: Fixture, dir: string): Promise<Outcome[]> {
 
 /** The fixtures the oracle lowered, and only those. A refusal is its own count: the Zig compiler
  * stopped with a diagnostic where the oracle went on, which is neither a wrong HIR nor a crash. */
-async function lowerCases(fixture: Fixture, dir: string): Promise<Outcome[]> {
-  if (!('path' in fixture)) return [];
+async function lowerCases(fixture: CorpusFixture, dir: string): Promise<Outcome[]> {
   const lowered = join(dir, 'lowered.json');
   if (!existsSync(lowered)) return [];
   const { status, stdout, stderr } = await runProcess(
@@ -277,17 +274,18 @@ async function codegenCases(dir: string): Promise<Outcome[]> {
   return [compareText(readFileSync(expected, 'utf8'), run.stdout)];
 }
 
-const CASES: Readonly<Record<Stage, (fixture: Fixture, dir: string) => Promise<Outcome[]>>> = {
-  gate: gateCases,
-  lower: lowerCases,
-  verifier: (_fixture, dir) => verifierCases(dir),
-  passes: (_fixture, dir) => passesCases(dir),
-  codegen: (_fixture, dir) => codegenCases(dir),
-};
+const CASES: Readonly<Record<Stage, (fixture: CorpusFixture, dir: string) => Promise<Outcome[]>>> =
+  {
+    gate: gateCases,
+    lower: lowerCases,
+    verifier: (_fixture, dir) => verifierCases(dir),
+    passes: (_fixture, dir) => passesCases(dir),
+    codegen: (_fixture, dir) => codegenCases(dir),
+  };
 
-export async function runStage(
+async function runStage(
   stage: Stage,
-  fixtures: readonly Fixture[],
+  fixtures: readonly CorpusFixture[],
   oracle: string,
   ported: boolean,
 ): Promise<{ counts: Record<CountName, number>; differences: Difference[] }> {
@@ -386,4 +384,4 @@ async function main(): Promise<number> {
   });
 }
 
-if (import.meta.main) process.exitCode = await main();
+process.exitCode = await main();

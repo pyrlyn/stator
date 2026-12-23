@@ -9,7 +9,6 @@ const Environ = std.process.Environ;
 const stator_transpiler = @import("stator_transpiler");
 const pool = stator_transpiler.pool;
 
-const bundler = @import("bundler.zig");
 const args = @import("args.zig");
 const compile_jobs = @import("compile_jobs.zig");
 const crash = @import("crash.zig");
@@ -146,7 +145,6 @@ const Frontend = struct {
     loaded: program.Loaded,
     request: program.Request,
     paths: *const program.Paths,
-    bundle: ?*bundler.Bundle = null,
 };
 
 const Load = struct {
@@ -156,6 +154,8 @@ const Load = struct {
     node: bool,
 };
 
+/// `bundler` is unused because the vendor step is not ported: a program with package imports gets
+/// the `--bundler=none` answer from the gate.
 fn loadFrontend(x: *const Context, load: Load) Error!Frontend {
     if (!link.exists(x.io, load.entry)) return x.r.fail("STA0007", "entry file \"{s}\" does not exist", .{load.entry});
     // A directory exists too, but the checker cannot resolve it and its STA0012 names no file.
@@ -170,24 +170,6 @@ fn loadFrontend(x: *const Context, load: Load) Error!Frontend {
         .paths = paths,
     };
     const base = program.load(x.a, x.io, x.tp, request);
-    if (load.mode == .js and load.bundler == .module and base.entry_file != null) {
-        var g = program.questions(x.a, base.session, request);
-        if (bundler.needsAdapter(&g, base)) {
-            if (base.parse_diagnostics.len != 0) {
-                var invalid = base;
-                invalid.diagnostics = base.parse_diagnostics;
-                return .{ .loaded = invalid, .request = request, .paths = paths };
-            }
-            if (try bundler.prepare(x.host(), x.compilerPackage(), request, load.bundler.module.name)) |bundle| {
-                const files = x.a.create(stator_transpiler.project.Overlay) catch oom();
-                files.* = .empty;
-                for (bundle.files) |file| files.put(x.a, file.path, file.text) catch oom();
-                request.overlay = files;
-                request.unchecked = bundle.path;
-                return .{ .loaded = program.load(x.a, x.io, x.tp, request), .request = request, .paths = paths, .bundle = bundle };
-            }
-        }
-    }
     if (!load.node) return .{ .loaded = base, .request = request, .paths = paths };
     const entry_file = base.entry_file orelse return .{ .loaded = base, .request = request, .paths = paths };
     var questions = program.questions(x.a, base.session, request);
@@ -213,13 +195,11 @@ fn lowerProgram(x: *const Context, frontend: *const Frontend, order: graph.Modul
     g.runtime = x.envValue("STATOR_RUNTIME");
     const files = x.a.alloc(*stator_transpiler.ast.File, order.order.len) catch oom();
     for (order.order, files) |sf, *file| file.* = sf.file;
-    return lowering.lowerProgram(x.a, .{ .g = g, .session = frontend.loaded.session, .files = files, .runtime_dynamic = frontend.loaded.runtime_dynamic_names, .remap = if (frontend.bundle) |b| b.remap() else null });
+    return lowering.lowerProgram(x.a, .{ .g = g, .session = frontend.loaded.session, .files = files, .runtime_dynamic = frontend.loaded.runtime_dynamic_names });
 }
 
 /// `/` is what the checker stores on every platform; the user reads the platform's own form.
-fn reportedDiagnostics(x: *const Context, frontend: *const Frontend, raw: []const Diagnostic) []const Diagnostic {
-    const a = x.a;
-    const diagnostics = bundler.reported(x.host(), frontend.bundle, raw);
+fn platformDiagnostics(a: Allocator, diagnostics: []const Diagnostic) []const Diagnostic {
     if (fspath.sep == '/') return diagnostics;
     const out = a.dupe(Diagnostic, diagnostics) catch oom();
     for (out) |*d| {
@@ -244,8 +224,8 @@ fn diagnosticLines(a: Allocator, diagnostics: []const Diagnostic) []const termin
 }
 
 /// A `not-yet` and a `never` both stop the build: the difference is what the user does about it.
-fn reportStops(x: *const Context, frontend: *const Frontend, diagnostics: []const Diagnostic) bool {
-    const shown = reportedDiagnostics(x, frontend, diagnostics);
+fn reportStops(x: *const Context, diagnostics: []const Diagnostic) bool {
+    const shown = platformDiagnostics(x.a, diagnostics);
     x.print(diagnosticLines(x.a, shown), .stderr);
     return diagnostics.len > 0;
 }
@@ -295,12 +275,11 @@ fn emitC(x: *const Context, module: *const hir_nodes.Module) Error![]const u8 {
 
 fn lowered(x: *const Context, frontend: *const Frontend, order: graph.ModuleOrder, flavor: support.features.RuntimeFlavor) Error!?Compiled {
     const result = lowerProgram(x, frontend, order);
-    if (reportStops(x, frontend, result.diagnostics)) return null;
+    if (reportStops(x, result.diagnostics)) return null;
     const c = try emitC(x, result.module orelse return null);
     const prog = frontend.loaded.session.prog;
     var inputs: std.ArrayList([]const u8) = .empty;
     for (prog.files.items) |sf| inputs.append(x.a, sf.file.path) catch oom();
-    if (frontend.bundle) |bundle| inputs.appendSlice(x.a, bundle.inputs) catch oom();
     var uses_std = false;
     for (order.order) |sf| uses_std = uses_std or frontend.paths.std_package.isSourceFile(sf.file.path);
     var questions = program.questions(x.a, frontend.loaded.session, frontend.request);
@@ -310,13 +289,13 @@ fn lowered(x: *const Context, frontend: *const Frontend, order: graph.ModuleOrde
 
 fn compileToC(x: *const Context, compile: Compile) Error!?Compiled {
     const frontend = try loadFrontend(x, compile.load);
-    if (reportStops(x, &frontend, frontend.loaded.diagnostics)) return null;
+    if (reportStops(x, frontend.loaded.diagnostics)) return null;
     // Read where the gate reads it, so the link can check it got the same answer.
     const flavor = x.runtimeFlavor();
-    if (reportStops(x, &frontend, gateProgram(x, &frontend))) return null;
+    if (reportStops(x, gateProgram(x, &frontend))) return null;
     const entry_file = frontend.loaded.entry_file orelse return x.r.fail("STA0007", "entry file \"{s}\" does not exist", .{compile.load.entry});
     const order = graph.moduleOrder(x.a, frontend.loaded.session.prog, entry_file, compile.load.mode);
-    if (reportStops(x, &frontend, order.diagnostics)) return null;
+    if (reportStops(x, order.diagnostics)) return null;
     return lowered(x, &frontend, order, flavor);
 }
 
@@ -530,9 +509,8 @@ fn firstOf(diagnostics: []const Diagnostic, class: report.Class) ?Diagnostic {
     return null;
 }
 
-fn classifyDiagnostics(x: *const Context, frontend: *const Frontend, raw: []const Diagnostic) ?Explanation {
-    const a = x.a;
-    const diagnostics = reportedDiagnostics(x, frontend, raw);
+fn classifyDiagnostics(a: Allocator, raw: []const Diagnostic) ?Explanation {
+    const diagnostics = platformDiagnostics(a, raw);
     const decided = struct {
         fn make(gpa: Allocator, verdict: Verdict, d: Diagnostic, all: []const Diagnostic) Explanation {
             const sorted = gpa.dupe(Diagnostic, all) catch oom();
@@ -549,13 +527,13 @@ fn classifyDiagnostics(x: *const Context, frontend: *const Frontend, raw: []cons
 fn explainFile(x: *const Context, e: args.Explain) Error!Explanation {
     const frontend = try loadFrontend(x, .{ .entry = e.entry, .mode = modeOf(e.mode), .bundler = e.bundler, .node = e.node });
     const first = std.mem.concat(x.a, Diagnostic, &.{ frontend.loaded.diagnostics, gateProgram(x, &frontend) }) catch oom();
-    if (classifyDiagnostics(x, &frontend, first)) |verdict| return verdict;
+    if (classifyDiagnostics(x.a, first)) |verdict| return verdict;
     const entry_file = frontend.loaded.entry_file orelse return x.r.fail("STA0007", "entry file \"{s}\" does not exist", .{e.entry});
     // The verdict covers the whole graph, as the build does: a cycle decides the entry's verdict.
     const order = graph.moduleOrder(x.a, frontend.loaded.session.prog, entry_file, modeOf(e.mode));
-    if (classifyDiagnostics(x, &frontend, order.diagnostics)) |verdict| return verdict;
+    if (classifyDiagnostics(x.a, order.diagnostics)) |verdict| return verdict;
     const result = lowerProgram(x, &frontend, order);
-    if (classifyDiagnostics(x, &frontend, result.diagnostics)) |verdict| return verdict;
+    if (classifyDiagnostics(x.a, result.diagnostics)) |verdict| return verdict;
     // Lowering gave up without saying why: a bug, and `static` here would be a false claim.
     const module = result.module orelse return .{ .verdict = .@"error", .code = "STA4021" };
     const found = verdict_walk.reports(x.a, module) catch |err| return x.r.fail("STA4072", "walking the HIR: {t}", .{err});
@@ -734,7 +712,6 @@ fn dumpProgram(x: *const Context, operands: []const [:0]const u8) Error!u8 {
 fn lowerCommand(x: *const Context, operands: []const [:0]const u8) Error!u8 {
     var mode: Mode = .ts;
     var node = false;
-    var choice = args.Bundler.default;
     var entry: ?[]const u8 = null;
     for (operands) |operand| {
         if (std.mem.eql(u8, operand, "--mode=js")) {
@@ -743,21 +720,19 @@ fn lowerCommand(x: *const Context, operands: []const [:0]const u8) Error!u8 {
             mode = .ts;
         } else if (std.mem.eql(u8, operand, "--node")) {
             node = true;
-        } else if (std.mem.startsWith(u8, operand, "--bundler=")) {
-            choice = args.bundlerChoice(operand["--bundler=".len..]);
         } else {
             entry = operand;
         }
     }
-    const file = entry orelse return x.r.fail("STA0006", "lower [--mode=ts|js] [--node] [--bundler=vite|none|<module>] <entry>", .{});
-    const frontend = try loadFrontend(x, .{ .entry = file, .mode = mode, .bundler = choice, .node = node });
-    if (reportStops(x, &frontend, frontend.loaded.diagnostics)) return 1;
-    if (reportStops(x, &frontend, gateProgram(x, &frontend))) return 1;
+    const file = entry orelse return x.r.fail("STA0006", "lower [--mode=ts|js] [--node] <entry>", .{});
+    const frontend = try loadFrontend(x, .{ .entry = file, .mode = mode, .bundler = .none, .node = node });
+    if (reportStops(x, frontend.loaded.diagnostics)) return 1;
+    if (reportStops(x, gateProgram(x, &frontend))) return 1;
     const entry_file = frontend.loaded.entry_file orelse return x.r.fail("STA0007", "entry file \"{s}\" does not exist", .{file});
     const order = graph.moduleOrder(x.a, frontend.loaded.session.prog, entry_file, mode);
-    if (reportStops(x, &frontend, order.diagnostics)) return 1;
+    if (reportStops(x, order.diagnostics)) return 1;
     const result = lowerProgram(x, &frontend, order);
-    if (reportStops(x, &frontend, result.diagnostics)) return 1;
+    if (reportStops(x, result.diagnostics)) return 1;
     const text = hir_json.write(x.a, result.module orelse return 1) catch |err| return x.r.fail("STA4072", "{t} writing the HIR", .{err});
     Io.File.stdout().writeStreamingAll(x.io, text) catch {};
     return 0;

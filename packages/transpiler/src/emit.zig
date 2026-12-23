@@ -592,7 +592,7 @@ const Emitter = struct {
         if (expr.data == .identifier) {
             if (e.resolvesToType(expr, expr.data.identifier)) return e.eraseNode(n);
         }
-        if (is_equals) e.edit(n.start, expr.start, if (e.f.implied_cjs) "module.exports = " else "export default ");
+        if (is_equals) e.edit(n.start, expr.start, "export default ");
         e.visit(expr);
         e.insertSemi(n);
     }

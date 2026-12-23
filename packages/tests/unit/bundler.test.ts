@@ -26,7 +26,6 @@ import {
   sameLines,
   VENDOR_MODULE_NAME,
 } from '../../compiler/src/frontend/vendor.ts';
-import { sourceMapper, sourceSegments } from '../../compiler/src/support/sourcemap.ts';
 
 const CLI = fileURLToPath(new URL('../../compiler/src/cli/main.ts', import.meta.url));
 
@@ -80,22 +79,6 @@ function lineMap(source: string, lines: readonly (number | undefined)[]): Bundle
   });
   return { version: 3, sources: [source], names: [], mappings: mappings.join(';') };
 }
-
-test('the Zig overlay preserves holes in mapped lines and stops at line boundaries', () => {
-  const root = project({});
-  const map = { version: 3, sources: ['index.js'], mappings: 'AAAA,G,CAAE;;AACA' } as const;
-  const rows = sourceSegments(map, sourceMapper(map, root));
-  const file = checkerName(join(root, 'index.js'));
-  assert.deepEqual(rows, [
-    [
-      { start: 1, original: { file, line: 1, column: 1 } },
-      { start: 4, original: null },
-      { start: 5, original: { file, line: 1, column: 3 } },
-    ],
-    [],
-    [{ start: 1, original: { file, line: 2, column: 3 } }],
-  ]);
-});
 
 const LEFTPAD = [
   'export function pad(s, n) {',

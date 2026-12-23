@@ -104,7 +104,11 @@ static bool fixed_before(const JSRTClass *cls, uint32_t a, uint32_t b) {
   if (a_is_index != b_is_index) {
     return a_is_index;
   }
-  return a_is_index && ai < bi;
+  if (a_is_index) {
+    return ai < bi;
+  }
+  return !jsrt_key_is_symbol(jsrt_fixed_own_key(cls, a)) &&
+         jsrt_key_is_symbol(jsrt_fixed_own_key(cls, b));
 }
 
 uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out) {
@@ -664,7 +668,8 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
       return jsrt_function_bind_method(obj);
     }
     if (strcmp(key, "name") == 0) {
-      return jsrt_string_from_utf8(c->name, strlen(c->name));
+      const char *name = jsrt_function_display_name(c);
+      return jsrt_string_from_utf8(name, strlen(name));
     }
     jsrt_value own = JSRT_UNDEFINED;
     if (c->klass == NULL && function_own_get(obj, key, &own)) {

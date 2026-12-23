@@ -40,21 +40,9 @@ The PGO binary is optimized for the build machine. Training is a one-time build 
 
 `--all-diagnostics` also shows semantic errors when the project has syntax errors, which the default, like the tsc command line, holds back.
 
-Under `module: "NodeNext"`, `export = value` in a CommonJS file emits
-`module.exports = value`. The project resolver supplies the file format for
-`.cts` and for `.ts` in a `"type": "commonjs"` package. This covers the assignment
-only. Other module transformations and byte-for-byte tsc output are outside this check.
-Install the reference with `(cd tests && npm ci --ignore-scripts)` before running
-`bash tests/emit/commonjs.sh`.
-
 `check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`; invalid booleans report `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored.
 
 ## JavaScript type inference
-
-Standalone checking follows TypeScript 7.0.2. The Stator compiler requests TypeScript 6.0.3
-inference through the internal project configuration. In that configuration, a JavaScript
-function with instance assignments has both call and construct signatures. Its ordinary
-calls keep their own return type.
 
 - When choosing between function expressions with `?:` or `||`, the checker detects recursive return inference. Under `noImplicitAny` it reports the cycle instead of assuming the fallback's return type.
 - On JavaScript function declarations, consecutive JSDoc `@overload` blocks with typed parameters and returns supply the public signatures in source order. The implementation annotation types the body.
@@ -78,7 +66,6 @@ All four report 11 errors. Native binaries: Stator Transpiler `0a38da8` built wi
 ```bash
 zig build test                      # unit tests
 (cd tests && npm ci --ignore-scripts)  # pinned tsc and libraries
-bash tests/emit/commonjs.sh         # NodeNext export assignment vs pinned tsc and Node
 bash tests/emit/run.sh              # emit plan / noEmitOnError fixtures (no registry publish)
 bash tests/differential.sh          # fixtures against the real tsc
 bash tests/ts7/sync.sh              # fetch TypeScript 7's tests at the pinned commit
