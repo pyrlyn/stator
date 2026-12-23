@@ -184,16 +184,12 @@ fn lowerFiles(l: *Lower, files: []const *File, bindings: *Scope, statements: *St
         for (class_specs) |spec| bindings.set(spec.name, classes.classSpecType(l, spec));
         const hoisted = hoist.hoistVarDeclarations(l, file.root, true, scope);
         for (specializations) |spec| {
-            l.sf = l.fileOfNode(spec.declaration);
-            defer l.sf = file;
-            const home = l.module_scopes.get(l.sf) orelse scope;
+            const home = l.module_scopes.get(l.fileOfNode(spec.declaration)) orelse scope;
             l.push(statements, try specialize.lowerSpecialization(l, spec, home));
         }
         for (class_specs) |spec| {
-            l.sf = l.fileOfNode(spec.declaration);
-            defer l.sf = file;
-            if (l.sf == file) continue;
-            const home = l.module_scopes.get(l.sf) orelse scope;
+            if (l.fileOfNode(spec.declaration) == file) continue;
+            const home = l.module_scopes.get(l.fileOfNode(spec.declaration)) orelse scope;
             l.push(statements, try classes.lowerClassSpecialization(l, spec, home));
         }
         l.a_appendAll(statements, hoisted);

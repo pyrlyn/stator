@@ -8,7 +8,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -317,26 +317,6 @@ test(
     assert.ok(Number(rss) >= 1 << 20 && Number(rss) < 2 ** 34, `rss ${String(rss)}`);
   },
 );
-
-test('specialized functions and classes keep the declaring module in source maps', async () => {
-  const { c } = await compiledStdC(`
-    import { spawn } from 'std/thread';
-    const thread = spawn(() => 42);
-    thread.join().then((value) => console.log(value));
-  `);
-  const source = readFileSync(new URL('../../std/src/thread.ts', import.meta.url), 'utf8');
-  for (const statement of ['return new Thread<T>(work)', 'this.handle = threadSpawn']) {
-    const start = source.indexOf(statement);
-    assert.ok(start >= 0);
-    const line = source.slice(0, start).split('\n').length;
-    assert.ok(
-      c
-        .split('\n')
-        .some((s) => s.startsWith(`#line ${line} "`) && s.endsWith('/std/src/thread.ts"')),
-      statement,
-    );
-  }
-});
 
 // Thread-only oracles deliberately do not substitute Node workers: Stator shares closure cells.
 test('std/thread publishes captured results, errors and main callbacks', NATIVE_ONLY, () => {

@@ -244,10 +244,9 @@ async function loadFrontendInner(
 interface Overlaid {
   readonly frontend: Frontend;
   readonly files: ReadonlyMap<string, string>;
-  readonly bundle?: BundleResult;
 }
 
-export async function bundledFrontend(
+async function bundledFrontend(
   entry: string,
   mode: Mode,
   bundler: BundlerChoice,
@@ -285,7 +284,6 @@ export async function bundledFrontend(
       vendor: { path: plan.modulePath, map: sourceMapper(bundle.map, plan.entry.resolveDir) },
     },
     files,
-    bundle,
   };
 }
 

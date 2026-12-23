@@ -319,7 +319,6 @@ pub const Binder = struct {
     export_context: bool = false,
     /// The function whose block `bindBody` is binding: part of a tree others are reading.
     frozen: ?*Node = null,
-    js_constructors: bool = false,
     /// `frozen`'s scope, as this block adds to it.
     frozen_locals: ?*SymbolTable = null,
 
@@ -1655,35 +1654,18 @@ pub const Binder = struct {
             },
             else => return,
         };
-        const member = thisContainer(left) orelse return;
-        if (b.js_constructors and b.bindConstructorMember(member, left, name)) return;
         if (chainedValue(right).data == .void_expr) return;
+        const member = thisContainer(left) orelse return;
         const cls = member.parent orelse return;
         if (cls.data != .class) return;
-        b.declareAssignedProperty(cls.symbol() orelse return, left, name, member.mods.static);
-    }
-
-    fn declareAssignedProperty(b: *Binder, owner: *Symbol, site: *Node, name: []const u8, static: bool) void {
-        const table_ptr = if (static) &owner.exports else &owner.members;
-        if (table_ptr.* == null) table_ptr.* = b.table();
-        _ = b.declare(table_ptr.*.?, owner, site, name, F.property | F.assignment, F.none, null);
-    }
-
-    /// A JS function keeps its call signature and statics. Its instance
-    /// members give the same symbol a second meaning as a class.
-    fn bindConstructorMember(b: *Binder, func: *Node, left: *Node, name: []const u8) bool {
-        if (func.data != .func or (func.data.func.kind != .decl and func.data.func.kind != .expr)) return false;
-        const sym = func.symbol() orelse blk: {
-            // An initializer binds before its variable gets a symbol.
-            const decl = func.parent orelse return false;
-            if (decl.data != .var_decl or decl.data.var_decl.name.data != .identifier) return false;
-            const s = b.mkSym(decl.data.var_decl.name.data.identifier, F.function);
-            b.addDecl(s, func, F.function);
-            break :blk s;
-        };
-        sym.flags |= F.class;
-        b.declareAssignedProperty(sym, left, name, false);
-        return true;
+        const owner = cls.symbol() orelse return;
+        if (member.mods.static) {
+            if (owner.exports == null) owner.exports = b.table();
+            _ = b.declare(owner.exports.?, owner, left, name, F.property | F.assignment, F.none, null);
+        } else {
+            if (owner.members == null) owner.members = b.table();
+            _ = b.declare(owner.members.?, owner, left, name, F.property | F.assignment, F.none, null);
+        }
     }
 
     /// `f.x = 1` beside `f`'s own declaration adds a member to the function.
@@ -1696,12 +1678,6 @@ pub const Binder = struct {
             },
             else => return,
         };
-        if (b.js_constructors and target.data == .prop_access and isNamed(target.data.prop_access.name, "prototype")) {
-            const holder = b.expandoOwner(target.data.prop_access.expr) orelse return;
-            const decl = holder.value_decl orelse return;
-            const func = if (decl.data == .var_decl) decl.data.var_decl.init orelse return else decl;
-            if (b.bindConstructorMember(func, left, name)) return;
-        }
         if (right.data == .object_lit and std.mem.eql(u8, name, "prototype")) return;
         if (chainedValue(right).data == .void_expr) return;
         b.declareExpando(target, left, name);
@@ -1718,7 +1694,8 @@ pub const Binder = struct {
 
     fn declareExpando(b: *Binder, target: *Node, site: *Node, name: []const u8) void {
         const s = b.expandoOwner(target) orelse return;
-        b.declareAssignedProperty(s, site, name, true);
+        if (s.exports == null) s.exports = b.table();
+        _ = b.declare(s.exports.?, s, site, name, F.property | F.assignment, F.none, null);
     }
 
     /// `f[KEY] = 1`: only the checker can tell what name a constant holds.
@@ -2063,10 +2040,6 @@ fn isExportsTarget(n: *const Node) bool {
 }
 
 pub fn bindFile(a: Allocator, f: *ast.File) void {
-    bindFileWithInference(a, f, false);
-}
-
-pub fn bindFileWithInference(a: Allocator, f: *ast.File, typescript6_inference: bool) void {
     var temps = std.heap.ArenaAllocator.init(a);
     defer temps.deinit();
     const unreachable_flow = a.create(FlowNode) catch oom();
@@ -2082,7 +2055,6 @@ pub fn bindFileWithInference(a: Allocator, f: *ast.File, typescript6_inference: 
         .flow = start,
         .unreachable_flow = unreachable_flow,
         .in_ambient = f.is_dts,
-        .js_constructors = typescript6_inference and ast.isJsFile(f.path),
     };
     if (f.is_module) f.root.setSymbol(b.a, b.fileSym());
     if (f.root.locals() == null) f.root.setLocals(b.a, b.table());

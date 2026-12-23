@@ -452,42 +452,6 @@ function entryCases(): Case[] {
   return out;
 }
 
-function bundlerCases(): Case[] {
-  const args = ['explain', 'main.js', '--mode=js', '--json'];
-  const files = {
-    'main.js': "import { n } from 'pkg';\nconsole.log(n);\n",
-    'node_modules/pkg/package.json': '{"type":"module","main":"index.js"}',
-    'node_modules/pkg/index.js': 'export const n = 42;',
-  };
-  const custom = (expression: string): Record<string, string> => ({
-    ...files,
-    'adapter.ts': `export default { name: 'custom', bundle() {
-      return { code: 'export const n = ${expression};', inputs: [],
-        map: {version: 3, sources: ['node_modules/pkg/index.js'], mappings: 'AAAA'} };
-    } };`,
-  });
-  return [
-    { group: 'bundle', args, files },
-    { group: 'bundle', args: [...args, '--bundler=none'], files },
-    { group: 'bundle', args: [...args, '--bundler=./adapter.ts'], files: custom('23') },
-    {
-      group: 'bundle',
-      args: [...args, '--bundler=./adapter.ts'],
-      files: custom('new Proxy({}, {})'),
-    },
-    { group: 'bundle', args, files: { 'main.js': 'class Proxy {} console.log(new Proxy());' } },
-    { group: 'bundle', args: [...args, '--bundler=./missing.ts'], files },
-    { group: 'bundle', args: [...args, '--bundler=./missing.ts'], files: { 'main.js': HELLO } },
-    { group: 'bundle', args: ['build', 'main.js', '--mode=js', '-o', 'app'], files, run: 'app' },
-    {
-      group: 'bundle',
-      args: ['build', 'main.cjs', '--mode=js', '--node', '-o', 'app'],
-      files: { 'main.cjs': "console.log(require('./n.cjs'));", 'n.cjs': 'module.exports = 42;' },
-      run: 'app',
-    },
-  ];
-}
-
 function outputCases(): Case[] {
   const files = { 'x.ts': "import './y.ts';\nconsole.log('x');\n", 'y.ts': "console.log('y');\n" };
   const flags: (readonly string[])[] = [
@@ -663,7 +627,6 @@ const cases = [
   ...environmentCases(),
   ...configCases(),
   ...entryCases(),
-  ...bundlerCases(),
   ...outputCases(),
   ...wrapCases(),
   ...deepCases(),
