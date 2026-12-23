@@ -12,11 +12,12 @@ import {
   classifyNodeMember,
   classifyNodeSpecifier,
   type NodeNotYet,
+  isNodeSourceFile,
   nodeGlobalsFile,
   nodePathMapping,
 } from './node.ts';
 import { classifyStdSpecifier, type StdSpecifier, stdPathMapping } from './std.ts';
-import { evalVisibleDeclarations, isDirectEval, tsTypeToHType } from './types.ts';
+import { evalVisibleDeclarations, isDirectEval, isJavaScriptNode, tsTypeToHType } from './types.ts';
 
 type Mode = 'ts' | 'js';
 
@@ -739,6 +740,52 @@ function overlayHost(base: ts.CompilerHost, files: ReadonlyMap<string, string>):
   };
 }
 
+/** TypeScript aliases a JS `const m = require("path")` to the module even
+ * when require is a local function. That would turn m.basename into a direct
+ * export read, bypassing the returned object. Leave only those calls dynamic. */
+function runtimeRequireHost(
+  base: ts.CompilerHost,
+  loads: Set<ts.StringLiteralLike>,
+): ts.CompilerHost {
+  return {
+    ...base,
+    resolveModuleNameLiterals(literals, file, redirect, options, source, reused) {
+      const resolved =
+        base.resolveModuleNameLiterals?.(literals, file, redirect, options, source, reused) ??
+        literals.map((literal) =>
+          ts.resolveModuleName(
+            literal.text,
+            file,
+            options,
+            base,
+            undefined,
+            redirect,
+            ts.getModeForUsageLocation(source, literal, options),
+          ),
+        );
+      if (!isJavaScriptNode(source)) return resolved;
+      return resolved.map((result, index) => {
+        const literal = literals[index];
+        const call = literal?.parent;
+        const target = result.resolvedModule;
+        if (
+          literal !== undefined &&
+          call !== undefined &&
+          ts.isCallExpression(call) &&
+          ts.isIdentifier(call.expression) &&
+          call.expression.text === 'require' &&
+          target !== undefined &&
+          isNodeSourceFile(target.resolvedFileName)
+        ) {
+          loads.add(literal);
+          return { resolvedModule: undefined };
+        }
+        return result;
+      });
+    },
+  };
+}
+
 /** `ts.getPreEmitDiagnostics`, with the checker's stack overflow named as STA0013 instead of
  * falling through to the CLI's STA4072 catch-all. TypeScript infers an unannotated return type on
  * demand, nesting one inference (about thirty JS frames) per link, and re-enters functions whose
@@ -867,6 +914,11 @@ function createProgramUncached(
   // dependencies -- legal multi-file source then dies as STA4035 in the lowering. Forward slashes
   // because that is the separator TypeScript normalizes every fileName to.
   const nodeGlobals = node ? nodeGlobalsFile() : undefined;
+  const runtimeLoads = new Set<ts.StringLiteralLike>();
+  const base =
+    overlay === undefined
+      ? host
+      : overlayHost(host ?? ts.createCompilerHost(compilerOptions), overlay.files);
   const program = ts.createProgram(
     [
       globals,
@@ -874,9 +926,9 @@ function createProgramUncached(
       resolve(entryFile).replace(/\\/g, '/'),
     ],
     compilerOptions,
-    overlay === undefined
-      ? host
-      : overlayHost(host ?? ts.createCompilerHost(compilerOptions), overlay.files),
+    node && mode === 'js'
+      ? runtimeRequireHost(base ?? ts.createCompilerHost(compilerOptions), runtimeLoads)
+      : base,
   );
   const diagnostics: Diagnostic[] = [];
   const parseDiagnostics: Diagnostic[] = [];
@@ -896,6 +948,17 @@ function createProgramUncached(
       innermostAt(diag.file, diag.start, ts.isDecorator) !== undefined
     ) {
       continue;
+    }
+    // Only the literals deliberately left to runtime above can lack a module
+    // here. Keep diagnostics for ordinary imports and for the callee itself.
+    if (
+      runtimeLoads.size > 0 &&
+      UNRESOLVED_MODULE_CODES.has(diag.code) &&
+      diag.file !== undefined &&
+      diag.start !== undefined
+    ) {
+      const literal = innermostAt(diag.file, diag.start, ts.isStringLiteralLike);
+      if (literal !== undefined && runtimeLoads.has(literal)) continue;
     }
     // A free `__filename` or `__dirname` is the gate's STA1110 (plan-notes 316), in both modes:
     // the checker's "cannot find name" would make it an STA0012 type error in ts mode and silent

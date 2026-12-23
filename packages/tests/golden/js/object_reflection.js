@@ -20,3 +20,10 @@ console.log(tagged.tag);
 const roundtrip = Object.getOwnPropertyDescriptor(tagged, 'tag');
 console.log(typeof roundtrip.get);
 console.log(Object.getOwnPropertyDescriptors(tagged).tag.get());
+
+const descriptors = Object.getOwnPropertyDescriptors(tagged);
+descriptors.tag.get = () => 42;
+const answer = descriptors.tag.get();
+const alias = answer;
+const sum = answer + 2;
+console.log(answer, typeof answer, alias.length, sum, sum.length, (2 + answer).length);

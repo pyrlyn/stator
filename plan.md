@@ -894,6 +894,8 @@ prints different bytes while `explain` says `static`, so 6.27 comes first.
 ~~**Task 6.31 — SonarCloud through the shared pyrlyn/ci workflow (plan-notes 358, 361).**~~ ✅
 **landed 2026-10-19** — evidence in [done.md](done.md) → Phase 6 Task 6.31 (plan-notes 361, 362, 363).
 
+### ~~T90. Investigate the twelve lowering differences~~ → [`plan/T90`](plan/T90/done.md)
+
 ### ~~T72. Speed up the full local test run~~ → [`plan/T72`](plan/T72/done.md)
 
 Full subset and golden runs may use bounded automatic process sharding. Every fixture must
