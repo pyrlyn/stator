@@ -2,7 +2,7 @@
 //! it, so the checker keeps one rule for both. A type that starts before the declaration it
 //! belongs to came from a comment, which is how a caller that must tell the two apart does.
 //!
-//! Not modeled: `@template`, `@typedef`, `@overload`, `@callback`, the names JSDoc reads
+//! Not modeled: `@template`, `@typedef`, `@callback`, the names JSDoc reads
 //! differently from TypeScript (`Object`, `String`, `Array.<T>`), and the errors tsc gives a
 //! comment (TS8024 for a tag no parameter answers).
 
@@ -13,11 +13,12 @@ const Node = ast.Node;
 const parser = @import("parser.zig");
 
 const Tag = struct {
-    kind: enum { type, param, returns, readonly },
+    kind: enum { type, param, returns, readonly, overload },
     open: u32,
     close: u32,
     /// The parameter's name, empty when the tag gave none.
     name: []const u8 = "",
+    name_start: u32 = 0,
     bracketed: bool = false,
 };
 
@@ -68,6 +69,7 @@ const Tags = struct {
     src: []const u8,
     at: u32,
     end: u32,
+    incomplete: bool = false,
 
     fn next(t: *Tags) ?Tag {
         while (std.mem.indexOfScalarPos(u8, t.src[0..t.end], t.at, '@')) |found| {
@@ -79,6 +81,8 @@ const Tags = struct {
             const eql = std.mem.eql;
             // What follows describes the type these declare, not the declaration under the comment.
             if (eql(u8, name, "typedef") or eql(u8, name, "callback")) return null;
+            if (eql(u8, name, "template") or eql(u8, name, "this")) t.incomplete = true;
+            if (eql(u8, name, "overload")) return .{ .kind = .overload, .open = 0, .close = 0 };
             if (eql(u8, name, "readonly")) return .{ .kind = .readonly, .open = 0, .close = 0 };
             if (eql(u8, name, "type")) return t.typed(.type);
             if (eql(u8, name, "returns") or eql(u8, name, "return")) return t.typed(.returns);
@@ -99,7 +103,9 @@ const Tags = struct {
 
     fn typed(t: *Tags, kind: @FieldType(Tag, "kind")) ?Tag {
         var tag: Tag = .{ .kind = kind, .open = 0, .close = 0 };
-        return if (t.braces(&tag)) tag else t.next();
+        if (t.braces(&tag)) return tag;
+        t.incomplete = true;
+        return t.next();
     }
 
     fn param(t: *Tags) ?Tag {
@@ -112,13 +118,17 @@ const Tags = struct {
         }
         const name = i;
         while (i < t.end and isNameChar(t.src[i])) i += 1;
+        tag.name_start = name;
         tag.name = t.src[name..i];
         t.at = i;
         if (tag.bracketed) {
             const close = std.mem.indexOfScalarPos(u8, t.src[0..t.end], i, ']') orelse return t.next();
             t.at = @intCast(close + 1);
         }
-        if (!typed_first and !t.braces(&tag)) return t.next();
+        if (!typed_first and !t.braces(&tag)) {
+            t.incomplete = true;
+            return t.next();
+        }
         return tag;
     }
 };
@@ -156,14 +166,59 @@ const Attach = struct {
         if (v.init) |value| if (value.data == .func) x.function(value, stmt);
     }
 
+    /// Each overload has its own parameter list. The implementation's tags
+    /// type the body but do not participate in call resolution.
+    fn signature(x: Attach, body: ast.Span, it: *Tags) ?*Node {
+        var params: std.ArrayList(*Node) = .empty;
+        var ret: ?*Node = null;
+        while (it.next()) |tag| switch (tag.kind) {
+            .param => {
+                if (tag.name.len == 0 or std.mem.indexOfScalar(u8, tag.name, '.') != null) return null;
+                const parsed = parser.parseCommentType(x.a, x.src, tag.open, tag.close) orelse return null;
+                const start = tag.name_start;
+                const name = parser.allocValue(x.a, Node{ .start = start, .end = start + @as(u32, @intCast(tag.name.len)), .data = .{ .identifier = tag.name } });
+                const param = parser.allocValue(x.a, ast.Param{
+                    .name = name,
+                    .type = parsed.node,
+                    .question = parsed.optional or tag.bracketed,
+                    .dotdotdot = parsed.rest,
+                });
+                params.append(x.a, parser.allocValue(x.a, Node{ .start = @min(start, tag.open), .end = it.at, .data = .{ .param = param } })) catch oom();
+            },
+            .returns => ret = (parser.parseCommentType(x.a, x.src, tag.open, tag.close) orelse return null).node,
+            else => return null,
+        };
+        if (ret == null or it.incomplete) return null;
+        const func = parser.allocValue(x.a, ast.Func{ .kind = .function_type, .params = params.items, .ret = ret });
+        return parser.allocValue(x.a, Node{ .start = body.start, .end = body.end, .data = .{ .func = func } });
+    }
+
+    fn overloads(x: Attach, host: *Node) void {
+        var list: std.ArrayList(*Node) = .empty;
+        var end = host.start;
+        while (lastComment(x.src, end)) |body| {
+            var tags_it = Tags{ .src = x.src, .at = body.start, .end = body.end };
+            const first = tags_it.next();
+            if (first != null and first.?.kind == .overload) {
+                list.append(x.a, x.signature(body, &tags_it) orelse return) catch oom();
+            } else if (end != host.start) break;
+            end = body.start - @as(u32, "/**".len);
+        }
+        std.mem.reverse(*Node, list.items);
+        host.data.func.jsdoc_overloads = list.items;
+    }
+
     fn function(x: Attach, n: *Node, host: *const Node) void {
         const f = n.data.func;
+        if (f.kind == .function_type) return;
+        if (f.kind == .decl) x.overloads(n);
         var it = x.tags(host) orelse return;
         var position: usize = 0;
         var seen = false;
         while (it.next()) |tag| : (seen = true) switch (tag.kind) {
             // A leading `@type` types the whole function, and the tags after it are ignored.
             .type => if (!seen) return,
+            .overload => return,
             .readonly => {},
             .returns => if (f.ret == null and f.kind != .ctor and f.kind != .setter) {
                 f.ret = if (parser.parseCommentType(x.a, x.src, tag.open, tag.close)) |t| t.node else null;

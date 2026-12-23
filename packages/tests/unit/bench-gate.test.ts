@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { geomean, regressionGate, type RegressionPolicy } from '../bench/gate.ts';
+import { geomean, pairedRuntime, regressionGate, type RegressionPolicy } from '../bench/gate.ts';
 import {
   benchGoldenName,
   benchKey,
@@ -115,5 +115,44 @@ describe('benchmark program list', () => {
     expect(agnostic).not.toContain('ffi-sqrt.ts');
     expect(agnostic).not.toContain('startup.ts');
     expect(agnostic).toContain('fib.ts');
+  });
+});
+
+describe('paired process runtimes', () => {
+  const sample = (program: string, runtimeMsBest: number, output = 'ok') => ({
+    program,
+    runtimeMsBest,
+    output,
+  });
+  const stator = [
+    sample('fib.ts', 4),
+    sample('js/a.js', 9),
+    sample('gap.ts', 400),
+    sample('bad.ts', 8),
+    sample('zero.ts', 12),
+  ];
+  const keys = stator.map((m) => m.program);
+
+  it('uses identical programs on both sides despite omissions, order and mismatches', () => {
+    const pair = pairedRuntime(keys, stator, [
+      sample('js/a.js', 16),
+      sample('fib.ts', 1),
+      sample('bad.ts', 8, 'wrong'),
+      sample('zero.ts', 0),
+      sample('startup.ts', 3000),
+    ]);
+    expect(pair.programs).toEqual(['fib.ts', 'js/a.js']);
+    expect(pair.excluded).toEqual(['gap.ts', 'bad.ts', 'zero.ts']);
+    expect(pair.statorMs).toBeCloseTo(6);
+    expect(pair.referenceMs).toBeCloseTo(4);
+  });
+
+  it('reports no comparison for an absent reference', () => {
+    expect(pairedRuntime(keys, stator, [])).toEqual({
+      programs: [],
+      excluded: keys,
+      statorMs: null,
+      referenceMs: null,
+    });
   });
 });
