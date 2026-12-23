@@ -40,6 +40,11 @@ The PGO binary is optimized for the build machine. Training is a one-time build 
 
 ## JavaScript type inference
 
+Standalone checking follows TypeScript 7.0.2. The Stator compiler requests TypeScript 6.0.3
+inference through the internal project configuration. In that configuration, a JavaScript
+function with instance assignments has both call and construct signatures. Its ordinary
+calls keep their own return type.
+
 - When choosing between function expressions with `?:` or `||`, the checker detects recursive return inference. Under `noImplicitAny` it reports the cycle instead of assuming the fallback's return type.
 - On JavaScript function declarations, consecutive JSDoc `@overload` blocks with typed parameters and returns supply the public signatures in source order. The implementation annotation types the body.
 - For properties added to JavaScript objects by `Object.defineProperty` with a literal key and descriptor, the checker infers the value or getter result. Getter-only properties and data properties with omitted or false `writable` are read-only.
@@ -62,6 +67,7 @@ All four report 11 errors. Native binaries: Stator Transpiler `0a38da8` built wi
 ```bash
 zig build test                      # unit tests
 (cd tests && npm ci --ignore-scripts)  # pinned tsc and libraries
+bash tests/emit/commonjs.sh         # NodeNext export assignment vs pinned tsc and Node
 bash tests/emit/run.sh              # emit plan / noEmitOnError fixtures (no registry publish)
 bash tests/differential.sh          # fixtures against the real tsc
 bash tests/ts7/sync.sh              # fetch TypeScript 7's tests at the pinned commit

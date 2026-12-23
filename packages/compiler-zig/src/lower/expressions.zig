@@ -92,7 +92,7 @@ pub fn typeAt(l: *Lower, node: *Node, b: *Scope) *const HType {
         }
     }
     const t = ground(l, l.toH(checkerTypeAt(l, node)), b);
-    if (t.* != .unknown and (node.data == .call or node.data == .binary) and boundary.mutableJsValue(l, node)) return c.hUnknown(false);
+    if (t.* != .unknown and (node.data == .call or node.data == .binary or node.data == .tagged_template or node.data == .object_lit) and boundary.mutableJsValue(l, node)) return c.hUnknown(false);
     const binding: ?*const HType = if (node.data == .identifier) b.get(node.data.identifier) else null;
     const narrowed = if (binding != null and binding.?.* == .unknown and !narrowing.isCheckable(t)) binding.? else t;
     return renameShadowedClass(l, node, normalizeClassInstance(l, node, narrowed, b));

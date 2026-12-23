@@ -172,6 +172,8 @@ pub const ConfigDiag = struct {
 };
 
 pub const Config = struct {
+    /// Stator compares inference with TypeScript 6. Standalone checking follows TypeScript 7.
+    typescript6_inference: bool = false,
     /// Directory of the tsconfig, or the scanned directory.
     root: []const u8,
     path: ?[]const u8 = null,
@@ -1308,7 +1310,7 @@ fn loadOne(l: *const Loading, worker: usize, i: usize) void {
         f.is_module = true;
         f.is_commonjs = true;
     }
-    binder.bindFile(a, f);
+    binder.bindFileWithInference(a, f, l.cfg.typescript6_inference);
     // tsc resolves the helpers module like an import every emitted module makes.
     if (l.cfg.options.importHelpers orelse false) if (f.is_module and !f.is_dts) {
         const spec = a.create(ast.Node) catch oom();
