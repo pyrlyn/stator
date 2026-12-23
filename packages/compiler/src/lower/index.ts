@@ -1316,7 +1316,8 @@ const mutableJsAliases = new WeakSet<ts.Symbol>();
 
 /** A JS constructor's prototype methods and reflected descriptor callbacks can be
  * replaced without changing the signature TypeScript inferred. A bound copy,
- * a call through it and aliases of the result share that uncertainty. */
+ * a call or tagged template through it, an object literal that spreads the result,
+ * and aliases of either share that uncertainty. */
 function mutableJsValue(node: ts.Expression, checker: ts.TypeChecker): boolean {
   if (!frontendTypes.isJavaScriptNode(node)) return false;
   let current = node;
@@ -1325,6 +1326,11 @@ function mutableJsValue(node: ts.Expression, checker: ts.TypeChecker): boolean {
       current = current.expression;
       continue;
     }
+    if (ts.isTaggedTemplateExpression(current)) {
+      current = current.tag;
+      continue;
+    }
+    if (ts.isObjectLiteralExpression(current)) return spreadsMutableJsValue(current, checker);
     // Addition can switch between concatenation and numeric addition if the
     // replacement changes an operand's type. Other arithmetic coerces to number.
     if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.PlusToken) {
@@ -1347,6 +1353,27 @@ function mutableJsValue(node: ts.Expression, checker: ts.TypeChecker): boolean {
       frontendTypes.isLibInterface(receiver, 'TypedPropertyDescriptor')
     );
   }
+}
+
+/** Whether `literal` spreads a value whose key set only the running program knows. */
+function spreadsMutableJsValue(
+  literal: ts.ObjectLiteralExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  return literal.properties.some(
+    (property) => ts.isSpreadAssignment(property) && mutableJsValue(property.expression, checker),
+  );
+}
+
+/** The gate's rule, plus the spreads whose operand only the lowering knows to be dynamic. */
+function objectLiteralIsDynamic(
+  literal: ts.ObjectLiteralExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  return (
+    frontendTypes.objectLiteralIsDynamic(literal, checker) ||
+    spreadsMutableJsValue(literal, checker)
+  );
 }
 
 function effectiveValueType(
@@ -1634,7 +1661,7 @@ function collectDynamicSlotsPass(
   // spread_key_order rule), while any genuinely mismatched literal already carries a 2322 the
   // program-wide channel widens on. Destructured bindings have no single symbol and stay out.
   const widenVariableIfUnsafe = (name: ts.Identifier, value: ts.Expression): void => {
-    if (ts.isObjectLiteralExpression(value)) {
+    if (ts.isObjectLiteralExpression(value) && !spreadsMutableJsValue(value, checker)) {
       return;
     }
     const symbol = checker.getSymbolAtLocation(name);
@@ -6437,7 +6464,7 @@ function lowerExpression(
         // keys the run-time value holds. The lowered type may be narrower than Unknown -- a
         // `never`-narrowed operand lowers at its binding's static type -- and says nothing about
         // that value, so any non-object kind takes the fold.
-        if (source.type.kind !== 'object' && frontendTypes.objectLiteralIsDynamic(node, checker)) {
+        if (source.type.kind !== 'object' && objectLiteralIsDynamic(node, checker)) {
           foldedSpreads.push({ at: entries.length, order: propIndex, source, span: spreadSpan });
           continue;
         }
@@ -6718,7 +6745,7 @@ function lowerExpression(
     // `objectLiteralIsDynamic` holds, which is what binds Unknown alongside the Unknown value.
     // A fixed path here would promise slots the value never builds, so reaching one is the
     // gate and the lowering disagreeing about the layout -- a compiler bug, not a program error.
-    if (foldedSpreads.length > 0 && !frontendTypes.objectLiteralIsDynamic(node, checker)) {
+    if (foldedSpreads.length > 0 && !objectLiteralIsDynamic(node, checker)) {
       diagnostics.push(
         lowerDiagnostic(
           node,
@@ -6791,7 +6818,7 @@ function lowerExpression(
       }
       return folded;
     }
-    if (frontendTypes.objectLiteralIsDynamic(node, checker)) {
+    if (objectLiteralIsDynamic(node, checker)) {
       // A method on a dynamic object is an own data property holding the method's closure, with
       // the receiver as parameter zero exactly as on the fixed path. The closures splice back
       // into `entries` at their written positions, so the shape table records the insertion
@@ -12143,7 +12170,10 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
   );
   if (
     type.kind !== 'unknown' &&
-    (ts.isCallExpression(node) || ts.isBinaryExpression(node)) &&
+    (ts.isCallExpression(node) ||
+      ts.isBinaryExpression(node) ||
+      ts.isTaggedTemplateExpression(node) ||
+      ts.isObjectLiteralExpression(node)) &&
     mutableJsValue(node, checker)
   ) {
     return hUnknown(false);
