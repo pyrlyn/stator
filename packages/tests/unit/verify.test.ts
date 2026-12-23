@@ -15,7 +15,7 @@ import type {
   RegExpField,
 } from '../../compiler/src/hir/nodes.ts';
 import type { HType } from '../../compiler/src/hir/types.ts';
-import { H_BOOLEAN, H_NUMBER, H_STRING, hUnknown } from '../../compiler/src/hir/types.ts';
+import { H_BOOLEAN, H_NUMBER, H_STRING, hPromise, hUnknown } from '../../compiler/src/hir/types.ts';
 import { verifyHir } from '../../compiler/src/hir/verify.ts';
 import {
   assign,
@@ -31,6 +31,23 @@ import {
 test('a well-typed declaration followed by a matching assignment verifies clean', () => {
   const problems = verifyHir(makeModule([decl('x', num(1)), assign('x', num(2))]));
   assert.deepEqual(problems, []);
+});
+
+test('a dynamic Promise read only admits constructor with an unknown result', () => {
+  const target: Expression = {
+    kind: 'promise-static',
+    method: 'resolve',
+    arg: num(1),
+    type: hPromise(H_NUMBER),
+    span: span(1),
+  };
+  const check = (field: string, type: HType) => {
+    const read: Expression = { kind: 'dyn-field-access', target, field, type, span: span(1) };
+    return verifyHir(makeModule([decl('result', read, 'const', type)])).map((p) => p.code);
+  };
+  assert.deepEqual(check('constructor', hUnknown(false)), []);
+  assert.deepEqual(check('then', hUnknown(false)), ['STA4059']);
+  assert.deepEqual(check('constructor', H_NUMBER), ['STA4059']);
 });
 
 test('assigning to an identifier with no prior declaration is STA4003, not a crash', () => {

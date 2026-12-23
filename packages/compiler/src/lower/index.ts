@@ -6048,6 +6048,9 @@ function lowerExpression(
     ts.isPropertyAccessExpression(node) &&
     !isMatchReceiver(node.expression, checker) &&
     (targetIsDynamic(node.expression, checker, bindings) ||
+      // A Promise instance must be evaluated once, even when its constructor is interned.
+      (node.name.text === 'constructor' &&
+        receiverTypeAt(node.expression, checker, bindings).kind === 'promise') ||
       frontendTypes.isFunctionValueMember(node.expression, node.name.text, checker) ||
       frontendTypes.isUndeclaredMemberRead(node, checker) ||
       frontendTypes.isOrdinaryObjectOverflowMember(node, checker))
