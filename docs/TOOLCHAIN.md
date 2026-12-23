@@ -70,25 +70,25 @@ CI runs Linux (x64 `ubuntu-26.04`, arm64 `ubuntu-24.04-arm`), macOS (arm64, `mac
 
 ## Install surfaces (not registry-published)
 
-Stator ships several installable artifacts; nothing in this repository publishes them to npm or
-GitHub Releases yet. The table below is the supported contract for what each surface contains and
-which host must build it.
+Build the host archives with `pnpm run runtime`, then run `pnpm run test:pack`.
+The smoke test builds the compiler and stages a host-specific npm package in a temporary
+directory. The staged manifest points `statorc/api` at `dist/api.js`. The workspace keeps
+its source export and the installed tarball is used unchanged. Packing the bare workspace
+directory omits the staged assets.
 
-| Surface | Artifact | Host prerequisites | Verified platforms |
-| --- | --- | --- | --- |
-| AOT CLI and library (`statorc`) | `npm pack` tarball of `packages/compiler` after `pnpm run build` and a `pnpm run runtime` build; bundles `runtime/`, `std/`, and `node/` beside `dist/` | Node `>=24` (exact pin in `.node-version` for CI), LLVM clang `21.1.8`, `just`, and the built `libjsrt.a` / `libjsrt_std.a` archives staged into the tarball | Linux x64/arm64 and macOS arm64 CI (`compile jobs smoke` runs `pnpm run test:pack` after the runtime build). Windows can use the TypeScript compiler half only; a prebuilt native runtime for Windows is **not** claimed until independently verified. |
-| TS→JS checker (`stator-transpiler`) | `zig build` in `packages/transpiler` → `zig-out/bin/stator-transpiler` | Zig `0.17.1` (Unix); `typescript` `lib.*.d.ts` from the devDependency pin or `STATOR_TRANSPILER_LIB` | Built on every CI frontend leg via `pnpm run typecheck` |
-| Phase-14 engine (`stator-engine`) | `just -f packages/engine/justfile interp` → `packages/engine/build/bin/stator-engine` and `libjsrt_interp.a` | Same clang/Zig pins as the runtime; requires `pnpm run runtime` first | `zig suites` and `pnpm run interp:test` on Linux CI |
+| Surface | Artifact and proof |
+| --- | --- |
+| AOT CLI and API | The tarball contains compiled JS, the runtime, std, node wrappers and `engine/build/lib/libjsrt_interp.a`. The external install uses the pinned Node and host clang. Its local CLI builds strict TS. The installed API links JS requiring the interpreter and mixed JS/TS. The executables run outside the workspace, with stdout and stderr checked against Node. A bad mixed boundary must abort with STA2001. |
+| TS→JS compiler | `zig build` in `packages/transpiler` builds `zig-out/bin/stator-transpiler`. Frontend typecheck exercises this local build. |
+| Engine | `pnpm run runtime` builds the interpreter archive. Build the standalone CLI separately with `zig build cli` in `packages/engine`. |
 
-Smoke test: `pnpm run test:pack` (after `pnpm run runtime`) packs `statorc`, installs the tarball in a
-temporary project outside the workspace, runs `stator --help`, `import('statorc/api')`, and a small
-`stator build`. The workspace keeps `statorc/api` on `./src/api.ts` for typecheck and vitest; the
-pack step temporarily rewrites `exports` to `./dist/api.js` so the tarball matches a built install
-without shipping `src/`. It writes `packages/tests/pack/last-smoke.json` (gitignored) with the
-tarball path, host id, and any built Zig CLI help lines present locally.
+`compile jobs smoke` schedules this install test on Linux x64 only. Windows frontend tests
+provide no native installation proof. The Zig CLIs have no separate package tested here.
+Local help text is inventory only. The ignored `packages/tests/pack/last-smoke.json` records
+the tarball location, host, SHA-256 digests, output and termination of each native run.
 
-Environment overrides for a packed `statorc` install match development: `STATOR_RUNTIME_ROOT`,
-`STATOR_STD_ROOT`, and `STATOR_NODE_ROOT` replace the bundled copies when set.
+The smoke clears `STATOR_RUNTIME_ROOT`, `STATOR_STD_ROOT`, `STATOR_NODE_ROOT`,
+`STATOR_ENGINE_ROOT` and `NODE_PATH` so a local checkout cannot supply missing assets.
 
 ## Commands
 
