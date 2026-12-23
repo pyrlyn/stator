@@ -1132,6 +1132,9 @@ NEW value, not the one it completed with) and `throw(e)` rethrows to the caller.
 `Symbol.iterator` as a *stored value* stays `STA1212` until the Symbol primitive lands. A class
 method named `[Symbol.iterator]` is not that value: it is a compile-time-known method stored under
 TypeScript's `__@iterator`, which is why user-iterable `for-of` compiled without a Symbol tag.
+Shape keys with the `__@` prefix are symbol keys: they enumerate last, `Object.keys`, `for-in` and
+the other string-key walks skip them, `Object.assign` and spread copy them, and the printer shows
+`Symbol(Symbol.iterator)`.
 
 ## 4.14 Module namespace objects (Phase 5 step 10, plan.md §11c T11.5a)
 
