@@ -2,7 +2,16 @@
 
 A TypeScript compiler written in Zig.
 
-`noEmit` and `noEmitOnError` follow the [tsc contract](https://www.typescriptlang.org/tsconfig/noEmitOnError.html): the default is to emit despite type errors; with `noEmitOnError` set, diagnostics block all output. Before any file or directory is written, the build validates the full output plan (duplicate destinations, input overwrites, and explicit `rootDir` violations) and reports stable `TS5055` / `TS5056` / `TS6059` diagnostics.
+By default, type errors allow emission. `noEmit` disables it and `noEmitOnError` blocks it on diagnostics.
+Before building the output tree, the shared planner checks destinations against every program input
+(TS5055) and one another (TS5056). It checks an explicit `rootDir` (TS6059) and resolves existing
+ancestors under `outDir`, rejecting escapes and unresolved links (TS5033). On macOS and Windows
+the planner folds ASCII case. It checks multiply linked files by inode, conservatively assuming a
+single filesystem. The tree must remain stable between planning and writing.
+
+A rejected plan writes nothing. With `noEmitOnError`, the cross-input fixture reports TS5055 and
+leaves the tree unchanged with both pinned tsc 7.0.2 (exit 1) and Stator (exit 2). An I/O failure
+during emission returns 1 and can leave files already written. There is no multi-file rollback.
 
 ```bash
 stator-transpiler check            # type-check the project
@@ -57,6 +66,8 @@ All four report 11 errors. Native binaries: Stator Transpiler `0a38da8` built wi
 
 ```bash
 zig build test                      # unit tests
+(cd tests && npm ci --ignore-scripts)  # pinned tsc and libraries
+bash tests/emit/commonjs.sh         # NodeNext export assignment vs pinned tsc and Node
 bash tests/emit/run.sh              # emit plan / noEmitOnError fixtures (no registry publish)
 bash tests/differential.sh          # fixtures against the real tsc
 bash tests/ts7/sync.sh              # fetch TypeScript 7's tests at the pinned commit

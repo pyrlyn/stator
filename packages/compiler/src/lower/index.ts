@@ -6048,6 +6048,9 @@ function lowerExpression(
     ts.isPropertyAccessExpression(node) &&
     !isMatchReceiver(node.expression, checker) &&
     (targetIsDynamic(node.expression, checker, bindings) ||
+      // A Promise instance must be evaluated once, even when its constructor is interned.
+      (node.name.text === 'constructor' &&
+        receiverTypeAt(node.expression, checker, bindings).kind === 'promise') ||
       frontendTypes.isFunctionValueMember(node.expression, node.name.text, checker) ||
       frontendTypes.isUndeclaredMemberRead(node, checker) ||
       frontendTypes.isOrdinaryObjectOverflowMember(node, checker))
@@ -7724,18 +7727,19 @@ function lowerExpression(
           : { kind: 'json-stringify', type: H_STRING, span, arg };
       }
 
-      // The three Promise statics the subset carries. `resolve`/`reject` take one value of any
-      // type and `all` an array; the result is always a promise, and its value type comes from
+      // The three Promise statics the subset carries. `resolve` defaults to undefined. Both it and
+      // `reject` accept any value. `all` takes an array. The promise value type comes from
       // the checker -- which knows `Promise.resolve(1)` is `Promise<number>` and, for `all`, the
       // tuple-or-array element the awaited result carries. Where the checker's answer does not
       // map to a promise (an untyped argument in js mode) the value degrades to Unknown, which
       // is what every read of the awaited result must narrow anyway.
       if (staticCall(isGlobalPromise, PROMISE_STATICS)) {
-        const prologue = solePrologue();
+        const prologue = globalPrologue();
         if (prologue === null) {
           return null;
         }
-        const { arg, span } = prologue;
+        const { span, args } = prologue;
+        const arg: Expression = args[0] ?? { kind: 'undefined-literal', type: H_UNDEFINED, span };
         const checkerType = typeAt(node, checker, bindings);
         const type = checkerType.kind === 'promise' ? checkerType : hPromise(hUnknown(false));
         return {
@@ -12314,8 +12318,7 @@ function lowerGlobalCall(
   return { args, span: nodeSpan(node, sourceFile) };
 }
 
-/** The shared prologue of every single-argument namespace call (`JSON.*`, the `Promise.*`
- * statics): the one lowered argument plus the span. `null` when lowering failed. */
+/** Lower the single argument of a namespace call and retain its call span. */
 function lowerSoleCall(
   node: ts.CallExpression,
   sourceFile: ts.SourceFile,

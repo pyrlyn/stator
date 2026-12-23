@@ -164,6 +164,34 @@ fn expectRuns(src: []const u8, want: []const u8) !void {
     }
 }
 
+test "late rejection releases nested templates and preserves published code" {
+    try expectRuns("globalThis.retained85 = function () { return 'live'; }; retained85()", "live");
+    // Inject failure at each permanent allocation, then repeat the semantic rejection.
+    var rejections: usize = 0;
+    var limit: usize = 0;
+    while (rejections < 64) : (limit += 1) {
+        var perm = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = limit });
+        var arena = scratch();
+        defer arena.deinit();
+        const a = arena.allocator();
+        const file = switch (parse.parseScript(a, "function outer() { function inner(o) { return o.x + 's'; } return inner; } 1n;")) {
+            .tree => |f| f,
+            else => return error.TestUnexpectedResult,
+        };
+        const result = compile.compileScript(a, perm.allocator(), file, true) catch |err| {
+            try std.testing.expect(err == error.OutOfMemory and perm.has_induced_failure);
+            try std.testing.expectEqual(perm.allocated_bytes, perm.freed_bytes);
+            continue;
+        };
+        try std.testing.expect(result == .unsupported);
+        try std.testing.expectEqualStrings("BigInt", result.unsupported.what);
+        try std.testing.expect(perm.allocated_bytes > 0);
+        rejections += 1;
+        try std.testing.expectEqual(perm.allocated_bytes, perm.freed_bytes);
+    }
+    try expectRuns("retained85()", "live");
+}
+
 test "the JIT compiles numeric functions and calls them" {
     if (!jit.available) return error.SkipZigTest;
     const before = jit.compiled;
@@ -192,6 +220,27 @@ fn jitCost(src: []const u8, comptime fs: anytype) !struct { compiled: usize, ent
     var calls = helperCalls(fs);
     for (&calls, before) |*n, b| n.* -= b;
     return .{ .compiled = jit.compiled - compiled, .entries = jit.entries - entries, .calls = calls };
+}
+
+test "the interpreter enters one reused native template and falls back for a handler" {
+    if (!jit.available) return error.SkipZigTest;
+    // The script's handler keeps the caller interpreted, so only step can account
+    // for an entry. A compiled caller could jump directly and bypass this counter.
+    const caller =
+        \\let n = 0;
+        \\try { for (let i = 0; i < 256; i++) n = step(n); } catch (e) { n = -1; }
+        \\n;
+    ;
+    const native = "function step(x) { return x + 1; }" ++ caller;
+    const fallback = "function step(x) { try { return x + 1; } catch (e) { return -1; } }" ++ caller;
+    try expectRuns(native, "256");
+    try expectRuns(fallback, "256");
+    const fast = try jitCost(native, .{});
+    try std.testing.expectEqual(1, fast.compiled);
+    try std.testing.expectEqual(256, fast.entries);
+    const slow = try jitCost(fallback, .{});
+    try std.testing.expectEqual(0, slow.compiled);
+    try std.testing.expectEqual(0, slow.entries);
 }
 
 test "a JS call reaches the call helper once and nothing else per call" {

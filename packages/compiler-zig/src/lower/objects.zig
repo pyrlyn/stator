@@ -15,6 +15,7 @@ const api = c.api;
 const gt = c.gt;
 const expressions = @import("expressions.zig");
 const functions = @import("functions.zig");
+const boundary = @import("boundary.zig");
 const members = @import("members.zig");
 const lowerExpression = expressions.lowerExpression;
 
@@ -46,7 +47,7 @@ fn collectSpread(l: *Lower, node: *Node, property: *Node, index: u32, s: *State,
     const spread_span = l.span(property);
     const t = source.getType();
     const at: u32 = @intCast(s.entries.items.len);
-    if (t.* == .array or (t.* != .object and gt.objectLiteralIsDynamic(l.g, node))) {
+    if (t.* == .array or (t.* != .object and boundary.objectLiteralIsDynamic(l, node))) {
         l.push(&s.folded, Folded{ .at = at, .order = index, .source = source, .span = spread_span });
         return;
     }
@@ -252,7 +253,7 @@ pub fn lowerObjectLiteral(l: *Lower, node: *Node, b: *Scope) E!Expression {
     const span = l.span(node);
     var s: State = .{};
     try collect(l, node, &s, b);
-    const dynamic = gt.objectLiteralIsDynamic(l.g, node);
+    const dynamic = boundary.objectLiteralIsDynamic(l, node);
     if (s.folded.items.len > 0) {
         if (!dynamic) return l.internal(node, "STA4068", "object literal with a folded spread took the fixed-shape path");
         return foldedLiteral(l, node, &s, span, b);

@@ -654,8 +654,8 @@ const Verifier = struct {
             return;
         }
         switch (expr) {
-            // Each opens a scope or checks an entry before visiting the rest of it.
-            .function, .object_literal, .dyn_object_literal => {},
+            // These nodes own their child walk. CollectionNew checks its type before its iterable.
+            .function, .object_literal, .dyn_object_literal, .collection_new => {},
             inline else => |node| try self.childrenOf(node, scope),
         }
         switch (expr) {
@@ -781,7 +781,8 @@ const Verifier = struct {
                 const array_member = is_array and (std.mem.eql(u8, node.field, "length") or isArrayOp(node.field));
                 const iterator_proto = target_type.* == .iterator and
                     (std.mem.eql(u8, node.field, "next") or std.mem.eql(u8, node.field, "return") or std.mem.eql(u8, node.field, "throw"));
-                const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member or iterator_proto;
+                const promise_constructor = target_type.* == .promise and std.mem.eql(u8, node.field, "constructor");
+                const target_legal = target_type.* == .unknown or target_type.* == .object or target_type.* == .@"fn" or array_member or iterator_proto or promise_constructor;
                 const result_ok = t.* == .unknown or iterator_proto;
                 try self.reportIf(!target_legal or !result_ok, "dyn-field-access", "STA4059", span, "dynamic read of '{s}' with target '{s}' and result '{s}'", .{ node.field, target_type, t });
             },
@@ -1145,6 +1146,32 @@ const Verifier = struct {
 
 const testing = std.testing;
 const sample = @import("sample.zig");
+
+test "collection constructors report their type before checking each iterable once" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var expr: Expression = .{ .number_literal = try sample.node(arena, nodes.NumberLiteral{
+        .type = H_STRING,
+        .span = sample.span,
+        .value = 1,
+    }) };
+    for ([_]nodes.CollectionKind{ .set, .map }) |kind| {
+        const iterable = expr;
+        expr = .{ .collection_new = try sample.node(arena, nodes.CollectionNew{
+            .type = H_NUMBER,
+            .span = sample.span,
+            .collection = kind,
+            .weak = false,
+            .iterable = iterable,
+        }) };
+    }
+    const module = try sample.moduleOf(arena, &.{try sample.expressionStatement(arena, expr)});
+    const problems = try verifyHir(arena, module);
+    const expected = [_][]const u8{ "STA4053", "STA4053", "STA4007" };
+    try testing.expectEqual(expected.len, problems.len);
+    for (expected, problems) |code, problem| try testing.expectEqualStrings(code, problem.code);
+}
 
 test "a read of a name nothing declared is reported" {
     var state = std.heap.ArenaAllocator.init(testing.allocator);

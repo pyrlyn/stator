@@ -228,6 +228,7 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         return g.notYet(g.fmt("Promise.{s} is not yet supported", .{name}), 5);
     }
     if (hir(g, receiver).* == .promise) {
+        if (g.mode == .js and eql(name, "constructor") and globals.isPlainValuePosition(access)) return accept;
         if (eql(name, "then") or eql(name, "catch") or eql(name, "finally")) {
             return globals.calleeOnlyMember(g, access, g.fmt("Promise.prototype.{s}", .{name}));
         }

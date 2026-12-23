@@ -89,6 +89,8 @@ pub fn mutableJsValue(l: *Lower, node: *Node) bool {
     while (true) switch (current.data) {
         .paren => |x| current = x.expr,
         .call => |x| current = x.callee,
+        .tagged_template => |x| current = x.tag,
+        .object_lit => return spreadsMutableJsValue(l, current),
         .binary => |x| return x.op == .plus and (mutableJsValue(l, x.left) or mutableJsValue(l, x.right)),
         .identifier => return l.mutable_js_aliases.contains(l.g.symbolAt(current) orelse return false),
         .prop_access => |x| {
@@ -103,6 +105,19 @@ pub fn mutableJsValue(l: *Lower, node: *Node) bool {
         },
         else => return false,
     };
+}
+
+/// Whether `literal` spreads a value whose key set only the running program knows.
+pub fn spreadsMutableJsValue(l: *Lower, literal: *Node) bool {
+    for (literal.data.object_lit.props) |p| {
+        if (p.data == .spread_assign and mutableJsValue(l, p.data.spread_assign.expr)) return true;
+    }
+    return false;
+}
+
+/// The gate's rule, plus the spreads whose operand only the lowering knows to be dynamic.
+pub fn objectLiteralIsDynamic(l: *Lower, literal: *Node) bool {
+    return gt.objectLiteralIsDynamic(l.g, literal) or spreadsMutableJsValue(l, literal);
 }
 
 fn effectiveValueType(l: *Lower, node: *Node, known_dynamic: *const Names, known_return: *const Names) *const HType {

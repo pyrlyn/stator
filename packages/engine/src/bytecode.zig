@@ -349,21 +349,22 @@ pub const Kind = enum(u8) {
     }
 };
 
-/// One compiled function. Immortal once made: the closures made from it hold it by a raw pointer
+/// One compiled function. Immortal once published: the closures made from it hold it by a raw pointer
 /// the collector does not follow, and it holds no collected value itself — string constants are
 /// bytes, made into strings lazily in each activation, and keys are interned by the shape table.
 pub const Template = struct {
-    code: []const u8,
-    strings: []const []const u8,
-    numbers: []const f64,
-    keys: []const [*:0]const u8,
-    funcs: []const *Template,
-    ics: []c.JSRTIC,
+    // A failed compile can unwind a template after any subset of its tables was filled.
+    code: []const u8 = &.{},
+    strings: []const []const u8 = &.{},
+    numbers: []const f64 = &.{},
+    keys: []const [*:0]const u8 = &.{},
+    funcs: []const *Template = &.{},
+    ics: []c.JSRTIC = &.{},
     /// One cache per key for the global object's own slot under that name (vm.zig `cachedGlobal`).
-    global_ics: []c.JSRTIC,
+    global_ics: []c.JSRTIC = &.{},
     /// One cache per `define` site.
-    transitions: []Transition,
-    handlers: []const Handler,
+    transitions: []Transition = &.{},
+    handlers: []const Handler = &.{},
     nlocals: u32,
     max_stack: u32,
     /// Precomputed activation capacity; opening and closing a call need one load.

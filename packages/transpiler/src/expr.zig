@@ -483,6 +483,8 @@ fn declaredBefore(c: *Checker, s: *Symbol, n: *Node) bool {
 
 fn checkUseBeforeDecl(c: *Checker, n: *Node, s: *Symbol) void {
     if (s.flags & (F.block_var | F.class | F.regular_enum) == 0) return;
+    // A JS constructor is a function with a class meaning, and the function is hoisted.
+    if (s.flags & F.function != 0) return;
     if (declaredBefore(c, s, n)) return;
     if (s.flags & F.class != 0) {
         err(c, n, 2449, c.fmt("Class '{s}' used before its declaration.", .{s.name}));

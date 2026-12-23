@@ -15,11 +15,16 @@ import { stripTypeScriptTypes } from 'node:module';
 import { arch, cpus, hostname, platform, release, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { benchKey, benchPrograms, type BenchProgram } from '../support/bench-programs.ts';
+import {
+  benchKey,
+  benchPrograms,
+  engineAgnostic,
+  type BenchProgram,
+} from '../support/bench-programs.ts';
 import { nodePath } from '../support/node-path.ts';
 import { onPath } from '../support/on-path.ts';
 import { type TimedRun, timedRun } from '../support/timed-run.ts';
-import { geomean, REGRESSION_POLICY, regressionGate } from './gate.ts';
+import { geomean, pairedRuntime, REGRESSION_POLICY, regressionGate } from './gate.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -104,7 +109,7 @@ function measureStator(bench: BenchProgram, expected: string): ProgramMeasuremen
 
 function probe(name: string): { readonly path: string; readonly version: string } | undefined {
   try {
-    const path = onPath(name);
+    const path = name === 'node' ? nodePath() : onPath(name);
     if (path === undefined) return undefined;
     const version = run(path, ['--version'], 10_000).stdout.split('\n')[0] ?? 'unknown';
     return { path, version };
@@ -143,7 +148,7 @@ function measureEngine(
         failures.push({
           program,
           reason:
-            result.stderr.trim().split('\n')[0] ??
+            result.stderr.trim().split('\n')[0] ||
             `exit ${String(result.status)}, stdout differs from Node`,
         });
         failed = true;
@@ -235,17 +240,12 @@ export function test262Cell(rate: Test262Rate | undefined): string {
     : `${((rate.passed * 100) / rate.total).toFixed(2)}% (${String(rate.passed)} / ${String(rate.total)})`;
 }
 
-function geomeanCell(engine: EngineResult, total: number): string {
-  if (engine.measurements.length === 0) return '—';
-  const mean = geomean(engine.measurements).toFixed(2);
-  return engine.measurements.length === total
-    ? mean
-    : `${mean} (${String(engine.measurements.length)} of ${String(total)} programs)`;
-}
-
 function main(): void {
   const benches = benchPrograms();
   const programs = benches.map(benchKey);
+  const comparable = benches.filter(engineAgnostic);
+  const eligible = comparable.map(benchKey);
+  const statorOnly = programs.filter((key) => !eligible.includes(key));
   const expected = new Map<string, string>();
   for (const bench of benches) {
     // The benchmark oracle: ground truth output comes from `nodePath()`, while the stator
@@ -263,18 +263,23 @@ function main(): void {
   const engines: EngineResult[] = [stator];
   const strippedDir = mkdtempSync(join(tmpdir(), `stator-bench-js-${process.pid}-`));
   try {
-    const stripped = strippedCopies(benches, strippedDir);
+    const stripped = strippedCopies(comparable, strippedDir);
     for (const name of ['node', 'bun', 'qjs', 'perry', 'scriptc', 'hermes']) {
       const found = probe(name);
       engines.push(
         found === undefined
           ? { engine: name, version: 'absent', measurements: [] }
-          : measureEngine(name, found.path, found.version, benches, expected, stripped),
+          : measureEngine(name, found.path, found.version, comparable, expected, stripped),
       );
     }
   } finally {
     rmSync(strippedDir, { recursive: true, force: true });
   }
+  const comparisons = engines.slice(1).map(({ engine, version, measurements }) => ({
+    engine,
+    version,
+    ...pairedRuntime(eligible, stator.measurements, measurements),
+  }));
   const stamp = new Date().toISOString();
   const test262 = interpreterTest262();
   const result = {
@@ -290,6 +295,8 @@ function main(): void {
     runsPerProgram: RUNS,
     programs,
     engines,
+    comparisons,
+    statorOnly,
     interpreterTest262: test262 ?? null,
     regression: {
       thresholdPercent: REGRESSION_POLICY.geomeanPercent,
@@ -315,7 +322,7 @@ function main(): void {
   const oldBaseline: unknown = JSON.parse(readFileSync(join(HERE, 'baseline.json'), 'utf8'));
   writeFileSync(
     join(HERE, 'baseline.json'),
-    `${JSON.stringify({ ...(typeof oldBaseline === 'object' && oldBaseline !== null ? oldBaseline : {}), recordedAt: stamp, programs, engines, regression: result.regression }, null, 2)}\n`,
+    `${JSON.stringify({ ...(typeof oldBaseline === 'object' && oldBaseline !== null ? oldBaseline : {}), recordedAt: stamp, programs, engines, comparisons, statorOnly, regression: result.regression }, null, 2)}\n`,
     'utf8',
   );
   const lines = [
@@ -323,16 +330,23 @@ function main(): void {
     '',
     `Generated: ${stamp}`,
     '',
-    '| Engine | Version | Geomean runtime (ms) | Test262 language/ (interpreter) |',
-    '|---|---|---:|---:|',
+    `Test262 language/ (Stator interpreter): ${test262Cell(test262)}`,
+    '',
+    `Process wall time including startup, best of ${String(RUNS)}. Each row uses its own shared programs.`,
+    `Stator-only regression programs: ${statorOnly.join(', ')}.`,
+    '',
+    '| Reference | Version | Shared | Stator geomean (ms) | Reference geomean (ms) |',
+    '|---|---|---:|---:|---:|',
   ];
-  // Only Stator's own interpreter has a Test262 column: no other engine's run is measured here.
-  for (const engine of engines)
+  for (const pair of comparisons) {
     lines.push(
-      `| ${engine.engine} | ${engine.version} | ${geomeanCell(engine, programs.length)} | ${engine.engine === 'stator' ? test262Cell(test262) : '—'} |`,
+      `| ${pair.engine} | ${pair.version} | ${String(pair.programs.length)}/${String(eligible.length)} | ${pair.statorMs?.toFixed(2) ?? '—'} | ${pair.referenceMs?.toFixed(2) ?? '—'} |`,
     );
-  // A geomean over fewer programs is not comparable with the full one, so the cell says how many
-  // and the reasons follow the table.
+  }
+  for (const pair of comparisons) {
+    if (pair.excluded.length > 0 && pair.version !== 'absent')
+      lines.push('', `Excluded for ${pair.engine}: ${pair.excluded.join(', ')}.`);
+  }
   const gaps = engines.flatMap((engine) =>
     (engine.failures ?? []).map((f) => `- ${engine.engine} on ${f.program}: ${f.reason}`),
   );
