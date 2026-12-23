@@ -81,6 +81,28 @@ fn staticallySafeValue(value: *const HType, target: *const HType) bool {
 
 pub const Names = c.NameSet;
 
+/// A reflected getter can be replaced after reflection. Keep the result
+/// dynamic through aliases and through addition, which can switch to concatenation.
+pub fn mutableJsValue(l: *Lower, node: *Node) bool {
+    if (!c.api.ast.isJsFile(l.fileOfNode(node).path)) return false;
+    var current = node;
+    while (true) switch (current.data) {
+        .paren => |x| current = x.expr,
+        .call => |x| current = x.callee,
+        .binary => |x| return x.op == .plus and (mutableJsValue(l, x.left) or mutableJsValue(l, x.right)),
+        .identifier => return l.mutable_js_aliases.contains(l.g.symbolAt(current) orelse return false),
+        .prop_access => |x| {
+            const name = c.api.text(x.name) orelse return false;
+            if (calls.isFunctionProtoCall(l, x.expr, name)) {
+                current = x.expr;
+                continue;
+            }
+            return gt.isLibInterface(l.g, l.g.typeAt(x.expr), "TypedPropertyDescriptor");
+        },
+        else => return false,
+    };
+}
+
 fn effectiveValueType(l: *Lower, node: *Node, known_dynamic: *const Names, known_return: *const Names) *const HType {
     var current = node;
     while (true) {
@@ -225,8 +247,10 @@ const Marking = struct {
         const symbol = l.g.symbolAt(name) orelse return;
         if (symbol.value_decl == null) return;
         const declared = l.toH(l.g.typeOfSymbol(symbol));
-        if (declared.* != .object) return;
-        if (!p.isSafe(value, declared)) p.mark(l.fqn(symbol));
+        if (declared.* != .unknown and mutableJsValue(l, value)) {
+            l.mutable_js_aliases.put(l.a, symbol, {}) catch c.oom();
+            p.mark(l.fqn(symbol));
+        } else if (declared.* == .object and !p.isSafe(value, declared)) p.mark(l.fqn(symbol));
     }
 
     fn visitSlots(p: *Marking, node: *Node) void {
