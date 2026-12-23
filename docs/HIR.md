@@ -259,8 +259,9 @@ list. The
 closed set is the point: an operation is not a general method call that happens to land on a builtin,
 it is one HIR node the emitter turns into one runtime function with a fixed C signature. `.size` is
 an `op` with no arguments rather than a `FieldAccess`, so nothing below reads the struct field. The
-verifier checks the receiver's type kind and the argument count for both, because every `jsrt_value`
-argument has the same C type and the C compiler cannot catch either mistake. A `WeakMap`/`WeakSet` is
+verifier checks the result type of `CollectionNew` before visiting its optional `iterable` exactly
+once. For `CollectionOp` it checks the receiver's type kind and the argument count, because every
+`jsrt_value` argument has the same C type and the C compiler cannot catch either mistake. A `WeakMap`/`WeakSet` is
 a Map/Set HType (the checker keeps every walk off it), and `CollectionNew.weak` is the one bit that
 records it: it picks the allocator whose `set`/`add` refuses a non-object key (docs/VALUE.md §4.22).
 
@@ -349,7 +350,7 @@ over `DATE_STATICS`, pinned to `number` because both `Date.UTC` and `Date.parse`
 value.
 
 `DateNew` is the interesting one. It is neither a `NewExpr` (there is no descriptor and no
-constructor body) nor a `CollectionNew` (that one never takes an argument), and it carries exactly
+constructor body) nor a `CollectionNew` (which takes an optional iterable), and it carries exactly
 one argument for three source forms — a time value, an ISO string, another Date — because the
 discrimination is a tag test the runtime has to make anyway, so hoisting it into three node kinds
 would buy the compiler nothing it could then check. The ZERO-argument form gets no node at all:

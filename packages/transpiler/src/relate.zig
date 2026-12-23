@@ -36,11 +36,15 @@ pub fn isIdentical(c: *Checker, s: *Type, t: *Type) bool {
 /// A question asked from outside starts over, as in tsc's `checkTypeRelatedTo`: a conditional type
 /// resolved halfway through a relation must not inherit how deep that relation had got.
 fn fresh(c: *Checker, s: *Type, t: *Type, rel: Relation) bool {
-    const outer = enterStacks(c);
-    defer leaveStacks(c, outer);
     // A cycle met while comparing says when the comparison ran, not that a declaration is at fault.
     c.pushResolution(null);
     defer _ = c.popResolution();
+    return rootRelation(c, s, t, rel);
+}
+
+fn rootRelation(c: *Checker, s: *Type, t: *Type, rel: Relation) bool {
+    const outer = enterStacks(c);
+    defer leaveStacks(c, outer);
     return related(c, s, t, rel);
 }
 
@@ -1229,7 +1233,29 @@ pub fn variantSubtype(c: *Checker, s: *Type, t: *Type) ?bool {
 }
 
 pub fn isStrictSubtype(c: *Checker, s: *Type, t: *Type) bool {
-    if (!isSubtype(c, s, t)) return false;
+    return isSubtype(c, s, t) and hasRequiredIndexes(c, s, t);
+}
+
+/// Choosing between function expressions reads their returns as part of
+/// inferring the initializer. A recursive call must reach its binding's
+/// resolution frame, unlike a comparison made later for narrowing.
+pub fn isReductionSubtype(c: *Checker, s: *Type, t: *Type) bool {
+    if (!isFunctionExpression(s) or !isFunctionExpression(t)) return isStrictSubtype(c, s, t);
+    return rootRelation(c, s, t, .subtype) and hasRequiredIndexes(c, s, t);
+}
+
+fn isFunctionExpression(t: *Type) bool {
+    if (t.data != .obj or t.data.obj.kind != .anon) return false;
+    const obj = t.data.obj;
+    const n = obj.node orelse blk: {
+        const sym = obj.sym orelse return false;
+        if (sym.decls.len != 1) return false;
+        break :blk sym.decls[0];
+    };
+    return n.data == .func and (n.data.func.kind == .arrow or n.data.func.kind == .expr);
+}
+
+fn hasRequiredIndexes(c: *Checker, s: *Type, t: *Type) bool {
     if (s.data != .obj or s.data.obj.lit or t.data != .obj) return true;
     for (d.indexesOf(c, t)) |ti| if (d.indexValue(c, s, ti.key) == null) return false;
     return true;

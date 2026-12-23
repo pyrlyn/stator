@@ -69,3 +69,31 @@ test('evaluateCorrectnessGate ignores macOS twins when MACOS_CI_DISABLED', () =>
   }
   assert.deepEqual(evaluateCorrectnessGate(needs, true), { ok: true });
 });
+
+test('static checks Node coverage freshness before desktop jobs start', () => {
+  const workflow = workflowText();
+  const block = workflow.slice(
+    workflow.indexOf('\n  static:'),
+    workflow.indexOf('\n  frontend-coverage:'),
+  );
+  assert.match(block, /^      - run: pnpm run test:node-coverage$/m);
+});
+
+test('a missing, cancelled or skipped required job cannot pass the gate', () => {
+  const needs = Object.fromEntries(
+    REQUIRED_CORRECTNESS_JOB_IDS.filter((id) => id !== 'test262-report').map((id) => [
+      id,
+      { result: 'success' as const },
+    ]),
+  );
+  assert.deepEqual(evaluateCorrectnessGate(needs, false), {
+    ok: false,
+    problems: ['test262-report: missing from needs'],
+  });
+  for (const result of ['cancelled', 'skipped', 'failure'] as const) {
+    assert.deepEqual(evaluateCorrectnessGate({ ...needs, 'test262-report': { result } }, false), {
+      ok: false,
+      problems: [`test262-report: ${result}`],
+    });
+  }
+});
