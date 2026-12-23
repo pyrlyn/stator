@@ -77,7 +77,7 @@ pub const SpanRemap = struct {
     ctx: *anyopaque,
 };
 
-const UNMAPPED_FILE = "<package bundle>";
+pub const UNMAPPED_FILE = "<package bundle>";
 
 pub const Remapped = struct { file: []const u8, line: u32, column: u32 };
 
