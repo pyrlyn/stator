@@ -644,9 +644,8 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
         );
       }
       emitter.flushParts(parts, expr.span);
-      if (expr.kind === 'dyn-method-call') {
-        emitter.emitPendingCheck(expr.span);
-      }
+      // Both reads throw on a nullish receiver, before any argument runs.
+      emitter.emitPendingCheck(expr.span);
       emitter.sequenceArgs(parts, expr.args, expr.span, base, 1);
       emitter.flushParts(parts, expr.span);
       if (expr.kind === 'dyn-method-call') {

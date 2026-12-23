@@ -137,7 +137,8 @@ fn readReceiverMethod(e: *Emitter, x: anytype, kind: []const u8) Error!ReceiverC
     };
     try call.parts.append(e.arena, try e.fmt("{s} = {s}", .{ method, read }));
     try e.flushParts(&call.parts, x.span);
-    if (@TypeOf(x) == *const nodes.DynMethodCall) try e.emitPendingCheck(x.span);
+    // Both reads throw on a nullish receiver, before any argument runs.
+    try e.emitPendingCheck(x.span);
     _ = try e.sequenceArgs(&call.parts, x.args, x.span, call.base, 1);
     try e.flushParts(&call.parts, x.span);
     return .{ .base = call.base, .receiver = call.head, .method = method };

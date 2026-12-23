@@ -65,15 +65,20 @@ jsrt_value jsrt_builtin_ctor(const char *name) {
   }
   if (ctor_cache[i] == 0) {
     ctor_cache[i] = jsrt_bound_method(JSRT_UNDEFINED, (uint32_t)i, ctor_call, 1, BUILTIN_NAMES[i]);
-    if (strcmp(name, "String") == 0) {
-      JSRT_FRAME(2);
-      JSRT_LOCAL(0) = ctor_cache[i];
-      JSRT_LOCAL(1) = jsrt_closure_new(jsrt_string_raw, 1, "raw", NULL, false);
-      jsrt_set_prop(JSRT_LOCAL(0), "raw", JSRT_LOCAL(1), NULL);
-      JSRT_FRAME_POP();
-    }
   }
   return ctor_cache[i];
+}
+
+bool jsrt_builtin_ctor_static(jsrt_value fn, const char *key, jsrt_value *out) {
+  static jsrt_value string_raw;
+  if (strcmp(key, "raw") != 0 || fn != ctor_cache[builtin_index("String")]) {
+    return false;
+  }
+  if (string_raw == 0) {
+    string_raw = jsrt_closure_new(jsrt_string_raw, 1, "raw", NULL, false);
+  }
+  *out = string_raw;
+  return true;
 }
 
 jsrt_value jsrt_builtin_proto(const char *name) {
@@ -183,6 +188,9 @@ enum {
   DATE_GET_TIME,
   DATE_VALUE_OF,
   DATE_TO_ISO_STRING,
+  PROMISE_THEN,
+  PROMISE_CATCH,
+  PROMISE_FINALLY,
 };
 
 static jsrt_value builtin_method_call(uint32_t argc, const jsrt_value *argv, JSRTEnv *env) {
@@ -218,6 +226,12 @@ static jsrt_value builtin_method_call(uint32_t argc, const jsrt_value *argv, JSR
       return jsrt_date_get_time(self);
     case DATE_TO_ISO_STRING:
       return jsrt_date_to_iso_string(self);
+    case PROMISE_THEN:
+      return jsrt_promise_then(self, a, jsrt_arg(argc, argv, 1));
+    case PROMISE_CATCH:
+      return jsrt_promise_then(self, JSRT_UNDEFINED, a);
+    case PROMISE_FINALLY:
+      return jsrt_promise_finally(self, a);
     default:
       jsrt_panic("builtin_method_call: bad row");
   }
@@ -243,6 +257,11 @@ static const MethodRow DATE_ROWS[] = {
     {"getTime", DATE_GET_TIME, 0},
     {"valueOf", DATE_VALUE_OF, 0},
     {"toISOString", DATE_TO_ISO_STRING, 0},
+};
+static const MethodRow PROMISE_ROWS[] = {
+    {"then", PROMISE_THEN, 2},
+    {"catch", PROMISE_CATCH, 1},
+    {"finally", PROMISE_FINALLY, 1},
 };
 
 static bool find_row(const MethodRow *rows, size_t n, jsrt_value self, const char *key,
@@ -270,8 +289,10 @@ bool jsrt_builtin_member(jsrt_value obj, const char *key, jsrt_value *out) {
                ? find_row(MAP_ROWS, sizeof MAP_ROWS / sizeof MAP_ROWS[0], obj, key, out)
                : find_row(SET_ROWS, sizeof SET_ROWS / sizeof SET_ROWS[0], obj, key, out);
   }
-  if (cls == &jsrt_class_date) {
-    return find_row(DATE_ROWS, sizeof DATE_ROWS / sizeof DATE_ROWS[0], obj, key, out);
+  if (cls == &jsrt_class_date || cls == &jsrt_class_promise) {
+    const bool date = cls == &jsrt_class_date;
+    const size_t rows = date ? sizeof DATE_ROWS : sizeof PROMISE_ROWS;
+    return find_row(date ? DATE_ROWS : PROMISE_ROWS, rows / sizeof(MethodRow), obj, key, out);
   }
   if (jsrt_generator_member(obj, key, out)) {
     return true;

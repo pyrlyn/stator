@@ -104,7 +104,11 @@ static bool fixed_before(const JSRTClass *cls, uint32_t a, uint32_t b) {
   if (a_is_index != b_is_index) {
     return a_is_index;
   }
-  return a_is_index && ai < bi;
+  if (a_is_index) {
+    return ai < bi;
+  }
+  return !jsrt_key_is_symbol(jsrt_fixed_own_key(cls, a)) &&
+         jsrt_key_is_symbol(jsrt_fixed_own_key(cls, b));
 }
 
 uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out) {
@@ -548,12 +552,10 @@ static bool function_own_get(jsrt_value fn, const char *key, jsrt_value *out) {
     *out = jsrt_function_prototype(fn);
     return true;
   }
-  if (c->props == NULL) {
-    return false;
-  }
-  const JSRTShape *hit = jsrt_shape_find(c->props->shape, key);
+  const JSRTShape *hit = c->props == NULL ? NULL : jsrt_shape_find(c->props->shape, key);
   if (hit == NULL) {
-    return false;
+    /* A builtin constructor's own statics are non-enumerable, so they are not in `props`. */
+    return jsrt_builtin_ctor_static(fn, key, out);
   }
   *out = accessor_read(c->props->slots[hit->offset], fn);
   return true;
@@ -680,7 +682,8 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
       return jsrt_function_bind_method(obj);
     }
     if (strcmp(key, "name") == 0) {
-      return jsrt_string_from_utf8(c->name, strlen(c->name));
+      const char *name = jsrt_function_display_name(c);
+      return jsrt_string_from_utf8(name, strlen(name));
     }
     jsrt_value own = JSRT_UNDEFINED;
     if (c->klass == NULL && function_own_get(obj, key, &own)) {
@@ -920,7 +923,9 @@ static bool has_property(jsrt_value obj, const char *key, bool own_only) {
       if (statics_entry(k, key, UINT32_MAX) != NULL) return true;
       if (own_only) break;
     }
-    return c->props != NULL && jsrt_shape_find(c->props->shape, key) != NULL;
+    jsrt_value builtin = JSRT_UNDEFINED;
+    return (c->props != NULL && jsrt_shape_find(c->props->shape, key) != NULL) ||
+           jsrt_builtin_ctor_static(obj, key, &builtin);
   }
   /* Canonical indices exclude names like "01". A present undefined value
    * counts, while a hole does not. Named array slots still use the shape. */

@@ -1175,6 +1175,9 @@ NEW value, not the one it completed with) and `throw(e)` rethrows to the caller.
 `Symbol.iterator` as a *stored value* stays `STA1212` until the Symbol primitive lands. A class
 method named `[Symbol.iterator]` is not that value: it is a compile-time-known method stored under
 TypeScript's `__@iterator`, which is why user-iterable `for-of` compiled without a Symbol tag.
+Shape keys with the `__@` prefix are symbol keys: they enumerate last, `Object.keys`, `for-in` and
+the other string-key walks skip them, `Object.assign` and spread copy them, and the printer shows
+`Symbol(Symbol.iterator)`.
 
 ## 4.14 Module namespace objects (Phase 5 step 10, plan.md §11c T11.5a)
 
@@ -1876,6 +1879,9 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
 - **`f.call(t, ...args)` / `f.apply(t, list)`** on any plain function value: every closure answers
   both names (§20.2.3.1/3). The result is Unknown. A class object and a spread argument stay
   not-yet (STA1214).
+- **Untyped promise receivers.** `then/catch/finally` resolve by name on an Unknown receiver, such
+  as the result of a JS prototype method, which a program can replace. Spreading such a result
+  builds a dynamic object.
 - **Untyped Map/Set/Date receivers.** `size`, `has/get/set/add/delete/clear/keys/values/entries/
   forEach`, `getTime/valueOf/toISOString` resolve by name on an Unknown receiver.
 - **New statics.** `Number.isFinite` and `Number.isNaN` (no ToNumber, unlike the globals) and

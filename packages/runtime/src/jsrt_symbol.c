@@ -30,8 +30,14 @@ bool jsrt_is_symbol(jsrt_value v) {
   return string_has_ascii_prefix(v, "__@");
 }
 
-static const char *symbol_description(const char *payload) {
+bool jsrt_key_is_symbol(const char *key) { return strncmp(key, "__@", 3) == 0; }
+
+const char *jsrt_symbol_key_description(const char *payload) {
   const char *rest = payload + 3;
+  /* The one well-known symbol the frontend names statically. */
+  if (strcmp(rest, "iterator") == 0) {
+    return "Symbol.iterator";
+  }
   if (strncmp(rest, "sym:", 4) == 0) {
     const char *colon = strchr(rest + 4, ':');
     return colon == NULL ? "" : colon + 1;
@@ -42,13 +48,17 @@ static const char *symbol_description(const char *payload) {
   return rest;
 }
 
+const char *jsrt_function_display_name(const JSRTClosure *closure) {
+  return strcmp(closure->name, "__@iterator") == 0 ? "[Symbol.iterator]" : closure->name;
+}
+
 jsrt_value jsrt_symbol_to_string(jsrt_value sym) {
   char *payload = jsrt_shape_key_ephemeral(sym);
   if (payload == NULL) {
     return jsrt_string_from_utf8("Symbol()", 8);
   }
   char buf[512];
-  const int n = snprintf(buf, sizeof buf, "Symbol(%s)", symbol_description(payload));
+  const int n = snprintf(buf, sizeof buf, "Symbol(%s)", jsrt_symbol_key_description(payload));
   free(payload);
   return jsrt_string_from_utf8(buf, (size_t)(n < 0 ? 0 : n));
 }
