@@ -4,7 +4,7 @@
     .dependencies = .{
         .jstext = .{ .path = "../jstext" },
         .spindle = .{
-            .url = "git+https://github.com/pyrlyn/coroutines#f6f82537f0dca86e775d2a09369b4e4e4d1e3a6c",
+            .url = "git+https://github.com/pyrlyn/spindle#fc816c3819c6a55789a163fc760db82019a1aca5",
             .hash = "spindle-0.1.0-heaAMPOeCQDZxJ5I6MHv57AuMFAa3mOrUhjkjnPY3azw",
         },
     },
