@@ -3,9 +3,9 @@
     .version = "0.1.0",
     .dependencies = .{
         .jstext = .{ .path = "../jstext" },
-        .coroutines = .{
-            .url = "git+https://github.com/pyrlyn/coroutines#65b74e7bf9617c7d4966542f923055c27f95565b",
-            .hash = "coroutines-0.1.0-heaAMI63AACqHDq26S62doxTYdm31hiA4EzM2dnnRsTu",
+        .spindle = .{
+            .url = "git+https://github.com/pyrlyn/spindle#fc816c3819c6a55789a163fc760db82019a1aca5",
+            .hash = "spindle-0.1.0-heaAMPOeCQDZxJ5I6MHv57AuMFAa3mOrUhjkjnPY3azw",
         },
     },
     .fingerprint = 0xc41dc3d0cb55b7c7,

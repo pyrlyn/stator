@@ -22,10 +22,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 "$zig" build --fetch
-coroutines=(zig-pkg/coroutines-*/src/root.zig)
+spindle=(zig-pkg/spindle-*/src/root.zig)
 
 # A fresh cache dir, because Zig writes neither the bitcode nor the link line on a cache hit.
-"$zig" build-exe -Ofast --dep coroutines -Mroot=src/main.zig -Ofast -Mcoroutines="${coroutines[0]}" \
+"$zig" build-exe -Ofast --dep spindle -Mroot=src/main.zig -Ofast -Mspindle="${spindle[0]}" \
 	--cache-dir "$tmp/cache" --name stator-transpiler -femit-bin="$tmp/zig-bin" \
 	--verbose-llvm-bc="$tmp/pre.bc" --verbose-link 2>"$tmp/link.txt"
 # The JSON parser needs f128 helpers, and only Zig's runtime is sure to have them.

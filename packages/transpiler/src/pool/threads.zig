@@ -1,5 +1,5 @@
 const std = @import("std");
-const sm = @import("coroutines").state_machine;
+const sm = @import("spindle").state_machine;
 
 /// Checkers recurse deeply on real type graphs; the default thread stack is far too small.
 pub const stack_size = 256 * 1024 * 1024;

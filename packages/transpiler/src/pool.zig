@@ -1,5 +1,5 @@
 const std = @import("std");
-const sm = @import("coroutines").state_machine;
+const sm = @import("spindle").state_machine;
 pub const threads = @import("pool/threads.zig");
 pub const schedule = @import("pool/schedule.zig");
 
