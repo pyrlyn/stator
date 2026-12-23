@@ -36,6 +36,13 @@ The PGO binary is optimized for the build machine. Training is a one-time build 
 
 `--all-diagnostics` also shows semantic errors when the project has syntax errors, which the default, like the tsc command line, holds back.
 
+Under `module: "NodeNext"`, `export = value` in a CommonJS file emits
+`module.exports = value`. The project resolver supplies the file format for
+`.cts` and for `.ts` in a `"type": "commonjs"` package. This covers the assignment
+only. Other module transformations and byte-for-byte tsc output are outside this check.
+Install the reference with `(cd tests && npm ci --ignore-scripts)` before running
+`bash tests/emit/commonjs.sh`.
+
 `check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`; invalid booleans report `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored.
 
 ## JavaScript type inference
