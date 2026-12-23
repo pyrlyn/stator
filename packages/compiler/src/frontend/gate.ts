@@ -3149,6 +3149,7 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       if (!Object.hasOwn(PROMISE_STATICS, method)) {
         return notYet(`Promise.${method} is not yet supported`, 5);
       }
+      if (method === 'resolve' && call.arguments.length === 0) return { kind: 'accept' };
       if (call.arguments.length !== 1) {
         return notYet(`Promise.${method} with other than one argument is not yet supported`, 5);
       }
