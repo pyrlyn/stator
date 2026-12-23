@@ -9,9 +9,9 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
-    const coroutines = b.dependency("coroutines", .{ .target = target, .optimize = optimize }).module("coroutines");
+    const spindle = b.dependency("spindle", .{ .target = target, .optimize = optimize }).module("spindle");
     const jstext = b.dependency("jstext", .{ .target = target, .optimize = optimize }).module("jstext");
-    mod.addImport("coroutines", coroutines);
+    mod.addImport("spindle", spindle);
     mod.addImport("jstext", jstext);
 
     const lib = b.addModule("stator_transpiler", .{
@@ -19,7 +19,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
-    lib.addImport("coroutines", coroutines);
+    lib.addImport("spindle", spindle);
     lib.addImport("jstext", jstext);
 
     const exe = b.addExecutable(.{ .name = "stator-transpiler", .root_module = mod });

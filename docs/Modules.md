@@ -124,7 +124,7 @@ described in [`packages/transpiler/README.md`](../packages/transpiler/README.md)
 `pnpm run typecheck` builds it and uses it to type-check this repository. The package has its own
 [`AGENTS.md`](../packages/transpiler/AGENTS.md), `toolchain.md` and tests.
 
-Depends on: `packages/jstext`, `pyrlyn/coroutines`.
+Depends on: `packages/jstext`, `pyrlyn/spindle`.
 
 ## packages/compiler-zig
 

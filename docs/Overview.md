@@ -67,7 +67,7 @@ These are the ones this repository depends on, pinned by commit in the `build.zi
 | --- | --- | --- |
 | `pyrlyn/zgc` | [`packages/runtime`](../packages/runtime/build.zig.zon) | the garbage collector |
 | `pyrlyn/zjit` | [`packages/engine`](../packages/engine/build.zig.zon) | the baseline JIT backend |
-| `pyrlyn/coroutines` | [`packages/transpiler`](../packages/transpiler/build.zig.zon) | a Zig dependency of Stator Transpiler |
+| `pyrlyn/spindle` | [`packages/transpiler`](../packages/transpiler/build.zig.zon) | a Zig dependency of Stator Transpiler |
 
 [[site]] is the project's page for the pyrlyn website; it is copied to `pyrlyn/landing`.
 
