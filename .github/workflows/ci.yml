@@ -733,3 +733,29 @@ jobs:
             git commit -m "ci: auto-revert $short — main CI failed"
           fi
           git push origin HEAD:main
+
+
+  # Separate job: scanner or service failure must not change the existing build/test
+  # gates or trigger the main-branch auto-revert job.
+  sonarcloud:
+    name: SonarCloud scan
+    needs: frontend-coverage
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: coverage-lcov
+          path: coverage
+      - name: Verify test coverage exists
+        run: test -s coverage/lcov.info
+      - name: SonarCloud scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io

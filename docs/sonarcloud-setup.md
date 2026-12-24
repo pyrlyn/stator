@@ -10,25 +10,18 @@ tags:
 Maintainer guide for the SonarCloud analysis and the scanner configuration in
 `sonar-project.properties`.
 
-**No workflow in this repository runs the scan today.** It used to run from
-`.github/workflows/pipeline.yml`, a caller of a shared reusable workflow configured by
-`.github/infra.yml`; both files were removed together with that shared workflow. What is left is
-the scanner configuration (`sonar-project.properties`, and `.sonarcloud.properties` for SonarCloud's
-Automatic Analysis) and the `coverage/lcov.info` the ci.yml `frontend (linux/x64)` job produces.
-Sections 1–4 are what a CI scan needs first; section 5 says what such a job has to do.
-
-The `sonar.organization` / `sonar.projectKey` values (`listepo` / `listepo_stator`) are
-**placeholders** until they match the SonarCloud UI after you import the project.
-As of 2026-09-25 the public SonarCloud API reports no organization with the key
-`listepo`, so the organization still has to be created (bound to the `listepo`
-GitHub account) on first import.
+The SonarCloud project is bound to `pyrlyn/stator` (`pyrlyn_stator`, organization
+`pyrlyn`). The CI workflow's separate `sonarcloud` job consumes the actual
+`coverage-lcov` artifact produced by `frontend-coverage`. It runs on trusted PRs
+and main pushes, not fork or Dependabot PRs. Automatic Analysis must be turned
+off before enabling the CI scanner.
 
 ## 1. Import the repository
 
 1. Sign in at [sonarcloud.io](https://sonarcloud.io) with GitHub.
-2. Create or pick the organization bound to the **listepo** GitHub account and choose
+2. Create or pick the organization bound to the **pyrlyn** GitHub organization and choose
    the free plan for open-source (public) projects.
-3. Import the **listepo/stator** repository.
+3. Import the **pyrlyn/stator** repository.
 4. Compare the **organization key** and **project key** shown in the UI with
    `sonar-project.properties`. If they differ, update the file so they match exactly;
    a mismatch makes the scan fail or report into the wrong project.
@@ -47,29 +40,19 @@ reads `.sonarcloud.properties`, not `sonar-project.properties`. That file exclud
 `packages/tests/engine/scripts/**`: the engine's scripts, which run NaN arithmetic, default sorts
 and dead code after a throw because Node's answer to those is what they compare against.
 
-## 3. Create a token
+## 3. Token and GitHub Actions secret
 
-1. Open <https://sonarcloud.io/account/security>
-   (**My Account → Security**, section **Access Tokens / Personal Tokens**).
-2. Generate a token (for example `stator-github-actions`).
-3. Copy the value; it is shown only once.
-
-## 4. Add the `SONAR_TOKEN` secret
-
-On the repository: **Settings → Secrets and variables → Actions → New repository secret**
-
-- Name: `SONAR_TOKEN`
-- Value: the token from step 3
-
-Never commit the token. Fork pull requests do not receive it.
+The organization already provides `SONAR_TOKEN` to public repositories. Maintain
+its credentials in the organization secret settings; do not add or copy a
+repository secret unnecessarily. Never commit the token. Fork and Dependabot
+pull requests do not receive it.
 
 ## 5. Running the scan from CI
 
 A scan job has to, in order: install dependencies and build the runtime archive
 (`pnpm run runtime`, because a few unit tests compile and run native binaries), produce
 `coverage/lcov.info` with `pnpm run test:coverage` or download the `frontend (linux/x64)` job's
-artifact, then run `SonarSource/sonarqube-scan-action` with `SONAR_TOKEN`. Skip it when the token
-is absent (fork pull requests), and do not read a green skipped run as an analysis.
+artifact, then run `SonarSource/sonarqube-scan-action` with `SONAR_TOKEN`. The job explicitly skips fork and Dependabot PRs. An absent token on a trusted run is an error, not an analysis result.
 
 To make the analysis blocking once the dashboard looks sane, add `sonar.qualitygate.wait=true` to
 `sonar-project.properties` so the scan step fails when the Quality Gate fails, and optionally mark
