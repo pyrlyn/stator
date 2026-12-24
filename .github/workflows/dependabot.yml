@@ -20,7 +20,7 @@ name: Dependabot
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, reopened, ready_for_review]
 
 permissions: {}
 
@@ -39,9 +39,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
     # GitHub validates these against every job in ci.yml, including ones that
     # never run for a pull request (such as a push-only revert job). ci.yml's
-    # workflow-level `permissions` still caps its build and test jobs.
+    # workflow-level `permissions` still caps its build and test jobs, apart from
+    # `actions: write` (stop the run after a failure) and `statuses: write`
+    # (`manual result`).
     permissions:
+      actions: write
       contents: write
+      statuses: write
 
   automerge:
     name: Merge patch update

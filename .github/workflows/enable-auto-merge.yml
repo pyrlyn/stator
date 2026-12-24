@@ -3,6 +3,8 @@
 # Relies on repository `allow_auto_merge` and ruleset `protect-main` required
 # checks (`static analysis`, frontend linux/windows). Auto-merge
 # only completes after those checks pass; this workflow does not merge itself.
+# A push after the pull request was opened starts no CI, so its commit has none
+# of these checks and auto-merge waits until a `/ci` comment has run them.
 #
 # Scope:
 # - same-repository pull requests only (no forks)
