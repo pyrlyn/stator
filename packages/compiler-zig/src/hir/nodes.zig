@@ -211,6 +211,8 @@ pub const MethodCall = struct {
 };
 
 pub const DynMethodCall = struct {
+    key: ?Expression = null,
+    super_home: ?[]const u8 = null,
     type: *const HType,
     span: Span,
     target: Expression,
@@ -389,6 +391,7 @@ pub const GLOBAL_CALLS = keyof.table(GlobalCallInfo, .{
     .@"Number.isNaN" = .{ .arity = 1, .@"fn" = "jsrt_number_is_nan", .result = .boolean, .throws = false },
     .@"ArrayBuffer.isView" = .{ .arity = 1, .@"fn" = "jsrt_arraybuffer_is_view", .result = .boolean, .throws = false },
     .@"%ctor" = .{ .arity = 1, .@"fn" = "jsrt_builtin_ctor_value", .result = .unknown, .throws = false },
+    .@"%template" = .{ .arity = 2, .@"fn" = "jsrt_template_object", .result = .array, .throws = false },
     .@"%proto" = .{ .arity = 1, .@"fn" = "jsrt_builtin_proto_value", .result = .unknown, .throws = false },
     .@"%objectProto" = .{ .arity = 1, .@"fn" = "jsrt_object_proto_method_value", .result = .unknown, .throws = false },
     .RegExp = .{ .arity = 2, .@"fn" = "jsrt_regexp_construct", .result = .regexp, .throws = true },

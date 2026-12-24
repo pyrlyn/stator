@@ -93,8 +93,8 @@ pub export fn jsrt_array_new(count: u32, items: [*c]const Value) Value {
     const buf = elements(array, capacity);
     if (count > 0) @memcpy(buf[0..count], items[0..count]);
     @memset(buf[count..capacity], undefined_value);
-    // No named-property table until something hangs a property off this array (a RegExp match is
-    // the only thing that does today), which is what NULL means to the shape table.
+    // No named-property table until something hangs a property off this array (a RegExp match
+    // or a template object), which is what NULL means to the shape table.
     array.* = .{
         .length = count,
         .capacity = capacity,
@@ -102,8 +102,18 @@ pub export fn jsrt_array_new(count: u32, items: [*c]const Value) Value {
         .shape = null,
         .slots = null,
         .slot_capacity = 0,
+        .template_frozen = false,
     };
     return c.JSRT_BOX(c.JSRT_TAG_ARRAY, @intFromPtr(array));
+}
+
+// The caller roots both arrays. Install raw through the traced property table before
+// publishing either array as frozen.
+export fn jsrt_template_object(cooked: Value, raw: Value) Value {
+    c.jsrt_set_prop(cooked, "raw", raw, null);
+    c.jsrt_as_array(raw).*.template_frozen = true;
+    c.jsrt_as_array(cooked).*.template_frozen = true;
+    return cooked;
 }
 
 /// Doubles until `index` fits, so repeated appends stay amortized O(1) rather than O(n) per push.

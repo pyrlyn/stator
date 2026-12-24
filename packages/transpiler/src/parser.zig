@@ -2167,8 +2167,7 @@ const Parser = struct {
                     e = p.mk(s, .{ .non_null = .{ .expr = e } });
                 },
                 .no_subst_template, .template_head => {
-                    const tpl = p.parseTemplate(true);
-                    e = p.mk(s, .{ .tagged_template = p.box(ast.TaggedTemplate{ .tag = e, .type_args = .{}, .template = tpl }) });
+                    e = p.mk(s, .{ .tagged_template = p.parseTaggedTemplate(e, .{}) });
                 },
                 .l_paren => {
                     if (!allow_call) return e;
@@ -2181,8 +2180,7 @@ const Parser = struct {
                         const args = p.parseArgs();
                         e = p.mk(s, .{ .call = p.box(ast.Call{ .callee = e, .type_args = tl, .args = args, .optional = false }) });
                     } else if (p.t() == .no_subst_template or p.t() == .template_head) {
-                        const tpl = p.parseTemplate(true);
-                        e = p.mk(s, .{ .tagged_template = p.box(ast.TaggedTemplate{ .tag = e, .type_args = tl, .template = tpl }) });
+                        e = p.mk(s, .{ .tagged_template = p.parseTaggedTemplate(e, tl) });
                     } else if (p.t() == .l_paren) {
                         // `new Foo<T>(x)`: the caller consumes the arguments.
                         p.pending_new_args = tl;
@@ -2249,9 +2247,24 @@ const Parser = struct {
         return list.items;
     }
 
-    fn parseTemplate(p: *Parser, tagged: bool) *Node {
+    fn parseTaggedTemplate(p: *Parser, tag: *Node, type_args: ast.TypeList) *ast.TaggedTemplate {
+        var parts: std.ArrayList(ast.TemplatePart) = .empty;
+        const tpl = p.parseTemplate(&parts);
+        return p.box(ast.TaggedTemplate{ .tag = tag, .type_args = type_args, .template = tpl, .parts = parts.items });
+    }
+
+    // Only a tag can observe the token spelling and a missing cooked value.
+    fn templatePart(p: *Parser, parts: ?*std.ArrayList(ast.TemplatePart)) void {
+        const list = parts orelse return p.lx.commitTemplateEscapes();
+        const start = p.lx.start + 1;
+        const suffix: u32 = if (p.t() == .template_head or p.t() == .template_middle) 2 else 1;
+        const raw = p.lx.src[start..@max(start, p.lx.pos -| suffix)];
+        list.append(p.a, .{ .raw = raw, .invalid = p.lx.tpl_escapes.items.len != 0 }) catch @panic("out of memory");
+    }
+
+    fn parseTemplate(p: *Parser, parts: ?*std.ArrayList(ast.TemplatePart)) *Node {
         const s = p.lx.start;
-        if (!tagged) p.lx.commitTemplateEscapes();
+        p.templatePart(parts);
         if (p.t() == .no_subst_template) {
             const v = p.lx.value;
             p.next();
@@ -2268,7 +2281,7 @@ const Parser = struct {
                 break;
             }
             const tok = p.lx.rescanTemplate();
-            if (!tagged) p.lx.commitTemplateEscapes();
+            p.templatePart(parts);
             const text = p.lx.value;
             p.next();
             p.push(&spans, p.mk(ss, .{ .template_span = .{ .expr = e, .text = text } }));
@@ -2295,7 +2308,7 @@ const Parser = struct {
                 return p.mk(s, .{ .bigint_lit = v });
             },
             .string => return p.stringNode(),
-            .no_subst_template, .template_head => return p.parseTemplate(false),
+            .no_subst_template, .template_head => return p.parseTemplate(null),
             .kw_this => {
                 p.next();
                 return p.mk(s, .this_expr);
@@ -2979,7 +2992,7 @@ const Parser = struct {
                 return p.mk(s, .{ .literal_type = .{ .lit = lit } });
             },
             .no_subst_template => {
-                const lit = p.parseTemplate(false);
+                const lit = p.parseTemplate(null);
                 return p.mk(s, .{ .literal_type = .{ .lit = lit } });
             },
             .template_head => return p.parseTemplateType(),
@@ -3286,6 +3299,20 @@ test "tagged templates accept invalid escapes, untagged ones do not" {
     try std.testing.expect((try testParse("const s = `\\xZZ`;", "a.ts")) > 0);
     try std.testing.expect((try testParse("const t = `a${1}\\u00G0`;", "a.ts")) > 0);
     try std.testing.expect((try testParse("type U = `a${string}\\xZZ`;", "a.ts")) > 0);
+}
+
+test "tagged template parts preserve spelling and localize invalid escapes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const file = parse(arena.allocator(), "tag.js", "tag`a\\n\r\n${0}\\xZZ`;");
+    try std.testing.expectEqual(@as(usize, 0), file.diags.len);
+    const tag = file.root.data.source_file.stmts[0].data.expr_stmt.expr.data.tagged_template;
+    try std.testing.expectEqual(@as(usize, 2), tag.parts.len);
+    try std.testing.expectEqualStrings("a\\n\r\n", tag.parts[0].raw);
+    try std.testing.expectEqualStrings("a\n\n", tag.template.data.template_expr.head);
+    try std.testing.expect(!tag.parts[0].invalid);
+    try std.testing.expectEqualStrings("\\xZZ", tag.parts[1].raw);
+    try std.testing.expect(tag.parts[1].invalid);
 }
 
 test "reference attributes need a name boundary" {

@@ -246,6 +246,10 @@ pub fn lowerProgram(a: std.mem.Allocator, input: Input) Result {
 
     var statements: StmtList = .empty;
     lowerFiles(l, files, bindings, &statements) catch return .{ .module = null, .diagnostics = l.diagnostics.items };
+    if (l.template_sites.items.len != 0) {
+        l.a_appendAll(&l.template_sites, statements.items);
+        statements = l.template_sites;
+    }
     var env_vars: std.ArrayList([]const u8) = .empty;
     for (files) |file| {
         const info = l.capturesFor(file).get(file.root) orelse continue;

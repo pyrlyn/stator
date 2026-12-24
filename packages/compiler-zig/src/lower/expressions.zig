@@ -79,6 +79,7 @@ fn dynamicSymbolName(l: *Lower, node: *Node) ?*c.Symbol {
 pub fn typeAt(l: *Lower, node: *Node, b: *Scope) *const HType {
     const is_function_declaration = node.data == .func and node.data.func.kind == .decl;
     if (node.data == .identifier or node.data == .param or is_function_declaration) {
+        if (gate_globals.isStringRawReceiver(l.g, node)) return c.hUnknown(false);
         if (node.data == .identifier and assign.isUnresolvableIdentifier(l, node, b)) return c.hUnknown(false);
         if (l.has_runtime_dynamic_symbols) {
             if (dynamicSymbolName(l, node)) |symbol| {
@@ -322,12 +323,13 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
             const end = std.mem.lastIndexOfScalar(u8, text, '/') orelse 0;
             return l.ex(.regexp_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .source = text[1..end], .flags = text[end + 1 ..] });
         },
+        .tagged_template => return calls.lowerTaggedTemplate(l, node, b),
         .template_expr => return lowerTemplate(l, node, b),
         .prop_access => if (try lowerPropertyAccess(l, node, b)) |read| return read,
         .array_lit => return arrays.lowerArrayLiteralExpression(l, node, b),
         .elem_access => return lowerElementAccess(l, node, b),
         .true_lit, .false_lit => return l.ex(.boolean_literal, .{ .type = typeAt(l, node, b), .span = l.span(node), .value = node.data == .true_lit }),
-        .this_expr => {
+        .this_expr, .super_expr => {
             // A bare `this` in a static method no subclass reaches is that class's one object.
             if (b.get(members.RECEIVER) == null) if (gt.staticThisClass(node)) |owner| {
                 return l.ex(.class_value, .{

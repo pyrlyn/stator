@@ -78,8 +78,13 @@ jsrt_value jsrt_array_construct(jsrt_value arg) {
   return holes(len);
 }
 
+static JSRTArray *mutable_array(jsrt_value array, const char *method) {
+  JSRTArray *a = jsrt_require_array(array, method);
+  return a != NULL && jsrt_array_writable(a) ? a : NULL;
+}
+
 jsrt_value jsrt_array_push(jsrt_value array, jsrt_value element) {
-  if (jsrt_require_array(array, "push") == NULL) {
+  if (mutable_array(array, "push") == NULL) {
     return JSRT_UNDEFINED;
   }
   append(array, element);
@@ -93,6 +98,7 @@ jsrt_value jsrt_array_push(jsrt_value array, jsrt_value element) {
  * and the dynamic `push` (plan.md §8 step 20) share, so one idea lives in one place whether the
  * arguments arrived as C varargs or as a call vector. */
 static jsrt_value push_items(jsrt_value array, uint32_t n, const jsrt_value *items) {
+  if (!jsrt_array_writable(arr(array))) return JSRT_UNDEFINED;
   for (uint32_t i = 0; i < n; i++) {
     append(array, items[i]);
   }
@@ -100,7 +106,7 @@ static jsrt_value push_items(jsrt_value array, uint32_t n, const jsrt_value *ite
 }
 
 jsrt_value jsrt_array_push_many(jsrt_value array, uint32_t n, ...) {
-  if (jsrt_require_array(array, "push") == NULL) {
+  if (mutable_array(array, "push") == NULL) {
     return JSRT_UNDEFINED;
   }
   VARARGS_ITEMS(items, n);
@@ -126,7 +132,7 @@ static bool array_take(JSRTArray *a, bool from_front, jsrt_value *out) {
 
 jsrt_value jsrt_array_pop(jsrt_value array) {
   jsrt_value out = JSRT_UNDEFINED;
-  if (jsrt_require_array(array, "pop") == NULL) {
+  if (mutable_array(array, "pop") == NULL) {
     return JSRT_UNDEFINED;
   }
   if (!array_take(arr(array), false, &out)) {
@@ -137,7 +143,7 @@ jsrt_value jsrt_array_pop(jsrt_value array) {
 
 jsrt_value jsrt_array_shift(jsrt_value array) {
   jsrt_value out = JSRT_UNDEFINED;
-  if (jsrt_require_array(array, "shift") == NULL) {
+  if (mutable_array(array, "shift") == NULL) {
     return JSRT_UNDEFINED;
   }
   if (!array_take(arr(array), true, &out)) {
@@ -147,7 +153,7 @@ jsrt_value jsrt_array_shift(jsrt_value array) {
 }
 
 jsrt_value jsrt_array_unshift(jsrt_value array, jsrt_value element) {
-  if (jsrt_require_array(array, "unshift") == NULL) {
+  if (mutable_array(array, "unshift") == NULL) {
     return JSRT_UNDEFINED;
   }
   /* Grow by appending (the public path owns capacity), then rotate the new slot to the front. */
@@ -165,6 +171,7 @@ jsrt_value jsrt_array_unshift(jsrt_value array, jsrt_value element) {
  * `[0, 1, ...]`). Zero arguments answer the length unchanged. The argv-array core the varargs
  * entry and the dynamic `unshift` (plan.md §8 step 20) share. */
 static jsrt_value unshift_items(jsrt_value array, uint32_t n, const jsrt_value *items) {
+  if (!jsrt_array_writable(arr(array))) return JSRT_UNDEFINED;
   if (n == 0) {
     return jsrt_array_length(array);
   }
@@ -183,7 +190,7 @@ static jsrt_value unshift_items(jsrt_value array, uint32_t n, const jsrt_value *
 }
 
 jsrt_value jsrt_array_unshift_many(jsrt_value array, uint32_t n, ...) {
-  if (jsrt_require_array(array, "unshift") == NULL) {
+  if (mutable_array(array, "unshift") == NULL) {
     return JSRT_UNDEFINED;
   }
   VARARGS_ITEMS(items, n);
@@ -364,7 +371,7 @@ jsrt_value jsrt_array_concat_many(jsrt_value array, uint32_t n, ...) {
 
 jsrt_value jsrt_array_reverse(jsrt_value array) {
   JSRTArray *a = jsrt_require_array(array, "reverse");
-  if (a == NULL) {
+  if (a == NULL || (a->length > 1 && !jsrt_array_writable(a))) {
     return JSRT_UNDEFINED;
   }
   jsrt_gc_write(a);
@@ -380,7 +387,7 @@ jsrt_value jsrt_array_fill(jsrt_value array, jsrt_value value, jsrt_value start,
   uint32_t from;
   uint32_t to;
   JSRTArray *a = array_half_open_range(array, "fill", start, end, &from, &to);
-  if (a == NULL) {
+  if (a == NULL || (from < to && !jsrt_array_writable(a))) {
     return JSRT_UNDEFINED;
   }
   jsrt_gc_write(a);
@@ -402,6 +409,7 @@ jsrt_value jsrt_array_copy_within(jsrt_value array, jsrt_value target, jsrt_valu
   const uint32_t span = last > from ? last - from : 0;
   const uint32_t room = a->length - to;
   const uint32_t count = span < room ? span : room;
+  if (count && !jsrt_array_writable(a)) return JSRT_UNDEFINED;
   jsrt_gc_write(a);
   memmove(a->elements + to, a->elements + from, (size_t)count * sizeof(jsrt_value));
   return array;
@@ -424,7 +432,7 @@ static void splice_span(jsrt_value array, jsrt_value start, jsrt_value delete_co
  * while an explicit undefined deletes NOTHING (the lastIndexOf rule) — but all three share
  * `splice_span` above. Returns the removed run. */
 jsrt_value jsrt_array_splice(jsrt_value array, jsrt_value start, jsrt_value delete_count) {
-  JSRTArray *a = jsrt_require_array(array, "splice");
+  JSRTArray *a = mutable_array(array, "splice");
   if (a == NULL) {
     return JSRT_UNDEFINED;
   }
@@ -446,7 +454,7 @@ jsrt_value jsrt_array_splice(jsrt_value array, jsrt_value start, jsrt_value dele
  * (§23.1.3.29 step 8: an absent deleteCount means `length - start`). Implemented as the
  * two-argument form over that count, so the removal below is one copy of the code, not two. */
 jsrt_value jsrt_array_splice_from(jsrt_value array, jsrt_value start) {
-  const JSRTArray *a = jsrt_require_array(array, "splice");
+  const JSRTArray *a = mutable_array(array, "splice");
   if (a == NULL) {
     return JSRT_UNDEFINED;
   }
@@ -465,6 +473,7 @@ jsrt_value jsrt_array_splice_from(jsrt_value array, jsrt_value start) {
 static jsrt_value splice_insert_items(jsrt_value array, jsrt_value start, jsrt_value delete_count,
                                       uint32_t n, const jsrt_value *items) {
   JSRTArray *a = arr(array);
+  if (!jsrt_array_writable(a)) return JSRT_UNDEFINED;
   uint32_t from = 0;
   uint32_t count = 0;
   splice_span(array, start, delete_count, &from, &count);
@@ -491,7 +500,7 @@ static jsrt_value splice_insert_items(jsrt_value array, jsrt_value start, jsrt_v
 
 jsrt_value jsrt_array_splice_insert(jsrt_value array, jsrt_value start, jsrt_value delete_count,
                                     uint32_t n, ...) {
-  if (jsrt_require_array(array, "splice") == NULL) {
+  if (mutable_array(array, "splice") == NULL) {
     return JSRT_UNDEFINED;
   }
   VARARGS_ITEMS(items, n);
@@ -874,7 +883,7 @@ static void sort_range(jsrt_value *elems, jsrt_value *scratch, uint32_t lo, uint
 }
 
 jsrt_value jsrt_array_sort(jsrt_value array, jsrt_value cmp) {
-  if (jsrt_require_array(array, "sort") == NULL) {
+  if (mutable_array(array, "sort") == NULL) {
     return JSRT_UNDEFINED;
   }
   /* The scratch array is born here. During a merge an element's only copy may be that scratch,

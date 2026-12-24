@@ -17,7 +17,15 @@ import {
   nodePathMapping,
 } from './node.ts';
 import { classifyStdSpecifier, type StdSpecifier, stdPathMapping } from './std.ts';
-import { evalVisibleDeclarations, isDirectEval, isJavaScriptNode, tsTypeToHType } from './types.ts';
+import { skipParens } from './gate.ts';
+import {
+  evalVisibleDeclarations,
+  isDirectEval,
+  isJavaScriptNode,
+  isSingleConstDeclarator,
+  isStringRawReceiver,
+  tsTypeToHType,
+} from './types.ts';
 
 type Mode = 'ts' | 'js';
 
@@ -37,6 +45,33 @@ function innermostAt<T extends ts.Node>(
   };
   visit(source);
   return found;
+}
+
+// TS2555 also covers unrelated variadic calls. Only the ambient raw function
+// (or a const bound directly to it) already implements the missing-template throw.
+function isEmptyStringRawCall(
+  source: ts.SourceFile,
+  start: number,
+  checker: ts.TypeChecker,
+): boolean {
+  const call = innermostAt(source, start, ts.isCallExpression);
+  if (call === undefined || call.arguments.length !== 0) return false;
+  let callee = skipParens(call.expression);
+  if (ts.isIdentifier(callee)) {
+    const decl = checker.getSymbolAtLocation(callee)?.valueDeclaration;
+    if (
+      decl === undefined ||
+      !ts.isVariableDeclaration(decl) ||
+      decl.initializer === undefined ||
+      !isSingleConstDeclarator(decl)
+    )
+      return false;
+    callee = skipParens(decl.initializer);
+  }
+  return (
+    (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
+    isStringRawReceiver(callee.expression, checker)
+  );
 }
 
 function identifierAt(source: ts.SourceFile, position: number): ts.Identifier | undefined {
@@ -967,6 +1002,14 @@ function createProgramUncached(
     if (isNodePathGlobalRead(diag)) {
       continue;
     }
+    if (
+      mode === 'js' &&
+      diag.code === 2555 &&
+      diag.file !== undefined &&
+      diag.start !== undefined &&
+      isEmptyStringRawCall(diag.file, diag.start, program.getTypeChecker())
+    )
+      continue;
     // Duplicate `__proto__` data properties are the one 1117 js mode keeps: an early
     // SyntaxError (spec B.3.1), not last-wins JavaScript — see isDuplicateProtoDataProperty.
     const keepProtoRefusal =

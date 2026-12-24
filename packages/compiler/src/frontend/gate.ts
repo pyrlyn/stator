@@ -422,6 +422,13 @@ function gateConstruct(
     return { kind: 'accept' };
   }
 
+  if (mode === 'js' && ts.isTaggedTemplateExpression(node)) {
+    const tag = skipParens(node.tag);
+    if (dynamicCodeGeneration(tag, typeChecker) === undefined) {
+      return { kind: 'accept' };
+    }
+  }
+
   if (ACCEPTED_NODE_KINDS.has(kind)) {
     return { kind: 'accept' };
   }
@@ -535,6 +542,13 @@ function gateConstruct(
       if (ts.isCallExpression(node.parent) && node.parent.expression === node) {
         return { kind: 'accept' };
       }
+      if (
+        mode === 'js' &&
+        ts.isElementAccessExpression(node.parent) &&
+        node.parent.expression === node &&
+        frontendTypes.isTemplateTag(node.parent)
+      )
+        return { kind: 'accept' };
       return ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node
         ? { kind: 'accept' }
         : notYet('super as a value is not yet supported', 5);
@@ -3083,8 +3097,17 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
           5,
         );
       }
-      const unknownKeys =
-        method === 'keys' &&
+      // A dynamic own-key query converts the key only after checking the receiver.
+      if (
+        mode === 'js' &&
+        method === 'hasOwn' &&
+        frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
+          'unknown'
+      ) {
+        return { kind: 'accept' };
+      }
+      const unknownQuery =
+        (method === 'keys' || (mode === 'js' && method === 'isFrozen')) &&
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
           'unknown';
       const unknownReflectTarget =
@@ -3097,7 +3120,7 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         frontendTypes.tsTypeToHType(typeChecker.getTypeAtLocation(argument), typeChecker).kind ===
           'unknown';
       if (
-        !unknownKeys &&
+        !unknownQuery &&
         !unknownReflectTarget &&
         !acceptsObjectArgument(shape.receiver, argument, typeChecker)
       ) {
@@ -3159,12 +3182,10 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
       return { kind: 'accept' };
     }
     // The `String` namespace call (plan.md §8 step 19): `String.fromCharCode(...codes)` lands
-    // with any count — the node is variadic and the runtime coerces each argument — while any
-    // other member is deferred BY NAME, so a named built-in is never answered by the catch-all
-    // below. `String(x)` the converter is a different surface (the global-as-function) and is
-    // not decided here.
+    // with any count. The raw method uses the ordinary dynamic call path in JS.
     if (isGlobalString(callee.expression, typeChecker)) {
       const method = callee.name.text;
+      if (mode === 'js' && method === 'raw') return { kind: 'accept' };
       if (!Object.hasOwn(STRING_STATICS, method)) {
         return notYet(`String.${method} is not yet supported`, 5);
       }
@@ -4016,7 +4037,7 @@ function outSlotInValuePosition(what: string): GateResult {
   };
 }
 
-function skipParens(expression: ts.Expression): ts.Expression {
+export function skipParens(expression: ts.Expression): ts.Expression {
   let current = expression;
   while (ts.isParenthesizedExpression(current)) {
     current = current.expression;
@@ -6119,7 +6140,9 @@ function staticBlockUsesSuper(
  * the checker's own error gets there first anyway, so refusing here is only the safe default,
  * never a new diagnostic. A field initializer counts: the lowering moves it into the
  * constructor, where the receiver is a parameter. */
-function superValueHasReceiver(access: ts.PropertyAccessExpression): boolean {
+function superValueHasReceiver(
+  access: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+): boolean {
   for (let n: ts.Node | undefined = access.parent; n !== undefined; n = n.parent) {
     if (isReceiverMember(n)) {
       return !frontendTypes.isStaticMember(n);
@@ -6325,11 +6348,11 @@ function gateMemberAccess(
     return notYet(`JSON.${member} is not yet supported`, 5);
   }
 
-  // The `String` namespace follows the same rules: `fromCharCode` exists only as a callee
-  // (there is no function value to bind), and any other member is deferred by name rather
-  // than by the catch-all below.
+  // String.raw is an own closure on the interned constructor. String.fromCharCode
+  // remains a callee-only intrinsic.
   if (isGlobalString(access.expression, checker)) {
     const member = access.name.text;
+    if (mode === 'js' && member === 'raw') return { kind: 'accept' };
     if (Object.hasOwn(STRING_STATICS, member)) {
       return calleeOnlyMember(access, `String.${member}`);
     }
@@ -6624,6 +6647,7 @@ function gateMemberAccess(
         return { kind: 'accept' };
       }
       if (shape.methods.some((m) => m.name === access.name.text)) {
+        if (mode === 'js' && frontendTypes.isTemplateTag(access)) return { kind: 'accept' };
         return calleeOnlyMember(access, 'a method');
       }
       // A name the layout never declared: `js` mode reads it from the overflow table, which
@@ -6690,6 +6714,22 @@ function gateElementAccess(
   checker: ts.TypeChecker,
   mode: Mode,
 ): GateResult {
+  if (mode === 'js' && frontendTypes.isStringRawReceiver(access.expression, checker))
+    return { kind: 'accept' };
+  if (mode === 'js' && frontendTypes.isTemplateTag(access)) {
+    if (access.expression.kind === ts.SyntaxKind.SuperKeyword) {
+      const owner = frontendTypes.staticThisClass(access);
+      const base =
+        owner === undefined
+          ? frontendTypes.classLikeOf(checker.getTypeAtLocation(access.expression))
+          : frontendTypes.baseClassOf(owner, checker);
+      if (base === undefined || (owner === undefined && !superValueHasReceiver(access))) {
+        return notYet('a computed super tag requires a derived class receiver', 5);
+      }
+    }
+    if (!frontendTypes.isSymbolIteratorKey(access.argumentExpression, checker))
+      return { kind: 'accept' };
+  }
   const chained = optionalChainElementReceiver(access, checker);
   if (chained !== undefined) {
     return chained;
@@ -7334,6 +7374,7 @@ export function builtinValueOf(
   checker: ts.TypeChecker,
 ): BuiltinValue | undefined {
   if (ts.isIdentifier(node)) {
+    if (frontendTypes.isStringRawReceiver(node, checker)) return { row: '%ctor', name: node.text };
     return BUILTIN_VALUE_NAMES.has(node.text) &&
       isGlobalNamed(node, checker, node.text) &&
       isPlainValuePosition(node)

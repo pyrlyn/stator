@@ -862,7 +862,9 @@ pub fn isFunctionValueMember(g: *Gate, receiver: *Node, name: []const u8) bool {
     if (eql(name, "length")) return false;
     const t = g.typeAt(receiver);
     if (classLikeOf(t) != null or tsTypeToHType(g, t).* != .@"fn") return false;
-    if (g.declaredOnlyInDeclarationFiles(g.symbolAt(receiver))) return false;
+    if (g.declaredOnlyInDeclarationFiles(g.symbolAt(receiver))) {
+        return eql(name, "name") and receiver.data == .prop_access and globals.isStringRawReceiver(g, receiver.data.prop_access.expr);
+    }
     if (eql(name, "prototype") or eql(name, "name")) return true;
     const prop = g.property(t, name) orelse return true;
     return !g.declaredOnlyInDeclarationFiles(api.propSymbol(prop));

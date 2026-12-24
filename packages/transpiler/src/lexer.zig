@@ -744,6 +744,9 @@ pub const Lexer = struct {
             }
             if (c == '\\') {
                 l.cookEscape(&buf);
+            } else if (c == '\r') {
+                buf.append(l.a, '\n') catch @panic("out of memory");
+                l.pos += if (l.peek(1) == '\n') @as(u32, 2) else 1;
             } else {
                 buf.append(l.a, c) catch @panic("out of memory");
                 l.pos += 1;

@@ -263,7 +263,19 @@ fn plainBuiltin(g: *Gate, names: []const []const u8, name_node: *Node, position:
     return if (has(names, name) and isGlobalNamed(g, name_node, name) and isPlainValuePosition(position)) name else null;
 }
 
+pub fn isStringRawReceiver(g: *Gate, node: *Node) bool {
+    if (!api.identifierIs(node, "String")) return false;
+    const access = node.parent orelse return false;
+    const receiver = switch (access.data) {
+        .prop_access => |x| x.expr == node and api.identifierIs(x.name, "raw"),
+        .elem_access => |x| x.expr == node and eql(types.elementStaticKey(g, x.index) orelse "", "raw"),
+        else => false,
+    };
+    return receiver and isGlobalString(g, node);
+}
+
 pub fn builtinValueOf(g: *Gate, node: *Node) ?BuiltinValue {
+    if (isStringRawReceiver(g, node)) return .{ .row = .ctor, .name = "String" };
     if (api.isIdentifier(node)) {
         const name = plainBuiltin(g, &builtin_value_names, node, node) orelse return null;
         return .{ .row = .ctor, .name = name };

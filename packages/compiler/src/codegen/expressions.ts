@@ -624,15 +624,31 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       const base = requireCallBase(emitter, expr);
       const method = emitter.slotAt(base + 1 + expr.args.length);
       const parts: string[] = [];
-      emitter.beginCall(parts, expr.target, expr.args, expr.span, base);
-      parts.push(
-        expr.kind === 'field-call'
-          ? `${method} = jsrt_object_get_field(${emitter.slotAt(base)}, ${expr.slot}, ${cNameLiteral(expr.field)})`
-          : `${method} = jsrt_get_prop(${emitter.slotAt(base)}, ${cNameLiteral(expr.method)}, &${emitter.icSite()})`,
-      );
+      // Read and root the method before evaluating arguments. A substitution can
+      // replace the property, and a throwing getter must skip every argument.
+      emitter.sequencePart(parts, expr.target, expr.span, (v) => `${emitter.slotAt(base)} = ${v}`);
+      const receiver = emitter.slotAt(base);
+      if (expr.kind === 'dyn-method-call' && expr.key !== undefined) {
+        // Reuse the rooted method slot for the key. A polymorphic key cannot share a named IC.
+        emitter.sequencePart(parts, expr.key, expr.span, (v) => `${method} = ${v}`);
+        const read =
+          expr.superHome === undefined
+            ? `jsrt_dyn_index_get(${receiver}, ${method}, NULL)`
+            : `jsrt_super_get_prop_value(${receiver}, ${classDescriptor(emitter, expr.superHome)}, ${method})`;
+        parts.push(`${method} = ${read}`);
+      } else {
+        parts.push(
+          expr.kind === 'field-call'
+            ? `${method} = jsrt_object_get_field(${receiver}, ${expr.slot}, ${cNameLiteral(expr.field)})`
+            : `${method} = jsrt_get_prop(${receiver}, ${cNameLiteral(expr.method)}, &${emitter.icSite()})`,
+        );
+      }
+      emitter.flushParts(parts, expr.span);
+      // Both reads throw on a nullish receiver, before any argument runs.
+      emitter.emitPendingCheck(expr.span);
+      emitter.sequenceArgs(parts, expr.args, expr.span, base, 1);
       emitter.flushParts(parts, expr.span);
       if (expr.kind === 'dyn-method-call') {
-        emitter.emitPendingCheck(expr.span);
         if (expr.notFunction !== undefined) {
           emitter.appendLine(
             `if (!jsrt_is(${method}, JSRT_TAG_CLOSURE)) { jsrt_throw_error(&jsrt_class_type_error, "${emitter.escapeCString(`${expr.notFunction} is not a function`)}"); }`,

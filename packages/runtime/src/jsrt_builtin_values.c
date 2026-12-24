@@ -69,6 +69,18 @@ jsrt_value jsrt_builtin_ctor(const char *name) {
   return ctor_cache[i];
 }
 
+bool jsrt_builtin_ctor_static(jsrt_value fn, const char *key, jsrt_value *out) {
+  static jsrt_value string_raw;
+  if (strcmp(key, "raw") != 0 || fn != ctor_cache[builtin_index("String")]) {
+    return false;
+  }
+  if (string_raw == 0) {
+    string_raw = jsrt_closure_new(jsrt_string_raw, 1, "raw", NULL, false);
+  }
+  *out = string_raw;
+  return true;
+}
+
 jsrt_value jsrt_builtin_proto(const char *name) {
   const int i = builtin_index(name);
   if (i < 0) {
@@ -434,38 +446,11 @@ jsrt_value jsrt_function_bind_method(jsrt_value fn) {
 
 /* ------------------------------------------- Object.prototype methods as values (`has.call`) */
 
-/* Object.prototype.hasOwnProperty over any receiver: the key is ToPropertyKey'd to a string; an
- * array answers its present indices and `length`, a string its indices and `length`, an object
- * its own properties, and anything else false. */
-static jsrt_value builtin_has_own(jsrt_value self, jsrt_value key) {
-  const jsrt_value name = jsrt_is(key, JSRT_TAG_STRING) ? key : jsrt_to_string(key);
-  if (jsrt_is(self, JSRT_TAG_ARRAY) || jsrt_is(self, JSRT_TAG_STRING)) {
-    const jsrt_value keys = jsrt_object_keys(self);
-    const JSRTArray *list = jsrt_as_array(keys);
-    char *text = jsrt_shape_key_ephemeral(name);
-    bool found = strcmp(text, "length") == 0;
-    free(text);
-    for (uint32_t i = 0; !found && i < list->length; i++) {
-      found = jsrt_string_equals(list->elements[i], name);
-    }
-    return jsrt_bool(found);
-  }
-  jsrt_value ctor = JSRT_UNDEFINED;
-  if (!jsrt_is(self, JSRT_TAG_OBJECT) || jsrt_builtin_constructor_of(self, &ctor)) {
-    return JSRT_FALSE;
-  }
-  return jsrt_object_has_own(self, name);
-}
-
 static jsrt_value object_proto_call(uint32_t argc, const jsrt_value *argv, JSRTEnv *env) {
   const uint32_t row = closure_row(env);
   const jsrt_value self = jsrt_arg(argc, argv, 0);
   if (row == 0) {
-    if (jsrt_is_nullish(self)) {
-      jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
-      return JSRT_UNDEFINED;
-    }
-    return builtin_has_own(self, jsrt_arg(argc, argv, 1));
+    return jsrt_object_has_own(self, jsrt_arg(argc, argv, 1));
   }
   /* Object.prototype.toString (§20.1.3.6): the builtin tag, with no Symbol.toStringTag. */
   const char *tag = "Object";

@@ -265,6 +265,7 @@ jsrt_value jsrt_symbol_to_string(jsrt_value sym);
 jsrt_value jsrt_builtin_ctor(const char *name);
 jsrt_value jsrt_builtin_proto(const char *name);
 bool jsrt_builtin_constructor_of(jsrt_value v, jsrt_value *out);
+bool jsrt_builtin_ctor_static(jsrt_value fn, const char *key, jsrt_value *out);
 bool jsrt_builtin_member(jsrt_value obj, const char *key, jsrt_value *out);
 jsrt_value jsrt_object_proto_method(const char *name);
 jsrt_value jsrt_arraybuffer_is_view(jsrt_value v);
@@ -599,8 +600,9 @@ char *jsrt_shape_key_ephemeral(jsrt_value name);
 size_t jsrt_shape_intern_count(void);
 /* [[Get]] / [[HasProperty]] of a JS key. The conversion is freed before return, so a miss does
  * not enter the intern table. `jsrt_get_prop_value` runs ToString; `jsrt_has_prop_value` requires
- * a string (the caller already did ToPropertyKey). */
+ * a string (the caller already did ToPropertyKey) and reports own keys only. */
 jsrt_value jsrt_get_prop_value(jsrt_value obj, jsrt_value name, JSRTIC *ic);
+jsrt_value jsrt_super_get_prop_value(jsrt_value receiver, const JSRTClass *home, jsrt_value name);
 bool jsrt_has_prop_value(jsrt_value obj, jsrt_value name);
 /* Reading a property the object does not have is `undefined` -- that IS the semantics of an
  * optional property. A miss is never cached: the same object can gain the key later. */
@@ -1514,11 +1516,15 @@ typedef struct JSRTArray {
   JSRTShape *shape;
   jsrt_value *slots;
   uint32_t slot_capacity;
+  bool template_frozen; /* Both template arrays. The only possible named slot is hidden raw. */
 } JSRTArray;
 
 /* Build an array from `count` initial elements; `items` may be NULL when `count` is 0. Returns an
  * already-boxed value because the header is reachable only through it. */
 jsrt_value jsrt_array_new(uint32_t count, const jsrt_value *items);
+jsrt_value jsrt_template_object(jsrt_value cooked, jsrt_value raw);
+jsrt_value jsrt_string_raw(uint32_t argc, const jsrt_value *argv, JSRTEnv *env);
+bool jsrt_array_writable(const JSRTArray *a);
 
 /* The element-slot state of an absent index: undefined's tag with a payload no `undefined` VALUE
  * ever carries, so a collector scans it as an immediate and bit equality never mistakes it for

@@ -1744,7 +1744,11 @@ export function isFunctionValueMember(
     return false;
   }
   if (declaredOnlyInDeclarationFiles(checker.getSymbolAtLocation(receiver))) {
-    return false;
+    return (
+      name === 'name' &&
+      ts.isPropertyAccessExpression(receiver) &&
+      isStringRawReceiver(receiver.expression, checker)
+    );
   }
   if (name === 'prototype' || name === 'name') {
     return true;
@@ -2013,6 +2017,12 @@ function staticThisContext(
   return undefined;
 }
 
+export function isTemplateTag(access: ts.Expression): boolean {
+  let outer = access;
+  while (ts.isParenthesizedExpression(outer.parent)) outer = outer.parent;
+  return ts.isTaggedTemplateExpression(outer.parent) && outer.parent.tag === outer;
+}
+
 /** Whether a function owns a `this` that needs binding (a plain function's dynamic receiver, a
  * static method's reached-through class): some `this` in its subtree whose nearest non-arrow
  * function is this node. Arrows pass the read through (they own nothing), so
@@ -2029,7 +2039,13 @@ export function readsOwnThis(
     if (found) {
       return;
     }
-    if (n.kind === ts.SyntaxKind.ThisKeyword) {
+    // An inherited static method that only calls a super tag still forwards this.
+    if (
+      n.kind === ts.SyntaxKind.ThisKeyword ||
+      (n.kind === ts.SyntaxKind.SuperKeyword &&
+        (ts.isPropertyAccessExpression(n.parent) || ts.isElementAccessExpression(n.parent)) &&
+        isTemplateTag(n.parent))
+    ) {
       for (let c: ts.Node | undefined = n.parent; c !== undefined; c = c.parent) {
         if (ts.isArrowFunction(c)) {
           continue;
@@ -2492,4 +2508,23 @@ export function hasExplicitAny(node: ts.Node): boolean {
     return isAnyKeyword(node.type);
   }
   return false;
+}
+
+/** Pinned TypeScript supplies both fields at runtime but omits them from its declarations.
+ * Reuse the scanner's decision, including malformed escapes with plausible cooked text. */
+export function invalidTemplateEscape(part: ts.TemplateLiteralLikeNode): boolean {
+  const token = part as ts.TemplateLiteralLikeNode & { readonly templateFlags?: number };
+  const flags = ts.TokenFlags as typeof ts.TokenFlags & { readonly ContainsInvalidEscape: number };
+  return ((token.templateFlags ?? 0) & flags.ContainsInvalidEscape) !== 0;
+}
+
+/** The ambient String is a runtime closure when a tag or a read selects its raw method. */
+export function isStringRawReceiver(node: ts.Node, checker: ts.TypeChecker): boolean {
+  if (!ts.isIdentifier(node) || node.text !== 'String') return false;
+  const access = node.parent;
+  if (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) return false;
+  if (access.expression !== node || !isGlobalNamed(node, checker, 'String')) return false;
+  return ts.isPropertyAccessExpression(access)
+    ? access.name.text === 'raw'
+    : elementStaticKey(access.argumentExpression, checker) === 'raw';
 }

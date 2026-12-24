@@ -1622,6 +1622,7 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
     case 'dyn-method-call': {
+      if (expr.key !== undefined) verifyExpression(expr.key, problems, bindings);
       verifyOperands(expr.target, expr.args, problems, bindings);
       // The lowering routes only Unknown receivers here, functions, whose own properties the
       // closure holds (plan-notes 310), and a fixed object's undeclared name, which its overflow
@@ -1633,6 +1634,7 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       // is no typed arm for it to bypass, because no typed arm takes a spread.
       if (
         expr.spread !== true &&
+        expr.key === undefined &&
         expr.target.type.kind !== 'unknown' &&
         expr.target.type.kind !== 'fn' &&
         !undeclaredMember(expr.target.type, expr.method) &&

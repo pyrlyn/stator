@@ -239,6 +239,7 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
         return g.notYet(g.fmt("JSON.{s} is not yet supported", .{name}), 5);
     }
     if (globals.isGlobalString(g, receiver)) {
+        if (g.mode == .js and eql(name, "raw")) return accept;
         if (eql(name, "fromCharCode")) return globals.calleeOnlyMember(g, access, g.fmt("String.{s}", .{name}));
         return g.notYet(g.fmt("String.{s} is not yet supported", .{name}), 5);
     }
@@ -373,7 +374,10 @@ fn gateShapeMember(g: *Gate, access: *Node, name: []const u8, is_callee: bool) R
     }
     if (shape.* == .object) {
         for (shape.object.fields) |f| if (eql(f.name, name)) return accept;
-        for (shape.object.methods) |m| if (eql(m.name, name)) return globals.calleeOnlyMember(g, access, "a method");
+        for (shape.object.methods) |m| if (eql(m.name, name)) {
+            if (g.mode == .js and api.isTemplateTag(access)) return accept;
+            return globals.calleeOnlyMember(g, access, "a method");
+        };
         if (g.mode == .js and types.isUndeclaredMemberRead(g, access)) return accept;
         if (g.mode == .js and types.isOrdinaryObjectOverflowMember(g, access)) return accept;
         return g.notYet("a property that is not a field of the shape is not yet supported", 5);
@@ -384,8 +388,17 @@ fn gateShapeMember(g: *Gate, access: *Node, name: []const u8, is_callee: bool) R
 }
 
 pub fn gateElementAccess(g: *Gate, access: *Node) Result {
-    if (call_.optionalChainElementReceiver(g, access)) |chained| return chained;
     const x = access.data.elem_access;
+    if (g.mode == .js and globals.isStringRawReceiver(g, x.expr)) return accept;
+    if (g.mode == .js and api.isTemplateTag(access)) {
+        if (x.expr.data == .super_expr) {
+            const owner = types.staticThisClass(access);
+            const base = if (owner) |cls| types.baseClassOf(g, cls) else types.classLikeOf(g.typeAt(x.expr));
+            if (base == null or (owner == null and !superValueHasReceiver(access))) return g.notYet("a computed super tag requires a derived class receiver", 5);
+        }
+        if (!types.isSymbolIteratorKey(g, x.index)) return accept;
+    }
+    if (call_.optionalChainElementReceiver(g, access)) |chained| return chained;
     const receiver = g.typeAt(x.expr);
     if (g.isArrayType(receiver) or isMatchReceiver(g, x.expr)) return accept;
     const shape = types.tsTypeToHType(g, receiver);

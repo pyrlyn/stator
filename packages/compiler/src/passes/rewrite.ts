@@ -435,10 +435,17 @@ function rebuildExpression(expr: Expression, rewriter: Rewriter): Expression {
       const args = rewriteEach(expr.args, sub);
       return args === expr.args ? expr : { ...expr, args };
     }
+    case 'dyn-method-call': {
+      const target = sub(expr.target);
+      const key = rewriteOptional(expr.key, sub);
+      const args = rewriteEach(expr.args, sub);
+      return target === expr.target && key === expr.key && args === expr.args
+        ? expr
+        : { ...expr, target, ...(key !== undefined && { key }), args };
+    }
     case 'new-value':
     case 'array-op':
     case 'method-call':
-    case 'dyn-method-call':
     case 'field-call':
     case 'number-op':
     case 'bigint-op':
