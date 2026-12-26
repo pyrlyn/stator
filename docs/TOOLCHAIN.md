@@ -140,9 +140,17 @@ from the last build rebuilds every object (`packages/runtime/build*/cflags.txt`)
 ## CI stages (`.github/workflows/ci.yml`)
 
 The serial local gate is `pnpm run ci` above. `./ci.sh` adds the Zig suites and an ASan
-archive build. Hosted jobs use the pinned Node via the setup action. Stage 1 starts
-`static analysis` and `frontend (linux/x64)` immediately. Only desktop jobs wait for both.
-Other Linux jobs start independently.
+archive build. Hosted jobs use the pinned Node via the setup action. Stage 1 is
+`static analysis`, stage 2 every Linux job, stage 3 every macOS and Windows job. A stage starts
+only when the one before it is green (`impact select`, `compile jobs smoke` and `gcc goldens` do
+not hold back stage 3), and a failed job cancels the rest of the run, except on a push to `main`,
+where `revert-on-failure` needs the result.
+
+CI starts by itself once per pull request, when it is opened, reopened or marked ready for review.
+Drafts and later pushes start nothing. Comment `/ci` or `run ci` on the pull request to run it for
+the last commit (`ci-command.yml`). GitHub does not count such a run on the pull request, so its
+`manual result` job writes the required checks to the commit as statuses. Until that run passes, a
+later push has no checks and cannot merge, auto-merge included.
 
 | Configured on PR and main push | Linux x64 | Linux arm64 | macOS arm64 | Windows x64 and arm64 |
 | --- | --- | --- | --- | --- |

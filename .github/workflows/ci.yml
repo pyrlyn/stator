@@ -6,7 +6,10 @@ on:
   # and a merge to main would have no test gate of its own.
   push:
     branches: [main]
+  # Once per pull request: drafts and later pushes start nothing. A `/ci` or `run ci` comment
+  # (ci-command.yml) starts `workflow_dispatch` for the last commit.
   pull_request:
+    types: [opened, reopened, ready_for_review]
   workflow_dispatch:
   # Dependabot pull requests: dependabot.yml calls this workflow so they get the
   # same jobs before its patch-only auto-merge.
@@ -17,8 +20,9 @@ on:
 concurrency:
   # github.workflow, not a literal: called from dependabot.yml it names the
   # caller, so that run does not cancel (or get cancelled by) this workflow's
-  # own pull_request run on the same ref.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # own pull_request run on the same ref. A pull request and the manual runs on its branch share a
+  # group, so a new run replaces the old one.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.event.pull_request.head.label || format('{0}:{1}', github.repository_owner, github.ref_name) }}
   cancel-in-progress: true
 
 # `pnpm run ci` is ONE SERIAL CHAIN by design -- it is the gate a human runs before claiming a task
@@ -43,14 +47,16 @@ concurrency:
 #   test:asan   -> asan (STATOR_ASAN_FORCE=1 in CI: always the full pass, never the hash skip)
 #   test:ffi    -> ffi
 #
-# Two stages (owner request): stage 1 is Linux-only and cheap to fail -- `static` (lint, format,
-# typecheck, dupes) plus `frontend (linux/x64)` (subset + unit tests WITH coverage, the lcov owner).
-# Stage 2 is every Windows and macOS job (`frontend-desktop`, `runtime-macos`, `asan-macos`,
-# `intl-macos`, `ffi-macos`); each has `needs: [static, frontend-coverage]`, so nothing starts on a
-# macOS/Windows runner until stage 1 is green, and none of them collects coverage. The remaining
-# Linux jobs (test262, linux/arm64 frontend, linux runtime/asan/intl/ffi) are not part of either
-# stage: they stay ungated and run alongside stage 1, so a slow conformance run never delays
-# the desktop platforms and a red desktop run never hides a Linux result.
+# Three stages (owner request), each starting only when the one before it is green:
+#   1. `static` -- typecheck, lint, format, dupes, generated files, workflow lint.
+#   2. every Linux job; `frontend (linux/x64)` owns the coverage.
+#   3. every macOS and Windows job, plus `impact map` on main.
+# `impact select`, `compile jobs smoke` and `gcc goldens` are stage 2 but not in stage 3's `needs`:
+# a skipped stage 3 turns `correctness gate` red, and on main that would revert the push for a job
+# outside the gate. On a pull request their failure still stops the run.
+#
+# A failed job cancels the rest of the run (`stop-run`, `fail-fast`), except on a push to main:
+# there `revert-on-failure` looks for a `failure` result, and a cancelled job reports `cancelled`.
 #
 # Plus `test:intl`, which is deliberately NOT part of `pnpm run ci` (the ICU feature build is off by
 # default, plan.md Task 4.4) and therefore had no coverage at all until this job existed.
@@ -70,9 +76,13 @@ permissions:
 jobs:
   test262:
     name: test262 conformance (shard ${{ matrix.shard }}/8)
+    needs: static
+    permissions: &stop-permissions
+      contents: read
+      actions: write # stop the run when this job fails
     runs-on: ubuntu-26.04
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name != 'push' }}
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     timeout-minutes: 120
@@ -100,6 +110,9 @@ jobs:
           name: test262-shard-${{ matrix.shard }}
           path: packages/tests/test262/results-${{ matrix.shard }}-of-8.json
           if-no-files-found: error
+      - &stop-run
+        if: failure() && github.event_name != 'push'
+        uses: pyrlyn/ci/.github/actions/stop-run@6ef9d2e4bb1b1e1bcd3b33fad962d0de7e29d106
 
   # Where the run is actually judged. A shard sees a slice of the corpus, and both gates are
   # statements about the whole of it -- the ratchet compares corpus totals and expected-fail.txt
@@ -110,10 +123,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     needs: test262
+    permissions: *stop-permissions
     # `needs` alone would skip this job when a shard fails, and a skipped gate reports nothing --
     # the dishonest version of a conformance heartbeat (§9's opening paragraph). Run it whenever the
     # shards ran at all; `--aggregate` fails loudly on a missing shard file.
-    if: always() && needs.test262.result != 'cancelled'
+    if: ${{ !cancelled() && (needs.test262.result == 'success' || needs.test262.result == 'failure') }}
     steps:
       - *checkout
       - *setup
@@ -133,12 +147,15 @@ jobs:
       - name: Publish conformance summary
         if: always()
         run: grep '^test262:' test262.log >> "$GITHUB_STEP_SUMMARY" || true
+      - *stop-run
 
   # STAGE 1. Host-independent by construction: no native code, no filesystem semantics, no clang.
   # Running these six times would prove the same thing six times.
 
   static:
     name: static analysis
+    # The other jobs of a draft are skipped through `needs`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -160,12 +177,14 @@ jobs:
           install_args: github:jdx/jactionlint@2.6.0
       - run: jactionlint --color
 
-  # STAGE 1. The compiler itself on linux/x64, which owns coverage: it builds the runtime archive,
+  # STAGE 2. The compiler itself on linux/x64, which owns coverage: it builds the runtime archive,
   # so native-only unit tests actually run, and one platform is enough for the lcov artifact.
   # Keeps the check name `frontend (linux/x64)` it had as a matrix entry.
 
   frontend-coverage:
     name: frontend (linux/x64)
+    needs: static
+    permissions: *stop-permissions
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -203,14 +222,17 @@ jobs:
           name: coverage-lcov
           path: coverage/lcov.info
           if-no-files-found: ignore
+      - *stop-run
 
-  # Zig suites (pyrlyn/stator#339). setup installs the pinned Zig; this job has no `needs`, so it
-  # starts with stage 1. interp:test and zigdiff link libjsrt.a, so the runtime archive is built
-  # first (zig-core does not need it). engine:test includes a GC-stress pass with a 5-minute budget
-  # per script, so it lives on nightly.yml; pull requests keep core, interp and zigdiff.
+  # Zig suites (pyrlyn/stator#339). setup installs the pinned Zig. interp:test and zigdiff link
+  # libjsrt.a, so the runtime archive is built first (zig-core does not need it). engine:test
+  # includes a GC-stress pass with a 5-minute budget per script, so it lives on nightly.yml; pull
+  # requests keep core, interp and zigdiff.
 
   zig:
     name: zig suites
+    needs: static
+    permissions: *stop-permissions
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -240,17 +262,20 @@ jobs:
       - name: Build statorc-zig
         run: zig build --build-file packages/compiler-zig/build.zig
       - run: pnpm run test:zigdiff
+      - *stop-run
 
   # The compiler itself, which is portable TypeScript -- so this is the half of the suite Windows
   # can reach, and the reason Windows is in the matrix at all. `lint` is NOT here: `.gitattributes`
   # checks out the same LF bytes everywhere, so the one run in `static` covers them. No coverage on
   # any of these (plain `pnpm run test`); linux/x64 (above) is the only coverage owner.
-  # This job is the ungated Linux arm64 leg; the same steps run for macOS/Windows in stage 2 below.
+  # This job is the Linux arm64 leg; the same steps run for macOS/Windows in stage 3 below.
 
   frontend:
     name: frontend (${{ matrix.platform }}/${{ matrix.arch }})
+    needs: static
+    permissions: *stop-permissions
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name != 'push' }}
       matrix:
         include:
           - { platform: linux, arch: arm64, os: ubuntu-24.04-arm }
@@ -277,14 +302,16 @@ jobs:
         run: pnpm run runtime
       - name: Unit tests
         run: pnpm run test
+      - *stop-run
 
-  # STAGE 2. macOS and Windows frontend legs: only after every stage-1 job passed.
+  # STAGE 3. macOS and Windows frontend legs: only after stages 1 and 2 passed.
 
   frontend-desktop:
     name: frontend (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage]
+    needs: &stage-2 [static, frontend-coverage, test262, test262-report, zig, frontend, runtime, asan, intl, ffi]
+    permissions: *stop-permissions
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name != 'push' }}
       matrix:
         # Keys and runner labels are exact: a leading space in a key made `matrix.platform`
         # empty (check names became `frontend (/x64)`), which can never match a required
@@ -297,14 +324,15 @@ jobs:
 
   # The C runtime and everything that links it. Unix only: the runtime's just/clang toolchain is
   # not ported to Windows, and pretending otherwise with a red job helps nobody.
-  # runtime / asan / intl / ffi each come as two jobs with the same steps: the Linux one (ungated)
-  # and a `-macos` twin that is stage 2 (`needs: [static, frontend-coverage]`). Job ids differ,
-  # check names do not.
+  # runtime / asan / intl / ffi each come as two jobs with the same steps: the Linux one (stage 2)
+  # and a `-macos` twin (stage 3). Job ids differ, check names do not.
 
   runtime:
     name: runtime (${{ matrix.platform }}/${{ matrix.arch }})
+    needs: static
+    permissions: *stop-permissions
     strategy: &linux-strategy
-      fail-fast: false
+      fail-fast: ${{ github.event_name != 'push' }}
       matrix:
         include:
           - { platform: linux, arch: x64, os: ubuntu-24.04 }
@@ -336,12 +364,14 @@ jobs:
       - run: pnpm run test:selfhost
       - run: pnpm run test:builtins
       - run: pnpm run test:leak
+      - *stop-run
 
   runtime-macos:
     name: runtime (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage]
+    needs: *stage-2
+    permissions: *stop-permissions
     strategy: &macos-strategy
-      fail-fast: false
+      fail-fast: ${{ github.event_name != 'push' }}
       matrix:
         include:
           - { platform: macos, arch: arm64, os: macos-26 }
@@ -357,6 +387,8 @@ jobs:
 
   asan:
     name: asan (${{ matrix.platform }}/${{ matrix.arch }})
+    needs: static
+    permissions: *stop-permissions
     strategy: *linux-strategy
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -370,10 +402,12 @@ jobs:
       - run: pnpm run test:asan
         env:
           STATOR_ASAN_FORCE: '1'
+      - *stop-run
 
   asan-macos:
     name: asan (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage]
+    needs: *stage-2
+    permissions: *stop-permissions
     strategy: *macos-strategy
     # Org variable MACOS_CI_DISABLED=true skips this macOS job.
     if: vars.MACOS_CI_DISABLED != 'true'
@@ -386,6 +420,8 @@ jobs:
 
   intl:
     name: intl (${{ matrix.platform }}/${{ matrix.arch }})
+    needs: static
+    permissions: *stop-permissions
     strategy: *linux-strategy
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -407,10 +443,12 @@ jobs:
           fi
       - *pnpm-install
       - run: pnpm run test:intl
+      - *stop-run
 
   intl-macos:
     name: intl (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage]
+    needs: *stage-2
+    permissions: *stop-permissions
     strategy: *macos-strategy
     # Org variable MACOS_CI_DISABLED=true skips this macOS job.
     if: vars.MACOS_CI_DISABLED != 'true'
@@ -425,6 +463,8 @@ jobs:
 
   ffi:
     name: ffi (${{ matrix.platform }}/${{ matrix.arch }})
+    needs: static
+    permissions: *stop-permissions
     strategy: *linux-strategy
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -463,10 +503,12 @@ jobs:
       # Task 7.3 Check: the SQLite demo's C main() against the emitted sqlitedemo header
       # (row-count success + nonzero-convention error paths, header double-build cmp).
       - run: node examples/ffi/sqlite/sqlite-c-main.ts
+      - *stop-run
 
   ffi-macos:
     name: ffi (${{ matrix.platform }}/${{ matrix.arch }})
-    needs: [static, frontend-coverage]
+    needs: *stage-2
+    permissions: *stop-permissions
     strategy: *macos-strategy
     # Org variable MACOS_CI_DISABLED=true skips this macOS job.
     if: vars.MACOS_CI_DISABLED != 'true'
@@ -489,6 +531,7 @@ jobs:
 
   impact-map:
     name: impact map
+    needs: *stage-2
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 180
@@ -533,7 +576,9 @@ jobs:
 
   impact-select:
     name: impact select
-    if: github.event_name == 'pull_request'
+    needs: static
+    if: github.event_name != 'push'
+    permissions: *stop-permissions
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
@@ -569,6 +614,7 @@ jobs:
           fi
       - name: Run tests the change reaches
         run: pnpm run test:impact
+      - *stop-run
 
   # T10.3 step 5: a race in the parallel clang path (`STATOR_COMPILE_JOBS>1`) must fail the
   # build. The default jobs stay serial for log readability; this non-required smoke compiles
@@ -578,6 +624,8 @@ jobs:
 
   compile-jobs-smoke:
     name: compile jobs smoke
+    needs: static
+    permissions: *stop-permissions
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -602,6 +650,7 @@ jobs:
         run: pnpm exec vitest run packages/tests/unit/compile-jobs.test.ts
       - name: statorc pack smoke (#359)
         run: pnpm run test:pack
+      - *stop-run
 
   # plan/T35: the goldens with gcc as the C compiler (`CC=gcc`), runtime archive included, so a
   # clang-only flag or a gcc-only warning in the runtime or the emitted C fails here. Not a
@@ -609,6 +658,8 @@ jobs:
 
   gcc-goldens:
     name: gcc goldens
+    needs: static
+    permissions: *stop-permissions
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
@@ -626,6 +677,7 @@ jobs:
         run: pnpm run runtime
       - name: golden tests with CC=gcc
         run: pnpm run test:golden
+      - *stop-run
 
   # Aggregate job results only. See docs/TOOLCHAIN.md for the separate main ruleset
   # and for the matrix legs omitted when MACOS_CI_DISABLED=true (issue #358).
@@ -650,7 +702,7 @@ jobs:
       - ffi
       - ffi-macos
       - zig
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     steps:
       - *checkout
       - name: Require executed correctness suites
@@ -733,3 +785,50 @@ jobs:
             git commit -m "ci: auto-revert $short — main CI failed"
           fi
           git push origin HEAD:main
+
+  # GitHub does not count a manual run on a pull request, so its result, the checks the
+  # `protect-main` ruleset requires included, is copied to the commit.
+
+  manual-result:
+    name: manual result
+    needs:
+      - test262
+      - test262-report
+      - static
+      - frontend-coverage
+      - frontend
+      - frontend-desktop
+      - runtime
+      - runtime-macos
+      - asan
+      - asan-macos
+      - intl
+      - intl-macos
+      - ffi
+      - ffi-macos
+      - zig
+      - impact-select
+      - compile-jobs-smoke
+      - gcc-goldens
+      - correctness-gate
+    if: always() && github.event_name == 'workflow_dispatch'
+    permissions:
+      statuses: write
+    uses: pyrlyn/ci/.github/workflows/ci-report.yml@6ef9d2e4bb1b1e1bcd3b33fad962d0de7e29d106
+    with:
+      needs: ${{ toJSON(needs) }}
+      required: |
+        static analysis=static
+        frontend (linux/x64)=frontend-coverage
+        frontend (windows/x64)=frontend-desktop
+        frontend (windows/arm64)=frontend-desktop
+        test262 conformance=test262-report
+        test262 conformance (shard 1/8)=test262
+        test262 conformance (shard 2/8)=test262
+        test262 conformance (shard 3/8)=test262
+        test262 conformance (shard 4/8)=test262
+        test262 conformance (shard 5/8)=test262
+        test262 conformance (shard 6/8)=test262
+        test262 conformance (shard 7/8)=test262
+        test262 conformance (shard 8/8)=test262
+        zig suites=zig

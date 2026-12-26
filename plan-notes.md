@@ -15532,3 +15532,20 @@ project listing app.ts and dist/app.js returned 0 and replaced the latter. Pinne
 also let the build write a missing subtree outside dist. Compare against all program
 inputs in the common planner, including hard-link aliases, and canonicalize through
 the deepest existing ancestor. The emit runner checks isolated trees at -j 1 and -j 8.
+
+## 434. CI runs once per pull request, in three stages (2026-12-24)
+
+Owner-directed. Supersedes the stages of plan-notes 292. `ci.yml` ran on every push to a pull
+request, drafts included, and most Linux jobs started beside `static`, so a lint failure stopped none
+of them.
+
+**Decision.** `static` first, then every Linux job, then macOS and Windows. A failed job cancels the
+rest of the run, except on a push to `main`: `revert-on-failure` looks for a `failure` result.
+`impact select`, `compile jobs smoke` and `gcc goldens` do not hold back the desktop jobs, because
+skipped desktop jobs turn `correctness gate` red and `main` would then be reverted for a job outside
+the gate. CI starts when a pull request is opened, reopened or marked ready for review, and after that
+from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
+
+**Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
+auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
+jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.

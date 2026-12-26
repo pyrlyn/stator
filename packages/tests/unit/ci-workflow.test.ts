@@ -45,6 +45,43 @@ test('ci.yml defines the full correctness gate job', () => {
   );
 });
 
+function jobBlock(workflow: string, id: string): string {
+  const start = workflow.indexOf(`\n  ${id}:\n`);
+  assert.notEqual(start, -1, `ci.yml has no job ${id}`);
+  const rest = workflow.slice(start + 1);
+  const end = rest.search(/\n  [a-z0-9-]+:\n/);
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+test('ci.yml runs the lint job first, then Linux, then macOS and Windows', () => {
+  const workflow = workflowText();
+  assert.doesNotMatch(jobBlock(workflow, 'static'), /^    needs:/m);
+  const linux = REQUIRED_CORRECTNESS_JOB_IDS.filter(
+    (id) => !/^(static|test262-report|frontend-desktop|.*-macos)$/.test(id),
+  );
+  for (const id of [...linux, 'impact-select', 'compile-jobs-smoke', 'gcc-goldens']) {
+    assert.match(jobBlock(workflow, id), /^    needs: static$/m, id);
+  }
+  const stage2 = /^    needs: &stage-2 \[(.*)\]$/m.exec(jobBlock(workflow, 'frontend-desktop'));
+  assert.deepEqual(
+    new Set(stage2?.[1]?.split(', ')),
+    new Set(['static', 'test262-report', ...linux]),
+  );
+  for (const id of MACOS_CORRECTNESS_JOB_IDS) {
+    assert.match(jobBlock(workflow, id), /^    needs: \*stage-2$/m, id);
+  }
+});
+
+test('a failed job never cancels a push to main, which revert-on-failure judges', () => {
+  const workflow = workflowText();
+  const stopRun = /if: (.*)\n        uses: pyrlyn\/ci\/\.github\/actions\/stop-run@/g;
+  const conditions = [...workflow.matchAll(stopRun)].map((match) => match[1]);
+  assert.deepEqual(conditions, ["failure() && github.event_name != 'push'"]);
+  for (const [, value] of workflow.matchAll(/^      fail-fast: (.*)$/gm)) {
+    assert.match(value ?? '', /github\.event_name != 'push'/);
+  }
+});
+
 test('evaluateCorrectnessGate rejects skipped test jobs', () => {
   const needs: Record<string, { result: 'success' | 'skipped' }> = {};
   for (const id of REQUIRED_CORRECTNESS_JOB_IDS) {
