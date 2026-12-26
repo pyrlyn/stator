@@ -1,4 +1,5 @@
-// Regression locks for `.github/workflows/ci.yml` (pyrlyn/stator#339, #358).
+// Regression locks for `.github/workflows/ci.yml` (pyrlyn/stator#339, #358). The file is generated
+// from ci/cue by `cue export`, so its layout is fixed: no anchors, lists one item per line.
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,7 +41,7 @@ test('ci.yml defines the full correctness gate job', () => {
   const gateBlock = workflow.slice(workflow.indexOf('correctness-gate:'));
   assert.match(
     gateBlock.slice(0, gateBlock.indexOf('revert-on-failure:')),
-    /- \*checkout/,
+    /- uses: actions\/checkout@/,
     'correctness gate must checkout before running the script',
   );
 });
@@ -53,6 +54,14 @@ function jobBlock(workflow: string, id: string): string {
   return end === -1 ? rest : rest.slice(0, end);
 }
 
+function jobNeeds(workflow: string, id: string): string[] {
+  const block = jobBlock(workflow, id);
+  const single = /^    needs: ([a-z0-9-]+)$/m.exec(block);
+  if (single?.[1] !== undefined) return [single[1]];
+  const list = /^    needs:\n((?:      - [a-z0-9-]+\n)+)/m.exec(block);
+  return [...(list?.[1] ?? '').matchAll(/- (.*)/g)].map((match) => match[1] ?? '');
+}
+
 test('ci.yml runs the lint job first, then Linux, then macOS and Windows', () => {
   const workflow = workflowText();
   assert.doesNotMatch(jobBlock(workflow, 'static'), /^    needs:/m);
@@ -60,23 +69,22 @@ test('ci.yml runs the lint job first, then Linux, then macOS and Windows', () =>
     (id) => !/^(static|test262-report|frontend-desktop|.*-macos)$/.test(id),
   );
   for (const id of [...linux, 'impact-select', 'compile-jobs-smoke', 'gcc-goldens']) {
-    assert.match(jobBlock(workflow, id), /^    needs: static$/m, id);
+    assert.deepEqual(jobNeeds(workflow, id), ['static'], id);
   }
-  const stage2 = /^    needs: &stage-2 \[(.*)\]$/m.exec(jobBlock(workflow, 'frontend-desktop'));
-  assert.deepEqual(
-    new Set(stage2?.[1]?.split(', ')),
-    new Set(['static', 'test262-report', ...linux]),
-  );
-  for (const id of MACOS_CORRECTNESS_JOB_IDS) {
-    assert.match(jobBlock(workflow, id), /^    needs: \*stage-2$/m, id);
+  const stage2 = new Set(['static', 'test262-report', ...linux]);
+  for (const id of ['frontend-desktop', ...MACOS_CORRECTNESS_JOB_IDS]) {
+    assert.deepEqual(new Set(jobNeeds(workflow, id)), stage2, id);
   }
 });
 
 test('a failed job never cancels a push to main, which revert-on-failure judges', () => {
   const workflow = workflowText();
+  const uses = workflow.match(/uses: pyrlyn\/ci\/\.github\/actions\/stop-run@/g) ?? [];
   const stopRun = /if: (.*)\n        uses: pyrlyn\/ci\/\.github\/actions\/stop-run@/g;
   const conditions = [...workflow.matchAll(stopRun)].map((match) => match[1]);
-  assert.deepEqual(conditions, ["failure() && github.event_name != 'push'"]);
+  assert.notEqual(uses.length, 0);
+  assert.equal(conditions.length, uses.length, 'every stop-run step has a condition');
+  assert.deepEqual(new Set(conditions), new Set(["failure() && github.event_name != 'push'"]));
   for (const [, value] of workflow.matchAll(/^      fail-fast: (.*)$/gm)) {
     assert.match(value ?? '', /github\.event_name != 'push'/);
   }
