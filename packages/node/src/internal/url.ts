@@ -73,8 +73,36 @@ function fileParts(href: string): { host: string; path: string } {
   const slash = after.indexOf('/');
   return {
     host: slash === -1 ? after : after.slice(0, slash),
-    path: slash === -1 ? '' : after.slice(slash),
+    path: slash === -1 ? '' : removeDotSegments(after.slice(slash)),
   };
+}
+
+/** `C:`, the one first segment a `..` never removes from a `file:` URL's path. */
+function isDriveLetter(segment: string): boolean {
+  if (segment.length !== 2 || segment.charAt(1) !== ':') return false;
+  const letter = segment.charCodeAt(0) | 32;
+  return letter >= 97 && letter <= 122;
+}
+
+/** Drops `.` and `..` segments the way the URL parser does (`%2e` counts as a dot), so
+ * `file:///a/b/../c` is `/a/c`. A dot segment at the end leaves a trailing slash. */
+function removeDotSegments(path: string): string {
+  const segments = path.slice(1).split('/');
+  const kept: string[] = [];
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i] ?? '';
+    const lower = segment.toLowerCase();
+    const last = i === segments.length - 1;
+    if (lower === '..' || lower === '.%2e' || lower === '%2e.' || lower === '%2e%2e') {
+      if (kept.length > 0 && !(kept.length === 1 && isDriveLetter(kept[0] ?? ''))) kept.pop();
+      if (last) kept.push('');
+    } else if (lower === '.' || lower === '%2e') {
+      if (last) kept.push('');
+    } else {
+      kept.push(segment);
+    }
+  }
+  return `/${kept.join('/')}`;
 }
 
 function encodedSlash(path: string, backslash: boolean): boolean {
