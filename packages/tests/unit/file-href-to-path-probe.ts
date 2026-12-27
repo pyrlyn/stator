@@ -22,8 +22,9 @@ const { fileHrefToPath } = await import(
   pathToFileURL(join(HERE, '..', '..', 'node', 'src', 'internal', 'url.ts')).href
 );
 
-/** Cases that already matched Node, plus the six that #335 names. Normalization of `.` / `..`
- * and the `file:/` single-slash form are not in scope: they were not among the mismatches. */
+/** Cases that already matched Node, the six that #335 names, and `.` / `..` segments (plain
+ * and percent-encoded) that the URL parser removes. The `file:/` single-slash form is not in
+ * scope. */
 const CASES: readonly string[] = [
   'file:///a%2Fb',
   'file:///a%2fb',
@@ -80,6 +81,21 @@ const CASES: readonly string[] = [
   'https://example.com/a',
   'data:/etc/passwd',
   'not-a-url',
+  'file:///a/b/../c',
+  'file:///a/./b',
+  'file:///a/%2e%2E/b',
+  'file:///a/.%2e/b',
+  'file:///a/%2E./b',
+  'file:///a/%2e/b',
+  'file:///a/b/..',
+  'file:///a/b/.',
+  'file:///../a',
+  'file:///a/../../b',
+  'file://localhost/a/../b',
+  'file:///a/..%2fb',
+  'file:///C:/../x',
+  'file:///C:/a/../../x',
+  'file:///a..b/.c/..d',
 ];
 
 interface Result {
