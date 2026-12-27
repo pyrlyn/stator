@@ -35,7 +35,7 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
-    directories: ["/", "/.github/actions/*"] # "/" alone skips the composite setup action
+    directories: ["/.github/actions/*"] # the workflow files are generated, their pins come from pyrlyn/ci
     schedule:
       interval: weekly
     cooldown:

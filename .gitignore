@@ -64,3 +64,4 @@ bench/claude-code/results/local.json
 # Obsidian: the vault settings in .obsidian/app.json are tracked; per-user state is not.
 .obsidian/workspace*.json
 .obsidian/cache
+ci/cue/.deps/
