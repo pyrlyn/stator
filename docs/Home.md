@@ -102,3 +102,7 @@ These stay plain Markdown and are read by tooling, so they are linked as files:
   [`bench/profile/`](../packages/tests/bench/profile/README.md).
 - [`examples/todo`](../examples/todo/README.md), [`examples/ffi`](../examples/ffi/NOTES.md) and
   [`examples/vite`](../examples/vite/README.md).
+
+## Reviews
+
+- [[2026-12-27-review-notes|Review notes (Dec 27)]]: remarks from the third review pass.
