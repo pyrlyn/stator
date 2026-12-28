@@ -6,7 +6,7 @@
 min_version = "2026.12.8"
 
 [tools]
-node = "26.7.0"
+node = "26.15.1"
 "npm:agent-browser" = "0.45.1" # browser automation CLI for agents: Open and check the project site in a real browser.
 pnpm = "12.15.0"
 "npm:@moonrepo/cli" = "2.6.10"
