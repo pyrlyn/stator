@@ -215,8 +215,8 @@ importers:
         specifier: 19.3.1
         version: 19.3.1
       typebox:
-        specifier: 1.4.9
-        version: 1.4.9
+        specifier: 1.4.10
+        version: 1.4.10
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -267,8 +267,8 @@ importers:
         specifier: 19.3.1
         version: 19.3.1
       typebox:
-        specifier: 1.4.9
-        version: 1.4.9
+        specifier: 1.4.10
+        version: 1.4.10
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -1452,8 +1452,8 @@ packages:
     resolution: {integrity: sha512-NoSdpq/WEiAg5sjmBkmV/hfxv6HJH4NqPNrqjtSO5CwRmpsDfaf4begxW34KdJykH/l1yHtwBWQkCRdoXO8mPA==}
     engines: {node: '>=20'}
 
-  typebox@1.4.9:
-    resolution: {integrity: sha512-ZGAzjd4RT7qn4w1XmZ/J9tp8xM3rhBUcdJICsFcDhuGIaptSNJ8wbkvWDmi/1Q5Tt7ci41J2Zo4TWibq5F+tsw==}
+  typebox@1.4.10:
+    resolution: {integrity: sha512-J4vXsQP+0BgbTD/VXngh2nNvCYDoOUmxX86q3f3CMXDns2O5P5HNezEspzwH3pBztHDy6rFQb6X6FqoXsZocqA==}
 
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
@@ -2482,7 +2482,7 @@ snapshots:
     dependencies:
       tagged-tag: 1.0.0
 
-  typebox@1.4.9: {}
+  typebox@1.4.10: {}
 
   typescript@6.0.3: {}
 
