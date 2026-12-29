@@ -1,14 +1,7 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo.svg" alt="stator logo" width="96" height="96">
-  </picture>
-</p>
-
 > [!NOTE]
 > This project is under active development. We need "testing volunteers": try it and report what breaks.
 
-<h1><img src="docs/brand/logo.svg" width="32" height="32" alt="" align="absmiddle"> Stator</h1>
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo.svg" width="32" height="32" align="absmiddle" alt=""></picture> Stator</h1>
 
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=listepo_stator&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=listepo_stator) [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=listepo_stator&metric=coverage)](https://sonarcloud.io/component_measures?id=listepo_stator&metric=coverage) [![Tests](https://img.shields.io/sonar/tests/listepo_stator?server=https%3A%2F%2Fsonarcloud.io&compact_message)](https://sonarcloud.io/component_measures?id=listepo_stator&metric=tests)
 
