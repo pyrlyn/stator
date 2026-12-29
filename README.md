@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="stator logo" width="96" height="96">
+  </picture>
+</p>
+
 > [!NOTE]
 > This project is under active development. We need "testing volunteers": try it and report what breaks.
 
