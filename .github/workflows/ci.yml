@@ -105,7 +105,7 @@ jobs:
       - run: pnpm run test:node-coverage
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: "2026.12.8"
+          version: "2026.12.15"
           install_args: github:jdx/jactionlint@2.6.0
       - run: jactionlint --color
       - run: bash ci/cue/gen.sh check
