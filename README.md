@@ -1,3 +1,6 @@
+> [!WARNING]
+> **In development.** This project has no stable release yet.
+
 > [!NOTE]
 > This project is under active development. We need "testing volunteers": try it and report what breaks.
 
