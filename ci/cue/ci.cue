@@ -232,7 +232,7 @@ workflows: ci: {
 				// shellcheck comes from the runner image.
 				uses: shared.#Actions.mise.ref
 				with: {
-					version:      "2026.12.8"
+					version:      "2026.12.15"
 					install_args: "github:jdx/arbitre@3.2.0"
 				}
 			}, {
