@@ -46,6 +46,8 @@ function isExempt(path: string): boolean {
   // npm bin shim for published `statorc` (packages/compiler/package.json); not runtime logic.
   if (path === 'packages/compiler/bin/stator.js') return true;
   if (path === 'packages/tests/leak/keys.js') return true;
+  // Project website shim copied from pyrlyn/site-generator; the shared website workflow runs `node website/build.mjs`.
+  if (path === 'website/build.mjs') return true;
   // stator-engine's JavaScript bench programs, run as-is by Node and by the engine.
   if (path.startsWith('packages/tests/engine/bench/')) return true;
   if (path.startsWith('examples/')) return true;
