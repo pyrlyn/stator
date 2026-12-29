@@ -17,6 +17,10 @@ on:
       - ".github/workflows/website.yml"
   workflow_dispatch:
 
+concurrency:
+  group: website-caller-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -28,4 +32,4 @@ jobs:
       id-token: write
       pull-requests: write
     uses: pyrlyn/ci/.github/workflows/website.yml@c6817e4a5f30443c31cdaeedc6411803959a1a04
-    secrets: inherit
+    # Cloudflare preview secrets are passed explicitly once pyrlyn/ci declares them on workflow_call.
