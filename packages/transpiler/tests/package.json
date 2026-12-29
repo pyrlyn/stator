@@ -2,7 +2,7 @@
   "private": true,
   "description": "Reference compiler and ambient types for tests/differential.sh",
   "devDependencies": {
-    "@types/node": "24.19.5",
-    "typescript": "7.0.2"
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
   }
 }
