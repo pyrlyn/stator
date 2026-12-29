@@ -51,7 +51,7 @@ docs/              README.md (index) HOW-IT-WORKS.md ARCHITECTURE.md (D2 gallery
                    SELF-HOSTING.md SELFHOST-DIAGNOSTICS.md site.md sonarcloud-setup.md brand/ research/
 .moon/             moon workspace: workspace.yml, toolchain.yml (orchestrator; plan-notes 204)
 .github/           workflows (ci.yml, nightly.yml, pages.yml, …), composite actions, dependabot.yml
-mise.toml          the toolchain pins (Node, pnpm, just, moon, clang, Zig, jactionlint, hk, shellcheck)
+mise.toml          the toolchain pins (Node, pnpm, just, moon, clang, Zig, arbitre, hk, shellcheck)
 scripts/           check-node.ts, check-js-sources.ts, typecheck.ts (the root `ci` and `typecheck` steps)
 ci.sh              local mirror of ci.yml: `pnpm run ci`, then the Zig suites and the ASan runtime build
 site/              "stator-site" — the project site (Astro); its own lockfile, outside the pnpm workspace
@@ -147,13 +147,13 @@ notes live in `docs/` and start from `docs/Home.md`.
 ## Commands
 
 Dev runs TS directly on the pinned Node (the exact version in `.node-version`; `engines` in `package.json` is only a `>=24` floor) — no build step needed.
-`mise install` provides that Node, pnpm, just, moon, LLVM clang 21.1.8, Zig 0.17.1 (Unix; the runtime, `std`, the engine and `typecheck` all need it), jactionlint, hk and shellcheck for the workflow lint, and agent-browser for checking the site.
+`mise install` provides that Node, pnpm, just, moon, LLVM clang 21.1.8, Zig 0.17.1 (Unix; the runtime, `std`, the engine and `typecheck` all need it), arbitre, hk and shellcheck for the workflow lint, and agent-browser for checking the site.
 If bare `node --version` disagrees with `.node-version` (on some hosts PATH puts mise's
 `node/lts` ahead of the shims, so bare `node` answers another version), prefix commands with
 `mise exec node --` — `pnpm run ci` refuses to start otherwise (plan.md Task 6.2a).
 
 ```
-mise install                    # Node, pnpm, just, moon, LLVM clang, Zig 0.17.1 (Unix), jactionlint, hk, shellcheck, agent-browser
+mise install                    # Node, pnpm, just, moon, LLVM clang, Zig 0.17.1 (Unix), arbitre, hk, shellcheck, agent-browser
 pnpm install --frozen-lockfile  # install (exact-pinned deps)
 pnpm --dir site install --frozen-lockfile  # site/ has its own lockfile; `lint` type-checks site/ too
 pnpm run typecheck              # builds Stator Transpiler (packages/transpiler), then `stator-transpiler check` on the five projects (strict; must be clean; plan/T65)
@@ -204,9 +204,9 @@ just -f packages/engine/justfile -d packages/engine interp         # the engine 
 pnpm run test:intl              # the intl_* golden fixtures against that build (not part of `ci`)
 pnpm run ci                     # the serial gate: check-node, check-js-sources, typecheck, lint, dupes, runtime, test, test:runtime, test:subset, test:golden, test:selfhost, test:builtins, test:node-coverage, test:leak, test:asan — run before claiming any task done
 moon run tests:ci               # the same gate plus test:ffi through moon (dependency graph + caching)
-mise x -- jactionlint           # lint workflows, composite actions, dependabot.yml (CI: `static analysis`; not part of `ci`)
-mise x -- jactionlint --baseline-write  # refresh .github/jactionlint-baseline.json after fixing findings
-mise x -- hk install --mise     # install the pre-push hook (hk.pkl runs jactionlint) once per clone
+mise x -- arbitre           # lint workflows, composite actions, dependabot.yml (CI: `static analysis`; not part of `ci`)
+mise x -- arbitre --baseline-write  # refresh .github/arbitre-baseline.json after fixing findings
+mise x -- hk install --mise     # install the pre-push hook (hk.pkl runs arbitre) once per clone
 node packages/compiler/src/cli/main.ts build file.ts -o app [--mode=ts|js] [--node] [--emit=c] [--keep-c]
 node packages/compiler/src/cli/main.ts explain file.ts --json   # per-construct verdicts (decision tests use this)
 node packages/compiler/src/cli/main.ts build                   # entry, -o, mode, … from ./stator.config.json (docs/CONFIG.md); flags override it

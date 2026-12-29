@@ -226,17 +226,17 @@ workflows: ci: {
 			}, {
 				run: "pnpm run test:node-coverage"
 			}, {
-				// Workflow lint, not part of `pnpm run ci`: jactionlint with .github/jactionlint.yaml and its
+				// Workflow lint, not part of `pnpm run ci`: arbitre with .github/arbitre.yaml and its
 				// baseline, the check the pre-push hook (hk.pkl) runs. Last, so mise's PATH never shadows the
-				// Node above; install_args installs only jactionlint (version as in mise.toml), and
+				// Node above; install_args installs only arbitre (version as in mise.toml), and
 				// shellcheck comes from the runner image.
 				uses: shared.#Actions.mise.ref
 				with: {
 					version:      "2026.12.8"
-					install_args: "github:jdx/jactionlint@2.6.0"
+					install_args: "github:jdx/arbitre@3.2.0"
 				}
 			}, {
-				run: "jactionlint --color"
+				run: "arbitre --color"
 			}, {
 				// Fails when a workflow file differs from ci/cue. The step above installed mise, which brings cue.
 				run: "bash ci/cue/gen.sh check"
