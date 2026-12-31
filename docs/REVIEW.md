@@ -105,8 +105,8 @@ and finished green.
 
 ## Top risks
 
-1. **Collector underflow on concurrent async.** `plan/T76` (P1, unclaimed). `promises.ts`
-   panics with `collector: a count fell below zero` (`plan-notes.md`, the T73 section).
+1. **Collector underflow on concurrent async.** Fixed since: [`plan/T76`](../plan/T76/done.md),
+   plan-notes 435. `promises.ts` panicked with `collector: a count fell below zero`.
    Correctness, not a missing feature.
 2. **The compiler cannot compile itself.** 436× `STA1214` on `packages/compiler`
    (`packages/tests/selfhost/baseline.json`). T61 is the card that drives that package to

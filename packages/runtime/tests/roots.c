@@ -215,10 +215,46 @@ static int test_shape_growth(void) {
   return retained ? 0 : fail("grown static slots lost a child");
 }
 
+/* An array of two closures over one environment, whose two slots are all that holds an object.
+ * Its own function, so that no register or stack word of the caller names any of them. */
+__attribute__((noinline)) static jsrt_value shared_env(uint32_t i) {
+  JSRT_FRAME(3);
+  JSRT_LOCAL(0) = jsrt_dynobj_new();
+  jsrt_set_prop(JSRT_LOCAL(0), "value", jsrt_number((double)i), NULL);
+  JSRTEnv *env = jsrt_env_new(NULL, 2);
+  env->slots[0] = JSRT_LOCAL(0);
+  env->slots[1] = JSRT_LOCAL(0);
+  JSRT_LOCAL(1) = jsrt_closure_new(prim_left, 0, "left", env, false);
+  JSRT_LOCAL(2) = jsrt_closure_new(prim_right, 0, "right", env, false);
+  const jsrt_value both = jsrt_array_new(2, &JSRT_LOCAL(1));
+  JSRT_FRAME_POP();
+  return both;
+}
+
+/* The two closures die in one sweep: the first lets go of the environment, which makes it a cycle
+ * candidate, and the second takes its count to 0. An environment is always dirty, so it has to
+ * leave the dirty list along with the references the sweep released, or the next collection
+ * releases them a second time and panics (plan/T76). Two slots make the object they name a
+ * candidate too, so its count is still there to be found at 0 in the sanitized flavor. */
+static int test_shared_env(void) {
+  JSRT_FRAME(USER_N);
+  for (uint32_t i = 0; i < (uint32_t)USER_N; i++) {
+    JSRT_LOCAL(i) = shared_env(i);
+  }
+  jsrt_gc_collect(); /* counts what they hold */
+  for (uint32_t i = 0; i < (uint32_t)USER_N; i++) {
+    JSRT_LOCAL(i) = JSRT_UNDEFINED;
+  }
+  jsrt_gc_collect(); /* sweeps them */
+  jsrt_gc_collect(); /* reconciles whatever is still dirty */
+  JSRT_FRAME_POP();
+  return 0;
+}
+
 int main(void) {
   jsrt_init();
   if (test_compare() != 0 || test_loose() != 0 || test_sort_default() != 0 || test_sort_user() != 0 ||
-      test_adopt() != 0 || test_shape_growth() != 0) {
+      test_adopt() != 0 || test_shape_growth() != 0 || test_shared_env() != 0) {
     return 1;
   }
   printf("roots ok\n");

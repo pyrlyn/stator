@@ -15549,3 +15549,26 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 435. T76: a swept object on the dirty list released its references twice (2026-12-31)
+
+**Plan:** plan.md, the runtime memory core (T66, T76). `plan.md` edited: T76 is struck.
+
+The card blamed the counts the async lowering or the job queue hands to the collector. Neither
+takes part. `sweepZct` releases the references of an object whose count is 0; if the object is a
+cycle candidate at that moment, trial deletion still holds it, so it is marked `swept_bit` and
+freed at the next collection. `compactDirty` dropped only finalized (`dead_bit`) objects from the
+dirty list. Objects of an always-dirty kind are on that list at every collection, so a swept one
+stayed, with a log of references it no longer counted. The next `reconcile` traced it, saw none
+of the children that died with it, took the difference for stores and released those children
+again.
+
+**Evidence.** A trace in `recount` on the card's program, sanitized runtime, before the panic:
+holder `async frame`, count 0, buffered, swept, two references in its log and none traced; the
+first child was already freed, the second swept with count 0. The same trace names `closure
+environment` on a program without promises (`golden/ts/closures_shared_env.ts`): two closures over
+one environment that die together. Generators and async
+generators are always dirty as well, so the same path was open to them.
+
+**Decision.** `compactDirty` drops swept objects too, in the collection that swept them. The count
+check in `decChild` is unchanged.

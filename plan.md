@@ -1281,7 +1281,7 @@ untouched. This reopens the settled C11-runtime decision (§15.4) on the creator
 
 ### ~~T66. Replace Boehm with pyrlyn/gc~~ → [`plan/T66`](plan/T66/done.md)
 
-### T76. Concurrent async chains drive a collector count below zero → [`plan/T76`](plan/T76/task.md)
+### ~~T76. Concurrent async chains drive a collector count below zero~~ → [`plan/T76`](plan/T76/done.md)
 
 ### Language & library boundaries
 
