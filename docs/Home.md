@@ -66,6 +66,7 @@ is the map of the vault: every note is linked from here.
 - [[NICHE]]: the niche decision the project started from.
 - [[REVIEW]]: the review of architecture, quality, coverage and risks.
 - [[BACKLOG]]: the inventory of open work from that review.
+- [[remaining-work|Remaining work]]: what is left to do, by priority, with links to the task cards.
 - [[CLAUDE-CODE]]: compiling `@anthropic-ai/claude-code` ahead of time, compared with
   `bun build --compile`.
 - [[node-mode]]: the research behind the `--node` platform, with its generated corpus scan,
