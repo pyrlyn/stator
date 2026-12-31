@@ -1,14 +1,14 @@
 /* T69: warmed execution, distinct from bench.ts's cold process measurements. */
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { arch, cpus, hostname, loadavg, platform, release } from 'node:os';
+import { hostname, loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodePath } from '../support/node-path.ts';
 import { timedRun } from '../support/timed-run.ts';
-import { engineBinary, REPO } from './binary.ts';
+import { engineBinary } from './binary.ts';
+import { benchEnv as env, runInfo, sha256 } from './run-info.ts';
 import {
   measuredGc,
   measuredV8Gc,
@@ -30,49 +30,23 @@ for (const arg of process.argv.slice(2)) {
 }
 const node = nodePath();
 const engine = engineBinary('ReleaseFast', 'steady');
-const env = {
-  ...process.env,
-  NODE_OPTIONS: '',
-  JSRT_GC_TRACE: '0',
-  JSRT_GC_VERIFY: '0',
-  JSRT_GC_STRESS: '0',
-  STATOR_JIT_TRACE: '0',
-};
 const tools = [
   { name: 'V8', command: node, args: ['--require', join(out, 'clock.cjs')] },
   { name: 'Stator JIT', command: engine, args: [] },
 ] as const;
 writeFileSync(join(out, 'clock.cjs'), 'globalThis.__benchNow = () => performance.now();\n');
 writeFileSync(join(out, 'gc-clock.cjs'), nodeGcClock);
-const version = (command: string, args: readonly string[]): string =>
-  execFileSync(command, args, { encoding: 'utf8', cwd: REPO, env }).trim();
 const metadata = {
-  commit: version('git', ['rev-parse', 'HEAD']),
-  dirty: version('git', ['status', '--porcelain']),
-  cpu: cpus()[0]?.model ?? 'unknown',
+  ...runInfo(),
   host: hostname(),
-  platform: platform(),
-  arch: arch(),
-  os: release(),
-  loadBefore: loadavg(),
-  node: version(node, ['--version']),
-  v8: version(node, ['-p', 'process.versions.v8']),
-  zig: version('zig', ['version']),
   build: process.env['STATOR_STEADY'] ? 'external (unverified)' : 'ReleaseFast',
   engine,
-  engineSha256: createHash('sha256').update(readFileSync(engine)).digest('hex'),
+  engineSha256: sha256(engine),
   rounds,
   warmupMs: 1000,
   sampleMs: 100,
   samples: 15,
   flags: tools.map((t) => ({ name: t.name, command: t.command, args: t.args })),
-  envOverrides: {
-    NODE_OPTIONS: '',
-    JSRT_GC_TRACE: '0',
-    JSRT_GC_VERIFY: '0',
-    JSRT_GC_STRESS: '0',
-    STATOR_JIT_TRACE: '0',
-  },
 };
 type Run = ReturnType<typeof parseSteady> & {
   readonly engine: string;

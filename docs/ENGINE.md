@@ -256,10 +256,24 @@ type feedback, call inline caches, deoptimization) are the next steps.
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pnpm run interp:test`      | The engine's Zig tests; every interpreter test runs in both modes, and the JIT tests assert the templates were compiled. In test builds every helper the JIT calls is counted (`helpers.counted`), and `jitCost` tests pin how often each runs: a numeric loop calls none, a cached property read misses once per site, a global read once per function and name; they also pin how often the interpreter enters native code, which a call between compiled functions does not |
 | `pnpm run engine:test`      | `packages/tests/engine/run.ts`: every script in `packages/tests/engine/scripts/` under the pinned Node and `stator-engine run` in both modes, and again with the collector collecting on every allocation and recounting the heap (`JSRT_GC_STRESS=1 JSRT_GC_VERIFY=1`), stdout and exit status byte-for-byte; an uncaught error's first line; the CLI's usage errors and not-yet targets                                                                                      |
-| `pnpm run engine:bench` | `packages/tests/engine/bench.ts`: the bench programs (the engine-agnostic `ts` set in `packages/tests/bench/programs/`, the memory programs, and the JavaScript ones in `packages/tests/engine/bench/`; one list, `packages/tests/support/bench-programs.ts`) under Node (V8) and `jit` mode, each output checked against Node's, best of N wall time and peak RSS; results in `packages/tests/engine/results/` (ignored). A wrong V8 answer aborts the run; a program the engine cannot run yet is a ✗ with its first error line under the table, never a time. V8 is the only reference |
+| `pnpm run engine:bench` | `packages/tests/engine/bench.ts`: the bench programs (the engine-agnostic `ts` set in `packages/tests/bench/programs/`, the memory programs, and the JavaScript ones in `packages/tests/engine/bench/`; one list, `packages/tests/support/bench-programs.ts`) under Node (V8) and `jit` mode, each output checked against Node's, in alternating rounds of fresh processes: median and quartiles of wall time and of the paired ratio, peak RSS, and how many functions ran as native code; results in `packages/tests/engine/results/` (ignored). A wrong V8 answer aborts the run; a program the engine cannot run yet is a ✗ with its first error line under the table, never a time. V8 is the only reference |
 | `pnpm run engine:bench:zig` | `src/bench.zig`: the `packages/tests/engine/bench/` programs run by the engine inside one process, best of N, with no process or runtime start-up; prints the milliseconds and the templates compiled. `--mode=interp` measures the interpreter                                                                                                                                                                                                                                |
 
 | `pnpm run engine:bench:quickjs` | Identical JavaScript in interpreter mode, QuickJS and optional PrimJS, with pinned Node as output oracle; rotating samples, medians, quartiles and every raw sample |
+
+`engine:bench --runs=N` (10 by default) times N rounds after an untimed one. A round runs every
+program once under each engine, and the engine that goes first alternates, so a host that slows
+down during the recording does not favor one of them. The ratio is taken round by round. The
+`faster` column names an engine only when the interquartile ranges do not overlap, which needs
+five rounds. Another run of each program, with `STATOR_JIT_TRACE=1` and never timed, counts the
+functions the JIT compiled and the ones it left to the interpreter. The geomean at the end covers
+the programs both engines ran and the JIT compiled something of; the others are named under the
+table: a program with no native code in it measured the interpreter. The results file keeps every
+sample with its round, the trace records, the hashes of the engine, Node and every program, the
+environment overrides, versions, commit and load averages.
+
+The table below is older than these rounds: it is the best of five consecutive runs per engine,
+and `string-churn.ts` and `objects-retained.ts` run in the interpreter today.
 
 A measurement, not a claim: 2026-11-08, Apple M3 Max, macOS 27.0, Node v26.7.0, Zig 0.17.1,
 `stator-engine` ReleaseFast, best of 5, wall milliseconds from spawn to exit (startup included).
