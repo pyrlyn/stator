@@ -13,9 +13,7 @@ async function chain(start: number, length: number): Promise<number> {
 
 async function main(): Promise<void> {
   let total = 0;
-  // 200 rounds pass today and 300 already panic in the collector (plan/T76), which raises
-  // this to 600 when it lands.
-  for (let round = 0; round < 200; round += 1) {
+  for (let round = 0; round < 600; round += 1) {
     const results = await Promise.all([chain(round, 100), chain(round * 2, 100), chain(1, 100)]);
     for (const result of results) total += result;
   }

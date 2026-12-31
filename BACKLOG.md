@@ -20,11 +20,11 @@ A card another agent holds is listed so the inventory is complete. It is not a c
 
 | Source | P0 | P1 | P2 | P3 |
 | --- | ---: | ---: | ---: | ---: |
-| Open `plan/` cards (34) | 0 | 12 | 14 | 8 |
+| Open `plan/` cards (33) | 0 | 11 | 14 | 8 |
 | GitHub issues that are not those cards (12) | 1 | 6 | 5 | 0 |
 | Approved `roadmap.md` items not yet carded (4) | 0 | 0 | 4 | 0 |
 | Gaps seen in this review, no card yet (2) | 0 | 0 | 1 | 1 |
-| **Rows** | **1** | **18** | **24** | **9** |
+| **Rows** | **1** | **17** | **24** | **9** |
 
 `ideas.md` and Phase 8 are not in the counts. They are listed at the bottom as not scheduled.
 
@@ -61,7 +61,6 @@ Held by another agent unless the agent column is empty. Do not claim a held card
 | T64 | Pass every TypeScript 7 test | transpiler | Claude opus |
 | T70 | Interpreter faster than QuickJS and PrimJS | engine | Codex |
 | T73 | Warmed JIT faster than V8 on the corpus | engine | Claude fable |
-| T76 | Concurrent async chains drive a collector count below zero (`PANIC: collector: a count fell below zero` on `promises.ts`) | runtime | unclaimed |
 
 Source for each row: `plan/<id>/task.md`.
 
@@ -136,5 +135,5 @@ These are not tasks. They are here so a later reader does not promote them by ac
 
 - **Phase 8** stays gated on a named user. `roadmap.md`: do not build it speculatively.
 - **`ideas.md` transpiler notes** (native backend, more `tsc` gaps, printer aliases). Not approved.
-- **`ideas.md` engine notes** (2026-11-16): plain objects missing `Object.prototype` methods, frozen writes in sloppy mode, array methods staying bound, no typed arrays, computed `length`, holes, `__proto__` / `constructor`, JIT rejecting functions for missing opcodes. Not approved. The correctness panic in T76 is the carded collector bug; these are separate.
+- **`ideas.md` engine notes** (2026-11-16): plain objects missing `Object.prototype` methods, frozen writes in sloppy mode, array methods staying bound, no typed arrays, computed `length`, holes, `__proto__` / `constructor`, JIT rejecting functions for missing opcodes. Not approved.
 - **`gate.ts` TODOs** at lines 3381 and 6321 (iterator `return`/`throw`, iterator methods as values). They belong with T14.4, not as new cards.

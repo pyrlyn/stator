@@ -1536,13 +1536,16 @@ fn sweepZct() void {
     zct = keep;
 }
 
-/// Releases the dirty list's hold on objects this collection finalized.
+/// Releases the dirty list's hold on objects this collection finalized or swept. Both have let go
+/// of their references already: an always-dirty object left here would have them taken away again
+/// by the next `reconcile`, whose trace no longer reports the ones that died with it.
 fn compactDirty() void {
     var kept: usize = 0;
     for (dirty.slice()) |e| {
-        if (e.block.word & dead_bit != 0) {
+        if (e.block.word & (dead_bit | swept_bit) != 0) {
             e.block.word &= ~dirty_bit;
-            if (e.block.word & zct_bit == 0) rawFree(e.block);
+            // Trial deletion still holds a swept object that is not dead, and frees it.
+            if (e.block.word & (dead_bit | zct_bit) == dead_bit) rawFree(e.block);
         } else {
             dirty.items[kept] = e;
             kept += 1;

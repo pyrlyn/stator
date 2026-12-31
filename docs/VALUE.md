@@ -1014,6 +1014,13 @@ holds was one at each collection. And a candidate a root names now is alive with
 reaches, so it is dropped from the candidates unwalked (made black before the collector runs)
 and becomes one again at its unpinning.
 
+An object can lose its last reference while it is a candidate: the two closures over one
+environment die in one sweep, the first making the environment a candidate and the second taking
+its count to 0. The sweep releases its references at once and marks it swept, and trial deletion
+frees it at the next collection. A swept object leaves the dirty list in the same collection, like
+a finalized one. The always-dirty kinds (environments, async frames, generators) would stay on it
+otherwise, and the next reconciliation would release their references again (plan/T76).
+
 **Why masking is safe.** Only two word shapes reach it: a boxed value, whose payload is its low 48
 bits, and a raw pointer, whose top 16 bits are zero — `jsrt_init` asserts that against a real
 allocation and aborts on a platform where it does not hold (5-level paging, AArch64 TBI). A word
