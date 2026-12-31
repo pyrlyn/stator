@@ -1,6 +1,8 @@
 // `file:` URLs and paths, as `url.pathToFileURL` and `url.fileURLToPath` convert them
 // (Node v26.7.0 lib/internal/url.js). POSIX and Windows each follow that platform's rules.
-// Only what `node:module` and `import.meta.url` need; the `node:url` module is T11.6's.
+// Only what `node:url`, `node:module` and `import.meta.url` need. The path of a URL goes through
+// the URL parser's steps; its host is only lower-cased, so an internationalized name, an IPv4
+// shorthand, a percent-encoded host and a port or user (which Node refuses) are not normalized.
 
 import { bytesToUtf8, utf8ToBytes } from 'std/encoding';
 import { platform } from 'std/os';
@@ -15,9 +17,8 @@ function percentByte(byte: number): string {
   return `%${HEX.charAt(byte >> 4)}${HEX.charAt(byte & 15)}`;
 }
 
-/** `url.pathToFileURL(path).href` for an absolute POSIX path. */
-export function pathToFileHref(path: string): string {
-  let out = 'file://';
+function encodePath(path: string): string {
+  let out = '';
   for (const char of path) {
     const code = char.codePointAt(0) ?? 0;
     if (code > 126 || code < 32 || ENCODED.includes(char)) {
@@ -27,6 +28,84 @@ export function pathToFileHref(path: string): string {
     }
   }
   return out;
+}
+
+/** `url.pathToFileURL(path).href` for an absolute POSIX path. */
+export function pathToFileHref(path: string): string {
+  return `file://${encodePath(path)}`;
+}
+
+/** What `path.win32.resolve` tells apart in a path whose separators are all `/`. */
+interface WindowsPath {
+  /** `C:`, `//server/share`, or '' for a path without either. */
+  readonly device: string;
+  readonly rooted: boolean;
+  readonly tail: string;
+}
+
+function windowsParts(path: string): WindowsPath {
+  if (isDriveLetter(path.slice(0, 2))) {
+    return { device: path.slice(0, 2), rooted: path.charAt(2) === '/', tail: path.slice(2) };
+  }
+  if (!path.startsWith('/')) return { device: '', rooted: false, tail: path };
+  if (path.startsWith('//')) {
+    const named = path.split('/').filter((segment) => segment !== '');
+    const server = named[0] ?? '';
+    const share = named[1] ?? '';
+    // Three slashes name no server, and a server without a share is an ordinary folder.
+    if (path.charAt(2) !== '/' && share !== '') {
+      const device = server === '.' || server === '?' ? `//${server}` : `//${server}/${share}`;
+      const rest = named.slice(device === `//${server}` ? 1 : 2).join('/');
+      return { device, rooted: true, tail: path.endsWith('/') ? `${rest}/` : rest };
+    }
+  }
+  return { device: '', rooted: true, tail: path };
+}
+
+/** `path.win32.resolve(path)` with `/` for every separator. `cwd` stands in for the per-drive
+ * working directory Windows keeps: `C:x` starts at the root of `C:` when `cwd` is elsewhere. */
+function windowsResolve(path: string, cwd: string): string {
+  const { device, rooted, tail } = windowsParts(path);
+  let base = '';
+  let root = device;
+  if (device === '' || !rooted) {
+    const current = windowsParts(cwd.split('\\').join('/'));
+    if (device === '') root = current.device;
+    if (!rooted && root.toLowerCase() === current.device.toLowerCase()) base = current.tail;
+  }
+  const kept: string[] = [];
+  for (const segment of `${base}/${tail}`.split('/')) {
+    if (segment === '..') kept.pop();
+    else if (segment !== '' && segment !== '.') kept.push(segment);
+  }
+  return `${root}/${kept.join('/')}`;
+}
+
+/** `url.pathToFileURL(path).href` on Windows: a drive path resolved against `cwd`, or a UNC path,
+ * whose server becomes the host. */
+export function windowsPathToFileHref(path: string, cwd: string): string {
+  const slashed = path.split('\\').join('/');
+  // Two backslashes make a UNC path as it stands; the URL parser drops its dot segments.
+  let resolved = path.startsWith('\\\\') ? slashed : windowsResolve(slashed, cwd);
+  if (!resolved.startsWith('//')) {
+    if (slashed.endsWith('/') && !resolved.endsWith('/')) resolved += '/';
+    return `file://${normalizePath(encodePath(resolved))}`;
+  }
+  const start = resolved.startsWith('//?/UNC/') ? '//?/UNC/'.length : '//'.length;
+  const end = resolved.indexOf('/', start);
+  if (end === -1 || end === 2) {
+    const reason = end === 2 ? 'Empty UNC servername' : 'Missing UNC resource path';
+    const received = resolved.split('/').join('\\\\');
+    throw new NodeError(
+      'TypeError',
+      'ERR_INVALID_ARG_VALUE',
+      `The argument 'path' ${reason}. Received '${received}'`,
+    );
+  }
+  // `\\?\C:\x` is a drive path under the longer length limit, not a server named `?`.
+  const server = resolved.slice(start, end).toLowerCase();
+  const host = server === '?' || server === 'localhost' ? '' : server;
+  return `file://${host}${normalizePath(encodePath(resolved.slice(end)))}`;
 }
 
 function hexValue(char: string): number {
@@ -57,7 +136,23 @@ function withoutQueryOrFragment(href: string): string {
   return href.slice(0, end);
 }
 
-function fileParts(href: string): { host: string; path: string } {
+/** What the URL parser drops before it reads anything: controls and spaces at both ends, and
+ * every tab and newline. */
+function trimUrl(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) <= 32) start += 1;
+  while (end > start && text.charCodeAt(end - 1) <= 32) end -= 1;
+  let out = '';
+  for (const char of text.slice(start, end)) {
+    if (char !== '\t' && char !== '\n' && char !== '\r') out += char;
+  }
+  return out;
+}
+
+/** The host and the path of a `file:` URL, `localhost` being no host. */
+function fileParts(url: string): { host: string; path: string } {
+  const href = trimUrl(url);
   const scheme = schemePrefix(href);
   if (scheme === undefined) {
     throw new NodeError('TypeError', 'ERR_INVALID_URL', 'Invalid URL');
@@ -65,15 +160,18 @@ function fileParts(href: string): { host: string; path: string } {
   if (scheme !== 'file') {
     throw new NodeError('TypeError', 'ERR_INVALID_URL_SCHEME', 'The URL must be of scheme file');
   }
-  const cut = withoutQueryOrFragment(href);
-  const after =
-    cut.slice(0, 7).toLowerCase() === 'file://'
-      ? cut.slice('file://'.length)
-      : cut.slice('file:'.length);
-  const slash = after.indexOf('/');
+  // A backslash separates like a slash. Without two of them there is no host, and a path that
+  // does not start with one starts at the root, there being no base URL.
+  const after = withoutQueryOrFragment(href).slice('file:'.length).split('\\').join('/');
+  if (!after.startsWith('//')) return { host: '', path: normalizePath(after) };
+  const slash = after.indexOf('/', 2);
+  const host = (slash === -1 ? after.slice(2) : after.slice(2, slash)).toLowerCase();
+  // `file://C:/x`: a drive where the host would be is the first segment of the path.
+  if (isDriveLetter(host.replace('|', ':')))
+    return { host: '', path: normalizePath(after.slice(2)) };
   return {
-    host: slash === -1 ? after : after.slice(0, slash),
-    path: slash === -1 ? '' : removeDotSegments(after.slice(slash)),
+    host: host === 'localhost' ? '' : host,
+    path: normalizePath(slash === -1 ? '' : after.slice(slash)),
   };
 }
 
@@ -84,10 +182,11 @@ function isDriveLetter(segment: string): boolean {
   return letter >= 97 && letter <= 122;
 }
 
-/** Drops `.` and `..` segments the way the URL parser does (`%2e` counts as a dot), so
- * `file:///a/b/../c` is `/a/c`. A dot segment at the end leaves a trailing slash. */
-function removeDotSegments(path: string): string {
-  const segments = path.slice(1).split('/');
+/** The path as the URL parser leaves it. `.` and `..` segments go (`%2e` counts as a dot), so
+ * `file:///a/b/../c` is `/a/c`; a dot segment at the end leaves a trailing slash. A first segment
+ * `C|` is the drive `C:`. */
+function normalizePath(path: string): string {
+  const segments = (path.startsWith('/') ? path.slice(1) : path).split('/');
   const kept: string[] = [];
   for (let i = 0; i < segments.length; i += 1) {
     const segment = segments[i] ?? '';
@@ -99,7 +198,8 @@ function removeDotSegments(path: string): string {
     } else if (lower === '.' || lower === '%2e') {
       if (last) kept.push('');
     } else {
-      kept.push(segment);
+      const drive = segment.replace('|', ':');
+      kept.push(kept.length === 0 && isDriveLetter(drive) ? drive : segment);
     }
   }
   return `/${kept.join('/')}`;
@@ -119,7 +219,7 @@ function encodedSlash(path: string, backslash: boolean): boolean {
   return false;
 }
 
-/** A Windows `file:` URL: a drive path, or a UNC path when the host is not localhost. */
+/** A Windows `file:` URL: a drive path, or a UNC path when there is a host. */
 function windowsFilePath(host: string, path: string): string {
   if (encodedSlash(path, true)) {
     throw new NodeError(
@@ -129,9 +229,7 @@ function windowsFilePath(host: string, path: string): string {
     );
   }
   const decoded = decodePercentPath(path.split('/').join('\\'));
-  if (host !== '' && host.toLowerCase() !== 'localhost') {
-    return `\\\\${host.toLowerCase()}${decoded}`;
-  }
+  if (host !== '') return `\\\\${host}${decoded}`;
   const letter = decoded.charCodeAt(1) | 32;
   if (letter < 97 || letter > 122 || decoded.charAt(2) !== ':') {
     throw new NodeError('TypeError', 'ERR_INVALID_FILE_URL_PATH', 'File URL path must be absolute');
@@ -139,11 +237,12 @@ function windowsFilePath(host: string, path: string): string {
   return decoded.slice(1);
 }
 
-/** `url.fileURLToPath(href)` for a `file:` URL, on the host platform. */
-export function fileHrefToPath(href: string): string {
+/** `url.fileURLToPath(href)` for a `file:` URL, by the host platform's rules unless `windows`
+ * chooses them, as Node's option of that name does. */
+export function fileHrefToPath(href: string, windows: boolean = platform() === 'win32'): string {
   const { host, path } = fileParts(href);
-  if (platform() === 'win32') return windowsFilePath(host, path);
-  if (host !== '' && host.toLowerCase() !== 'localhost') {
+  if (windows) return windowsFilePath(host, path);
+  if (host !== '') {
     throw new NodeError(
       'TypeError',
       'ERR_INVALID_FILE_URL_HOST',
@@ -157,10 +256,16 @@ export function fileHrefToPath(href: string): string {
       'File URL path must not include encoded / characters',
     );
   }
-  const decoded = decodePercentPath(path);
-  return decoded === '' ? '/' : decoded;
+  return decodePercentPath(path);
 }
 
+function malformed(): Error {
+  const error = new Error('URI malformed');
+  error.name = 'URIError';
+  return error;
+}
+
+/** `decodeURIComponent`, except that a lone surrogate is U+FFFD, as the URL parser makes it. */
 function decodePercentPath(path: string): string {
   const bytes: number[] = [];
   let at = 0;
@@ -168,11 +273,7 @@ function decodePercentPath(path: string): string {
     if (path.charAt(at) === '%') {
       const high = hexValue(path.charAt(at + 1));
       const low = high === -1 ? -1 : hexValue(path.charAt(at + 2));
-      if (low === -1) {
-        const error = new Error('URI malformed');
-        error.name = 'URIError';
-        throw error;
-      }
+      if (low === -1) throw malformed();
       bytes.push(high * 16 + low);
       at += 3;
       continue;
@@ -183,5 +284,10 @@ function decodePercentPath(path: string): string {
     for (const byte of utf8ToBytes(path.slice(at, at + width))) bytes.push(byte);
     at += width;
   }
-  return bytesToUtf8(new Uint8Array(bytes));
+  // Decoding replaces what is not UTF-8, so only bytes that were come back unchanged.
+  const text = bytesToUtf8(new Uint8Array(bytes));
+  const again = utf8ToBytes(text);
+  if (again.length !== bytes.length) throw malformed();
+  for (let i = 0; i < bytes.length; i += 1) if (again[i] !== bytes[i]) throw malformed();
+  return text;
 }

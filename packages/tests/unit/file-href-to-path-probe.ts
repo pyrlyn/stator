@@ -23,8 +23,8 @@ const { fileHrefToPath } = await import(
 );
 
 /** Cases that already matched Node, the six that #335 names, and `.` / `..` segments (plain
- * and percent-encoded) that the URL parser removes. The `file:/` single-slash form is not in
- * scope. */
+ * and percent-encoded) that the URL parser removes, then what else the parser rewrites (#539).
+ * Each is compared under the POSIX and the Windows rules, whatever the host. */
 const CASES: readonly string[] = [
   'file:///a%2Fb',
   'file:///a%2fb',
@@ -96,6 +96,55 @@ const CASES: readonly string[] = [
   'file:///C:/../x',
   'file:///C:/a/../../x',
   'file:///a..b/.c/..d',
+  'file:///a\\b',
+  'file:///a\\..\\b',
+  'file:\\\\\\a',
+  'file:\\\\\\C:\\a',
+  'file:\\\\host\\a',
+  'file:\\a',
+  'file:///a\tb',
+  'file:///a\nb',
+  'file:///a\r\nb',
+  '\tfi\nle:///a',
+  ' file:///a',
+  'file:///a ',
+  ' \n\u0000file:///a b\u001f ',
+  'file:///a%20 ',
+  '\u00a0file:///a',
+  'file:a',
+  'file:a/../../b',
+  'file:/a',
+  'file:C:/a',
+  'file:C:\\a',
+  'file:',
+  'file:..',
+  'file:?q',
+  'file:#f',
+  'file:///%C3',
+  'file:///%C3/a',
+  'file:///%C3é',
+  'file:///%ff',
+  'file:///%C0%AF',
+  'file:///%ED%A0%80',
+  'file:///%F0%9F%98',
+  'file:///%F0%9F%98%80',
+  'file:///%EF%BF%BD',
+  'file:///%EF%BB%BFa',
+  'file:///\ud800',
+  'file:///C:/%C3',
+  'file:///C:/a%5cb',
+  'file:///C:/a b',
+  'file:///C|/a',
+  'file:///C|',
+  'file:///C|/../..',
+  'file:///./C|/a',
+  'file:///a/C|/b',
+  'file:///C%7C/a',
+  'file://C:/a',
+  'file://C|/a',
+  'file://c:',
+  'file:////C:/a',
+  'file:////host/a',
 ];
 
 interface Result {
@@ -126,15 +175,22 @@ function probe(fn: (href: string) => string, href: string): Result {
 
 const mismatches: string[] = [];
 for (const href of CASES) {
-  const ours = probe(fileHrefToPath as (href: string) => string, href);
-  const node = probe(fileURLToPath, href);
-  if (JSON.stringify(ours) !== JSON.stringify(node)) {
-    mismatches.push(`${href}\n  ours ${JSON.stringify(ours)}\n  node ${JSON.stringify(node)}`);
+  for (const windows of [undefined, false, true]) {
+    const ours = probe((text) => fileHrefToPath(text, windows), href);
+    const node = probe((text) => fileURLToPath(text, { windows }), href);
+    if (JSON.stringify(ours) !== JSON.stringify(node)) {
+      const rules = windows === undefined ? 'host' : windows ? 'windows' : 'posix';
+      mismatches.push(
+        `${JSON.stringify(href)} (${rules} rules)\n  ours ${JSON.stringify(ours)}\n  node ${JSON.stringify(node)}`,
+      );
+    }
   }
 }
 
 if (mismatches.length !== 0) {
-  console.error(`${mismatches.length} of ${CASES.length} cases differ:\n${mismatches.join('\n')}`);
+  console.error(
+    `${mismatches.length} of ${CASES.length * 3} answers differ:\n${mismatches.join('\n')}`,
+  );
   process.exit(1);
 }
 
