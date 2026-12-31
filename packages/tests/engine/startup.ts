@@ -1,11 +1,10 @@
 /* Startup and compilation are independent: trace I/O never supplies cold process timings. */
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { arch, cpus, loadavg, platform, release } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { engineBinary, REPO } from './binary.ts';
 import { compilationCorpus, parseCompilation } from './compile-protocol.ts';
+import { benchEnv as env, runInfo, sha256 } from './run-info.ts';
 import { percentile } from './steady-protocol.ts';
 import { nodePath } from '../support/node-path.ts';
 import { timedRun } from '../support/timed-run.ts';
@@ -25,43 +24,15 @@ const out = join(
   `startup-${new Date().toISOString().replace(/[:.]/g, '-')}`,
 );
 mkdirSync(out, { recursive: true });
-const env = {
-  ...process.env,
-  NODE_OPTIONS: '',
-  STATOR_JIT_TRACE: '0',
-  JSRT_GC_TRACE: '0',
-  JSRT_GC_VERIFY: '0',
-  JSRT_GC_STRESS: '0',
-};
-const version = (command: string, args: readonly string[]): string =>
-  execFileSync(command, args, { cwd: REPO, env, encoding: 'utf8' }).trim();
-const hash = (path: string): string =>
-  createHash('sha256').update(readFileSync(path)).digest('hex');
 const metadata = {
-  commit: version('git', ['rev-parse', 'HEAD']),
-  dirty: version('git', ['status', '--short']),
-  cpu: cpus()[0]?.model ?? 'unknown',
-  platform: platform(),
-  os: release(),
-  arch: arch(),
-  node: version(node, ['--version']),
-  v8: version(node, ['-p', 'process.versions.v8']),
-  zig: version('zig', ['version']),
+  ...runInfo(),
   rounds,
-  loadBefore: loadavg(),
   engine: {
     path: engine,
-    hash: hash(engine),
+    hash: sha256(engine),
     build: process.env['STATOR_ENGINE'] ? 'external (verify separately)' : 'ReleaseFast',
   },
-  before: before ? { path: before, hash: hash(before) } : null,
-  envOverrides: {
-    NODE_OPTIONS: '',
-    STATOR_JIT_TRACE: '0',
-    JSRT_GC_TRACE: '0',
-    JSRT_GC_VERIFY: '0',
-    JSRT_GC_STRESS: '0',
-  },
+  before: before ? { path: before, hash: sha256(before) } : null,
 };
 interface Tool {
   readonly name: string;
@@ -143,7 +114,7 @@ for (const width of [0, 8, 64]) {
           round,
           command: tool.command,
           args,
-          sourceHash: hash(args.at(-1) ?? path),
+          sourceHash: sha256(args.at(-1) ?? path),
           ...result,
           stages,
         });
