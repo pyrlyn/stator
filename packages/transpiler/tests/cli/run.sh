@@ -35,4 +35,15 @@ dir=$here/fixtures/missing-extends
 out=$("$STATOR_TRANSPILER" check -p "$dir" 2>&1 || true)
 expect_lines missing-extends "$out" "$dir/.cli-expect"
 
+# The output needs these names, so `noEmit` leaves only the class: .cli-expect is what tsc 7.1.2 prints.
+dir=$here/fixtures/commonjs-reserved-names
+for flags in "" --noEmit; do
+	out=$(cd "$dir" && "$STATOR_TRANSPILER" check $flags 2>&1 || true)
+	expect=$(if [ -n "$flags" ]; then grep TS2725 "$dir/.cli-expect"; else cat "$dir/.cli-expect"; fi)
+	diff -u <(sort <<<"$expect") <(grep "error TS" <<<"$out" | sort) || {
+		echo "fixture commonjs-reserved-names: wrong errors with '$flags'" >&2
+		exit 1
+	}
+done
+
 echo "cli fixtures: ok"

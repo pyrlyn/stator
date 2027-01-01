@@ -950,15 +950,30 @@ pub const Binder = struct {
             .interface, .type_alias => return false,
             else => return true,
         };
-        for (stmts) |s| {
-            switch (s.data) {
-                .import_decl => {},
-                .import_equals => if (s.mods.@"export") return true,
-                .export_decl => |x| if (exportsValue(x, depth)) return true,
-                else => if (isInstantiated(s, depth)) return true,
-            }
-        }
+        for (stmts) |s| if (addsValue(s, depth)) return true;
         return false;
+    }
+
+    fn addsValue(s: *Node, depth: u32) bool {
+        return switch (s.data) {
+            .import_decl => false,
+            .import_equals => s.mods.@"export",
+            .export_decl => |x| exportsValue(x, depth),
+            else => isInstantiated(s, depth),
+        };
+    }
+
+    /// Whether all there is to a namespace at run time is a `const enum`, which tsc tells apart.
+    pub fn isConstEnumOnly(n: *Node) bool {
+        switch (n.data) {
+            .enum_decl => return n.mods.@"const",
+            .module_decl => |x| return if (x.body) |b| isConstEnumOnly(b) else false,
+            .module_block => |x| {
+                for (x.stmts) |s| if (addsValue(s, 0) and !isConstEnumOnly(s)) return false;
+                return true;
+            },
+            else => return false,
+        }
     }
 
     fn exportsValue(x: *ast.ExportDecl, depth: u32) bool {

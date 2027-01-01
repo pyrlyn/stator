@@ -1,0 +1,12 @@
+{
+	"compilerOptions": {
+		"strict": true,
+		"target": "es2022",
+		"module": "commonjs",
+		"moduleResolution": "bundler",
+		"lib": ["es2022"],
+		"types": [],
+		"outDir": "out"
+	},
+	"files": ["functions.ts", "variables.ts", "namespaces.ts", "imports.ts", "marker.ts", "script.ts", "esm.mts"]
+}

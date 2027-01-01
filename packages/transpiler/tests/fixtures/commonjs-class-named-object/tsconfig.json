@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"target":"es2022","module":"commonjs","moduleResolution":"bundler","lib":["es2022"],"noEmit":true,"types":[]},"files":["a.ts","b.cts","c.mts"]}

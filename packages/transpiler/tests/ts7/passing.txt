@@ -487,6 +487,7 @@ compiler/chainedFilterPredicateInference
 compiler/chainedImportAlias
 compiler/chainedSpecializationToObjectTypeLiteral
 compiler/checkDestructuringShorthandAssigment
+compiler/checkForObjectTooStrict(target=es2015)
 compiler/checkIndexConstraintOfJavascriptClassExpression
 compiler/checkInfiniteExpansionTermination
 compiler/checkInfiniteExpansionTermination2
@@ -658,15 +659,22 @@ compiler/collisionCodeGenModuleWithModuleChildren
 compiler/collisionCodeGenModuleWithModuleReopening
 compiler/collisionCodeGenModuleWithPrivateMember
 compiler/collisionCodeGenModuleWithUnicodeNames
+compiler/collisionExportsRequireAndAlias
 compiler/collisionExportsRequireAndAmbientClass
 compiler/collisionExportsRequireAndAmbientEnum
 compiler/collisionExportsRequireAndAmbientFunction
 compiler/collisionExportsRequireAndAmbientFunctionInGlobalFile
 compiler/collisionExportsRequireAndAmbientModule
 compiler/collisionExportsRequireAndAmbientVar
+compiler/collisionExportsRequireAndClass
+compiler/collisionExportsRequireAndEnum
+compiler/collisionExportsRequireAndFunction
 compiler/collisionExportsRequireAndFunctionInGlobalFile
+compiler/collisionExportsRequireAndInternalModuleAlias
 compiler/collisionExportsRequireAndInternalModuleAliasInGlobalFile
+compiler/collisionExportsRequireAndModule
 compiler/collisionExportsRequireAndUninstantiatedModule
+compiler/collisionExportsRequireAndVar
 compiler/collisionRestParameterArrowFunctions
 compiler/collisionRestParameterClassConstructor
 compiler/collisionRestParameterClassMethod
@@ -1971,6 +1979,8 @@ compiler/es5-asyncFunctionSwitchStatements(target=es2015)
 compiler/es5-asyncFunctionWhileStatements(target=es2015)
 compiler/es5-commonjs(target=es2015)
 compiler/es5-commonjs2(target=es2015)
+compiler/es5-commonjs3(target=es2015)
+compiler/es5-commonjs4(target=es2015)
 compiler/es5-commonjs5(target=es2015)
 compiler/es5-commonjs6(target=es2015)
 compiler/es5-commonjs7(target=es2015)
@@ -2970,6 +2980,7 @@ compiler/instanceOfInExternalModules
 compiler/instanceSubtypeCheck1
 compiler/instanceSubtypeCheck2
 compiler/instanceofNarrowReadonlyArray
+compiler/instanceofOperator(target=es2015)
 compiler/instanceofTypeAliasToGenericClass
 compiler/instanceofWithPrimitiveUnion
 compiler/instanceofWithStructurallyIdenticalTypes
@@ -3173,6 +3184,7 @@ compiler/jsEmitIntersectionProperty
 compiler/jsEnumFunctionLocalNoCrash
 compiler/jsEnumTagOnObjectFrozen
 compiler/jsExpandoAssignmentElementAccess
+compiler/jsExpandoObjectDefineProperty
 compiler/jsFileAlternativeUseOfOverloadTag
 compiler/jsFileClassPropertyInitalizationInObjectLiteral
 compiler/jsFileClassPropertyType
@@ -3639,8 +3651,10 @@ compiler/moduleResolutionWithModule(module=nodenext,moduleresolution=node16)
 compiler/moduleResolutionWithModule(module=nodenext,moduleresolution=nodenext)
 compiler/moduleResolutionWithRequire
 compiler/moduleResolutionWithRequireAndImport
+compiler/moduleResolutionWithSymlinks
 compiler/moduleResolutionWithSymlinks_notInNodeModules
 compiler/moduleResolutionWithSymlinks_referenceTypes
+compiler/moduleResolutionWithSymlinks_withOutDir
 compiler/moduleResolution_automaticTypeDirectiveNames
 compiler/moduleResolution_explicitNodeModulesImport_implicitAny
 compiler/moduleResolution_noLeadingDot
@@ -4027,6 +4041,7 @@ compiler/objectLiteralWithNumericPropertyName
 compiler/objectLiteralWithSemicolons4
 compiler/objectLiteralsAgainstUnionsOfArrays01
 compiler/objectMembersOnTypes
+compiler/objectNameCollisionCommonJS(module=commonjs)
 compiler/objectNameCollisionCommonJS(module=esnext)
 compiler/objectPropertyAsClass
 compiler/objectRestBindingContextualInference
@@ -4874,6 +4889,7 @@ compiler/targetTypeCalls
 compiler/targetTypeCastTest
 compiler/targetTypeObjectLiteral
 compiler/targetTypeObjectLiteralToAny
+compiler/targetTypeTest1
 compiler/targetTypeTest2
 compiler/targetTypeTest3
 compiler/targetTypeVoidFunc
@@ -7122,10 +7138,12 @@ conformance/exportAssignmentTopLevelEnumdule
 conformance/exportAssignmentTopLevelFundule
 conformance/exportAssignmentTopLevelIdentifier
 conformance/exportBinding
+conformance/exportClassNameWithObjectCommonJS(target=es2015)
 conformance/exportCodeGen
 conformance/exportDeclaration_moduleSpecifier-isolatedModules
 conformance/exportDeclaration_value
 conformance/exportDeclaredModule
+conformance/exportDefaultClassNameWithObject(target=es2015)
 conformance/exportDefaultClassWithStaticPropertyAssignmentsInES6
 conformance/exportDefaultExpressionComments
 conformance/exportDefaultInJsFile01(target=es2015)
@@ -7961,6 +7979,10 @@ conformance/nodeModulesAllowJsExportlessJsModuleDetectionAuto(module=node16)
 conformance/nodeModulesAllowJsExportlessJsModuleDetectionAuto(module=node18)
 conformance/nodeModulesAllowJsExportlessJsModuleDetectionAuto(module=node20)
 conformance/nodeModulesAllowJsExportlessJsModuleDetectionAuto(module=nodenext)
+conformance/nodeModulesAllowJsGeneratedNameCollisions(module=node16)
+conformance/nodeModulesAllowJsGeneratedNameCollisions(module=node18)
+conformance/nodeModulesAllowJsGeneratedNameCollisions(module=node20)
+conformance/nodeModulesAllowJsGeneratedNameCollisions(module=nodenext)
 conformance/nodeModulesAllowJsImportHelpersCollisions1(module=node16)
 conformance/nodeModulesAllowJsImportHelpersCollisions1(module=node18)
 conformance/nodeModulesAllowJsImportHelpersCollisions1(module=node20)
@@ -8014,6 +8036,10 @@ conformance/nodeModulesExportsSpecifierGenerationPattern(module=node16)
 conformance/nodeModulesExportsSpecifierGenerationPattern(module=node18)
 conformance/nodeModulesExportsSpecifierGenerationPattern(module=node20)
 conformance/nodeModulesExportsSpecifierGenerationPattern(module=nodenext)
+conformance/nodeModulesGeneratedNameCollisions(module=node16)
+conformance/nodeModulesGeneratedNameCollisions(module=node18)
+conformance/nodeModulesGeneratedNameCollisions(module=node20)
+conformance/nodeModulesGeneratedNameCollisions(module=nodenext)
 conformance/nodeModulesImportAssignments(module=node16)
 conformance/nodeModulesImportAssignments(module=node18)
 conformance/nodeModulesImportAssignments(module=node20)
@@ -9794,6 +9820,7 @@ conformance/typeFromPropertyAssignment9
 conformance/typeFromPropertyAssignment9_1
 conformance/typeFromPropertyAssignmentOutOfOrder(target=es2015)
 conformance/typeFromPropertyAssignmentWithExport
+conformance/typeFromPrototypeAssignment4
 conformance/typeGuardEnums
 conformance/typeGuardFunction
 conformance/typeGuardFunctionGenerics
