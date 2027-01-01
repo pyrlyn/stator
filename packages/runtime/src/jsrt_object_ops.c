@@ -774,6 +774,20 @@ jsrt_value jsrt_object_get_own_property_descriptor(jsrt_value obj, jsrt_value ke
   return desc;
 }
 
+jsrt_value jsrt_object_property_is_enumerable(jsrt_value obj, jsrt_value key) {
+  const jsrt_value name = jsrt_to_string(key);
+  if (jsrt_pending()) return JSRT_UNDEFINED;
+  if (object_reflect_target(obj)) {
+    const jsrt_value desc = jsrt_object_get_own_property_descriptor(obj, name);
+    return desc == JSRT_UNDEFINED ? JSRT_FALSE : jsrt_get_prop(desc, "enumerable", NULL);
+  }
+  /* A function or a string: the keys the layout answers itself are the non-enumerable ones. */
+  char *k = jsrt_shape_key_ephemeral(name);
+  const bool hidden = strcmp(k, "length") == 0 || strcmp(k, "name") == 0 || strcmp(k, "prototype") == 0;
+  free(k);
+  return jsrt_bool(!hidden && jsrt_has_prop_value(obj, name));
+}
+
 jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj) {
   if (!object_reflect_target(obj)) {
     return JSRT_UNDEFINED;
@@ -800,11 +814,12 @@ jsrt_value jsrt_object_get_prototype_of(jsrt_value v) {
     return JSRT_UNDEFINED;
   }
   if (jsrt_is_dynobj(v)) {
-    const jsrt_value p = ((JSRTDynObject *)jsrt_ptr(v))->proto;
-    return p == 0 ? JSRT_NULL : p;
-  }
-  if (jsrt_is(v, JSRT_TAG_OBJECT) && jsrt_as_object(v)->cls == &jsrt_class_null_proto) {
-    return JSRT_NULL;
+    const JSRTDynObject *o = (const JSRTDynObject *)jsrt_ptr(v);
+    if (o->proto != 0) {
+      return o->proto;
+    }
+    const jsrt_value root = jsrt_builtin_proto("Object");
+    return o->cls == &jsrt_class_null_proto || v == root ? JSRT_NULL : root;
   }
   if (jsrt_is(v, JSRT_TAG_ARRAY)) {
     return jsrt_builtin_proto("Array");
@@ -829,6 +844,10 @@ jsrt_value jsrt_object_set_prototype_of(jsrt_value obj, jsrt_value proto) {
                      "Object.setPrototypeOf is not supported on this object");
     return JSRT_UNDEFINED;
   }
-  ((JSRTDynObject *)jsrt_ptr(obj))->proto = proto == JSRT_NULL ? 0 : proto;
+  JSRTDynObject *o = (JSRTDynObject *)jsrt_ptr(obj);
+  /* Only the descriptor tells a chain that ends in `null` from one that ends at Object.prototype. */
+  o->cls = proto == JSRT_NULL ? &jsrt_class_null_proto : &jsrt_class_dynamic;
+  jsrt_gc_write(o);
+  o->proto = proto == JSRT_NULL ? 0 : proto;
   return obj;
 }

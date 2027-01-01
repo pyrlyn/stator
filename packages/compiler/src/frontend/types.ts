@@ -1756,10 +1756,27 @@ export function isFunctionValueMember(
   return !declaredOnlyInDeclarationFiles(checker.getPropertyOfType(type, name));
 }
 
+/** Whether `property` is the lib `Object` interface's own: what the checker lends every object. */
+function isObjectPrototypeMember(property: ts.Symbol): boolean {
+  const declarations = property.declarations ?? [];
+  return (
+    declarations.length > 0 &&
+    declarations.every(
+      (d) =>
+        ts.isInterfaceDeclaration(d.parent) &&
+        d.parent.name.text === 'Object' &&
+        d.getSourceFile().isDeclarationFile,
+    )
+  );
+}
+
 /** A member the receiver's fixed layout does not declare -- `host.configFileName` on an object
  * literal's type, `c.extra` on a class instance. Only a `js`-mode program reaches the lowering with
  * one (in `ts` mode it is the checker's TS2339): the write grows the object's overflow table and
  * the read answers from it, or `undefined`, through the shape-table entries (docs/VALUE.md §4.24).
+ * A name only `Object.prototype` declares (`c.hasOwnProperty`) is one too: no layout has a slot for
+ * it, and the same entries answer it (docs/VALUE.md §4.27). `constructor` is not, because a class
+ * instance's answer is its class object, which those entries do not reach (STA4105).
  * A module namespace is no object at run time, so its absent export is no such member. */
 export function isUndeclaredMember(
   receiver: ts.Expression,
@@ -1768,11 +1785,11 @@ export function isUndeclaredMember(
 ): boolean {
   const type = checker.getTypeAtLocation(receiver);
   const shape = tsTypeToHType(type, checker);
-  return (
-    shape.kind === 'object' &&
-    shape.namespace !== true &&
-    checker.getPropertyOfType(type, name) === undefined
-  );
+  if (shape.kind !== 'object' || shape.namespace === true) {
+    return false;
+  }
+  const property = checker.getPropertyOfType(type, name);
+  return property === undefined || (name !== 'constructor' && isObjectPrototypeMember(property));
 }
 
 /** Whether `expr` READS a member its receiver's layout does not declare (isUndeclaredMember). */

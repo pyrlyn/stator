@@ -608,7 +608,8 @@ static jsrt_value inherited_accessor(jsrt_value obj, const char *key) {
   return 0;
 }
 
-jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
+/* The lookup every layout answers itself; `jsrt_get_prop` adds the methods of Object.prototype. */
+static jsrt_value layout_get(jsrt_value obj, const char *key, JSRTIC *ic) {
   if (jsrt_is_nullish(obj)) {
     char message[256];
     snprintf(message, sizeof message, "Cannot read properties of %s (reading '%s')",
@@ -777,6 +778,24 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
     ic->offset = hit->offset;
   }
   return accessor_read((*o.slots)[hit->offset], obj);
+}
+
+/* `key` as an own property, a class member or a member of a dynamic object's prototype chain. */
+static bool has_chain_prop(jsrt_value obj, const char *key) {
+  jsrt_value inherited = JSRT_UNDEFINED;
+  return jsrt_has_prop(obj, key) || (jsrt_is_dynobj(obj) && inherited_get(obj, key, obj, &inherited));
+}
+
+jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
+  const jsrt_value value = layout_get(obj, key, ic);
+  jsrt_value method = JSRT_UNDEFINED;
+  /* Object.prototype ends the chain, so its methods answer last. A property that is there and
+   * holds `undefined` shadows them. */
+  if (value == JSRT_UNDEFINED && !jsrt_pending() && jsrt_object_proto_member(obj, key, &method) &&
+      !has_chain_prop(obj, key)) {
+    return method;
+  }
+  return value;
 }
 
 /* `key`'s index in a class's method table, or -1. */
@@ -996,12 +1015,10 @@ bool jsrt_in(jsrt_value key, jsrt_value obj) {
     jsrt_throw_error(&jsrt_class_type_error, message);
     return false;
   }
-  bool answer = jsrt_has_prop(obj, k);
-  /* Only `in` follows a dynamic prototype chain on a miss: `'get' in new F()` is true when `F.prototype.get` is (§10.1.7.1 OrdinaryHasProperty). */
+  /* Only `in` follows a dynamic prototype chain on a miss: `'get' in new F()` is true when
+   * `F.prototype.get` is (§10.1.7.1 OrdinaryHasProperty). */
   jsrt_value inherited = JSRT_UNDEFINED;
-  if (!answer && jsrt_is_dynobj(obj)) {
-    answer = inherited_get(obj, k, obj, &inherited);
-  }
+  const bool answer = has_chain_prop(obj, k) || jsrt_object_proto_member(obj, k, &inherited);
   free(k);
   return answer;
 }
