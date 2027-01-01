@@ -583,7 +583,7 @@ bool jsrt_key_is_array_index(const char *key, uint32_t *value);
  * array-index keys first in ascending numeric order, then the remaining keys in insertion
  * (key_order) sequence. `#private` slots are not properties and are already filtered out, so
  * `*count_out` is the visible key count. The returned slot array is malloc-owned by the caller. */
-uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out);
+uint32_t *jsrt_fixed_key_order(const JSRTObject *object, uint32_t *count_out);
 /* The name slot `slot` of a fixed layout is visible under as an own property: the field's name,
  * an object literal method's name for its hidden `#method:` slot, or NULL for a slot that is
  * storage only (a `#private` field, a class method's closure). */
@@ -941,23 +941,32 @@ const JSRTClass *jsrt_error_class(const char *name);
 /* `new <cls>(message)`. `message` is already a value because the caller may have one that is not a
  * C string; jsrt_throw_error is the convenience for the runtime's own literal messages. */
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message);
-/* `super(message)` on a user class extending a builtin error: initialize `name`/`message` on an
- * instance the subclass constructor already allocated. `name` is the receiver's class spelling. */
-jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message);
+/* `super(message, options)` on a user class extending a builtin error: initialize the three error
+ * slots, which lead its layout too, on an instance the subclass constructor already allocated. */
+jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message, jsrt_value options);
+/* The `name` an error inherits from its builtin class's prototype, one string per class: a slot
+ * that holds another string was written, which is what makes `name` an own property. */
+jsrt_value jsrt_error_inherited_name(const JSRTClass *cls);
 jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options);
 void jsrt_throw_error(const JSRTClass *cls, const char *message);
 /* Throws `ReferenceError: <name> is not defined` and answers undefined so an expression
  * position has a value; the caller checks jsrt_pending() and unwinds (plan.md §8 step 2a(c)). */
 jsrt_value jsrt_reference_error(const char *name);
 
-/* True for exactly the five standard error classes -- pointer compares, NOT the parent walk
- * `jsrt_instanceof` does. A user subclass of Error keeps its own descriptor (with `parent`
- * linking to a standard class), so the compare stays on the builtin descriptors only and
- * `jsrt_error_to_string` keeps using slots 0/1 on exactly those five layouts. */
-static inline bool jsrt_is_error_class(const JSRTClass *cls) {
+/* True for exactly the five standard error classes, which the runtime owns. */
+static inline bool jsrt_is_standard_error_class(const JSRTClass *cls) {
   return cls == &jsrt_class_error || cls == &jsrt_class_type_error ||
          cls == &jsrt_class_range_error || cls == &jsrt_class_reference_error ||
          cls == &jsrt_class_syntax_error;
+}
+
+/* True for a standard error class and for a user class that extends one: every such layout starts
+ * with the three error slots, so the rules below hold for both. */
+static inline bool jsrt_is_error_class(const JSRTClass *cls) {
+  while (cls != NULL && !jsrt_is_standard_error_class(cls)) {
+    cls = cls->parent;
+  }
+  return cls != NULL;
 }
 
 static inline bool jsrt_is_error(jsrt_value v) {
@@ -965,19 +974,25 @@ static inline bool jsrt_is_error(jsrt_value v) {
 }
 
 /* §20.5.1.1 installs `message` and `cause` with DefinePropertyOrThrow as non-enumerable, and
- * `name` lives on the prototype, so no own-key walk (Object.keys, for-in, JSON.stringify, spread)
- * may see the three error slots of a standard error. Only the five builtin layouts: a user
- * subclass's `this.name = …` is an ordinary enumerable write Node shows too. */
-static inline bool jsrt_error_slot_hidden(const JSRTClass *cls, uint32_t slot) {
-  return slot <= JSRT_ERROR_SLOT_CAUSE && jsrt_is_error_class(cls);
+ * `name` lives on the prototype until the program writes it (`this.name = …`), which makes an
+ * ordinary enumerable property. An own-key walk (Object.keys, for-in, JSON.stringify, spread) may
+ * see that written name and none of the other error slots. */
+static inline bool jsrt_error_slot_hidden(const JSRTObject *object, uint32_t slot) {
+  return slot <= JSRT_ERROR_SLOT_CAUSE && jsrt_is_error_class(object->cls) &&
+         (slot != JSRT_ERROR_SLOT_NAME ||
+          object->fields[slot] == jsrt_error_inherited_name(object->cls));
 }
 
 /* §20.5.8.1 InstallErrorCause defines `cause` only when the options bag HAS one. The slot cannot
  * hold JSRT_HOLE -- typed code reads it as a plain field -- so an undefined slot reads as absent;
- * `new Error(m, { cause: undefined })` is the one case that answers `'cause' in e` wrongly. */
+ * `new Error(m, { cause: undefined })` is the one case that answers `'cause' in e` wrongly. A
+ * `name` still inherited is no own property either. */
 static inline bool jsrt_error_slot_absent(const JSRTObject *object, uint32_t slot) {
-  return slot == JSRT_ERROR_SLOT_CAUSE && jsrt_is_error_class(object->cls) &&
-         object->fields[slot] == JSRT_UNDEFINED;
+  if (slot == JSRT_ERROR_SLOT_NAME) {
+    return jsrt_error_slot_hidden(object, slot);
+  }
+  return slot == JSRT_ERROR_SLOT_CAUSE && object->fields[slot] == JSRT_UNDEFINED &&
+         jsrt_is_error_class(object->cls);
 }
 
 /* `Error.prototype.toString` without the method (§20.5.3.4): `name` + `": "` + `message`,

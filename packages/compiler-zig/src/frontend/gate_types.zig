@@ -233,14 +233,15 @@ fn classTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
     // (plan/T11.6a). The static side maps here too, as it does for every class.
     const view = extendsUint8Array(g, declaration);
     var heritage = heritageSubstitution(g, declaration, chain);
-    var error_family = false;
-    for (chain) |c| {
-        if (heritageBuiltinBase(g, c) != null) {
-            error_family = true;
-            break;
-        }
-    }
+    const error_family = extendsStandardError(g, declaration);
     var claimed: std.StringHashMapUnmanaged(void) = .empty;
+    // The chain bottoms out in an error the runtime lays out, and `super(message, options)` writes
+    // that layout's slots on the subclass's instance. So they come first and in that order,
+    // whatever order the checker lists the names in.
+    if (error_family) for (nodes.errorHType(.Error).object.fields) |field| {
+        fields.append(g.a, field) catch oom();
+        claimed.put(g.a, field.name, {}) catch oom();
+    };
     for (chain) |ancestor| {
         const ancestor_type = if (ancestor == declaration and api.isClassExpression(ancestor)) t else declaredTypeOf(g, ancestor) orelse continue;
         for (g.properties(ancestor_type)) |const_prop| {
@@ -250,7 +251,8 @@ fn classTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
             const owner = if (std.mem.startsWith(u8, raw, "#")) privateOwnerName(prop, at, chain, ancestor) else null;
             const name = if (owner) |o| privateSlotName(g, o, raw) else raw;
             if (at == null or claimed.contains(name) or (view and g.inDeclarationFile(at.?))) continue;
-            if (error_family and (eql(raw, "stack") or eql(raw, "cause"))) continue;
+            // No stack trace exists here: a plain error answers `undefined` for `stack`.
+            if (error_family and eql(raw, "stack")) continue;
             claimed.put(g.a, name, {}) catch oom();
             const member_decls = api.propDeclarations(prop);
             const owner_decl = if (at.?.parent != null and api.isClassDeclaration(at.?.parent.?)) at.?.parent.? else ancestor;
@@ -314,6 +316,13 @@ fn chainBaseNames(g: *Gate, chain: []*Node, declaration: *Node) []const []const 
         bases.append(g.a, "Error") catch oom();
     };
     return bases.items;
+}
+
+/// Whether the root of `declaration`'s chain extends a standard error, which makes the runtime's
+/// error slots the start of its layout.
+pub fn extendsStandardError(g: *Gate, declaration: *Node) bool {
+    const chain = ancestry(g, declaration);
+    return chain.len > 0 and heritageBuiltinBase(g, chain[0]) != null;
 }
 
 /// Whether the root of `declaration`'s chain extends the global `Uint8Array` (plan/T11.6a): such a
@@ -881,12 +890,20 @@ pub fn isUndeclaredMemberRead(g: *Gate, e: *Node) bool {
     return isUndeclaredMember(g, e.data.prop_access.expr, api.text(e.data.prop_access.name).?);
 }
 
+/// Whether `name` is the `stack` of an error class. The checker declares it and no layout holds it,
+/// because there is no stack trace here.
+pub fn isErrorStack(g: *Gate, owner: ?*Node, name: []const u8) bool {
+    return std.mem.eql(u8, name, "stack") and owner != null and extendsStandardError(g, owner.?);
+}
+
 /// A non-class object shape whose OWN layout omits `name` (including names the checker inherited
-/// from `Object.prototype`). In js mode these read and write through the overflow table.
+/// from `Object.prototype`), or the `stack` of an error class. In js mode these read and write
+/// through the overflow table.
 pub fn isOrdinaryObjectOverflowMemberName(g: *Gate, receiver: *Node, name: []const u8) bool {
     const t = g.typeAt(receiver);
     const shape = tsTypeToHType(g, t);
-    if (shape.* != .object or shape.object.namespace == true or classLikeOf(t) != null) return false;
+    if (shape.* != .object or shape.object.namespace == true) return false;
+    if (classLikeOf(t)) |owner| return isErrorStack(g, owner, name);
     for (shape.object.fields) |field| if (std.mem.eql(u8, field.name, name)) return false;
     return true;
 }

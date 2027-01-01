@@ -12,8 +12,10 @@
  * special case anywhere in jsrt_shape.c. What Node makes non-enumerable (`message`, `cause`) or
  * puts on the prototype (`name`) the own-key walks skip through jsrt_error_slot_hidden, so
  * `Object.keys(e)` is `[]` and `JSON.stringify(e)` is `{}` as in Node; the slots stay readable
- * and `in`/`hasOwn` still see them, with `name` reported own where Node finds it on the prototype.
- * An undefined `cause` slot is no property at all (jsrt_error_slot_absent). Printing an error is
+ * and `in` still sees them. An undefined `cause` slot is no property at all, and `name` is an own
+ * property only once the program has written it (jsrt_error_slot_absent). A user class that extends
+ * a standard error starts its layout with the same three slots, so all of this holds for its
+ * instances too. Printing an error is
  * the other divergence and it is inherent: Node's
  * `console.log(err)` writes a stack trace, which this runtime does not have (see jsrt_uncaught).
  */
@@ -72,34 +74,53 @@ static jsrt_value error_cause_from_options(jsrt_value options) {
   return jsrt_get_prop(options, "cause", NULL);
 }
 
+jsrt_value jsrt_error_inherited_name(const JSRTClass *cls) {
+  /* Static storage, which the collector scans as a root. */
+  static jsrt_value names[5];
+  while (!jsrt_is_standard_error_class(cls)) {
+    cls = cls->parent;
+  }
+  const size_t i = cls == &jsrt_class_error             ? 0
+                   : cls == &jsrt_class_type_error      ? 1
+                   : cls == &jsrt_class_range_error     ? 2
+                   : cls == &jsrt_class_reference_error ? 3
+                                                        : 4;
+  /* One string for every thread, or an error made on the slower one would look renamed. */
+  jsrt_value name = __atomic_load_n(&names[i], __ATOMIC_ACQUIRE);
+  if (name == 0) {
+    const jsrt_value created = jsrt_string_from_utf8(cls->name, strlen(cls->name));
+    if (__atomic_compare_exchange_n(&names[i], &name, created, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+      name = created;
+    }
+  }
+  return name;
+}
+
 jsrt_value jsrt_error_new(const JSRTClass *cls, jsrt_value message) {
   return jsrt_error_new_ex(cls, message, JSRT_UNDEFINED);
 }
 
-jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options) {
-  JSRT_FRAME(4);
-  JSRT_LOCAL(0) = jsrt_string_from_utf8(cls->name, strlen(cls->name));
-  JSRT_LOCAL(2) = message == JSRT_UNDEFINED ? jsrt_string_from_utf8("", 0) : jsrt_to_string(message);
-  JSRT_LOCAL(3) = error_cause_from_options(options);
-  JSRT_LOCAL(1) = jsrt_object_new(cls);
-  JSRTObject *object = jsrt_as_object(JSRT_LOCAL(1));
-  object->fields[JSRT_ERROR_SLOT_NAME] = JSRT_LOCAL(0);
-  object->fields[JSRT_ERROR_SLOT_MESSAGE] = JSRT_LOCAL(2);
-  object->fields[JSRT_ERROR_SLOT_CAUSE] = JSRT_LOCAL(3);
-  const jsrt_value error = JSRT_LOCAL(1);
-  JSRT_FRAME_POP();
-  return error;
-}
-
-jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message) {
-  JSRT_FRAME(2);
-  JSRTObject *object = jsrt_as_object(receiver);
-  JSRT_LOCAL(0) = jsrt_string_from_utf8(object->cls->name, strlen(object->cls->name));
+jsrt_value jsrt_error_super_init(jsrt_value receiver, jsrt_value message, jsrt_value options) {
+  JSRT_FRAME(3);
+  JSRT_LOCAL(0) = receiver;
   JSRT_LOCAL(1) = message == JSRT_UNDEFINED ? jsrt_string_from_utf8("", 0) : jsrt_to_string(message);
-  object->fields[JSRT_ERROR_SLOT_NAME] = JSRT_LOCAL(0);
+  JSRT_LOCAL(2) = error_cause_from_options(options);
+  const jsrt_value name = jsrt_error_inherited_name(jsrt_as_object(receiver)->cls);
+  JSRTObject *object = jsrt_as_object(JSRT_LOCAL(0));
+  jsrt_gc_write(object);
+  object->fields[JSRT_ERROR_SLOT_NAME] = name;
   object->fields[JSRT_ERROR_SLOT_MESSAGE] = JSRT_LOCAL(1);
+  object->fields[JSRT_ERROR_SLOT_CAUSE] = JSRT_LOCAL(2);
   JSRT_FRAME_POP();
   return receiver;
+}
+
+jsrt_value jsrt_error_new_ex(const JSRTClass *cls, jsrt_value message, jsrt_value options) {
+  JSRT_FRAME(1);
+  JSRT_LOCAL(0) = jsrt_object_new(cls);
+  const jsrt_value error = jsrt_error_super_init(JSRT_LOCAL(0), message, options);
+  JSRT_FRAME_POP();
+  return error;
 }
 
 void jsrt_throw_error(const JSRTClass *cls, const char *message) {

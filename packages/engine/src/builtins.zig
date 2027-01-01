@@ -358,8 +358,7 @@ pub fn instanceOf(v: Value, f: Value) ?bool {
     if (errorKindOf(f)) |i| {
         if (!c.jsrt_is_error(v)) return false;
         if (i == 0) return true;
-        const cls = @as(*const c.JSRTObject, @ptrCast(@alignCast(c.jsrt_ptr(v)))).cls;
-        return cls == error_kinds[i].class;
+        return c.jsrt_instanceof(v, error_kinds[i].class);
     }
     const g = global();
     if (c.jsrt_get_prop(g, "Object", null) == f) return rt.isObjectLike(v);

@@ -11203,7 +11203,8 @@ function lowerFieldInitializers(
  * implicit `constructor(...args) { super(...args) }`, so it takes the parameters it forwards. It
  * takes the NEAREST DECLARED ancestor constructor's, since an ancestor that writes none forwards
  * in exactly the same way; that keeps the synthesized arity equal to the arity every caller and
- * the checker already agree on.
+ * the checker already agree on. A chain that writes none at all and ends in a standard error
+ * forwards that constructor's parameters.
  *
  * `withReceiver` holds the receiver in the heap environment rather than the frame: a field
  * initializer behind an arrow reads it as a capture (plan.md §8 step 25), and the arrows the
@@ -11220,11 +11221,11 @@ function synthesizedConstructor(
   const forwarded =
     superBase === undefined
       ? []
-      : (nearestConstructor(node, checker)?.parameters ?? []).map((p, index) => ({
+      : (nearestConstructor(node, checker)?.parameters.map((p, index) => ({
           name: ts.isIdentifier(p.name) ? p.name.text : `_arg${index}`,
           type: frontendTypes.tsTypeToHType(checker.getTypeAtLocation(p), checker),
           span,
-        }));
+        })) ?? (frontendTypes.extendsStandardError(node, checker) ? errorParameters(span) : []));
   const receiver: Identifier = { kind: 'identifier', type: self, span, name: RECEIVER };
   const builtinCtor =
     superBase !== undefined && ERROR_CLASSES.includes(superBase as ErrorClass)
@@ -11265,6 +11266,17 @@ function synthesizedConstructor(
     // ancestor whose parameters it forwards.
     provenance: forwarded.some((p) => hTypeHasUnknown(p.type)) ? 'dynamic' : 'typed',
   };
+}
+
+/** What a standard error constructor takes, for a chain of classes that writes no constructor of its
+ * own: `(message, options)`. The options are only handed on, never read here, so their type is the
+ * bag the runtime looks for `cause` in rather than a dynamic value. */
+function errorParameters(span: Span): Parameter[] {
+  const options = hObject('ErrorOptions', [{ name: 'cause', type: hUnknown(false) }], []);
+  return [
+    { name: 'message', type: H_STRING, span },
+    { name: 'options', type: options, span },
+  ];
 }
 
 /** The nearest constructor actually written in a class's ancestry, or `undefined` if none is. */

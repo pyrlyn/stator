@@ -496,10 +496,18 @@ fn nearestConstructor(l: *Lower, declaration: *Node) ?*Node {
 fn synthesizedConstructor(l: *Lower, node: *Node, self: *const HType, base: ?[]const u8, with_receiver: bool) *const N.FunctionExpr {
     const span = l.span(node);
     var forwarded: std.ArrayList(N.Parameter) = .empty;
-    if (base != null) if (nearestConstructor(l, node)) |ctor| for (ctor.data.func.params, 0..) |p, index| {
-        const pattern = p.data.param.name;
-        const name = if (pattern.data == .identifier) pattern.data.identifier else l.fmt("_arg{d}", .{index});
-        l.push(&forwarded, N.Parameter{ .name = name, .type = gt.tsTypeToHType(l.g, l.g.typeAt(p)), .span = span });
+    if (base != null) if (nearestConstructor(l, node)) |ctor| {
+        for (ctor.data.func.params, 0..) |p, index| {
+            const pattern = p.data.param.name;
+            const name = if (pattern.data == .identifier) pattern.data.identifier else l.fmt("_arg{d}", .{index});
+            l.push(&forwarded, N.Parameter{ .name = name, .type = gt.tsTypeToHType(l.g, l.g.typeAt(p)), .span = span });
+        }
+    } else if (gt.extendsStandardError(l.g, node)) {
+        // A chain that writes no constructor and ends in a standard error forwards that one's
+        // `(message, options)`. The options are only handed on, never read here.
+        const cause = l.dupe(H.HField, &.{.{ .name = "cause", .type = H.hUnknown(false) }});
+        l.push(&forwarded, N.Parameter{ .name = "message", .type = H.H_STRING, .span = span });
+        l.push(&forwarded, N.Parameter{ .name = "options", .type = l.hObject("ErrorOptions", cause, &.{}, &.{}, null), .span = span });
     };
     var statements: StmtList = .empty;
     if (base) |class_name| {

@@ -365,8 +365,14 @@ function classTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
   // (`value: number | undefined` for `class Sub extends Box<number>`). Ordinary chains ground
   // nothing and read exactly what they read before.
   const heritage = heritageSubstitution(declaration, checker);
-  const errorFamily = chain.some((c) => heritageBuiltinBase(c, checker) !== undefined);
-  const claimed = new Set<string>();
+  const errorFamily = extendsStandardError(declaration, checker);
+  // The chain bottoms out in an error the runtime lays out, and `super(message, options)` writes
+  // that layout's slots on the subclass's instance. So they come first and in that order, whatever
+  // order the checker lists the names in; a class that assigns `this.name` writes the same slot.
+  if (errorFamily) {
+    fields.push(...errorHType('Error').fields);
+  }
+  const claimed = new Set<string>(fields.map((field) => field.name));
   for (const ancestor of chain) {
     // An expression leaf has no declared instance type of its own (its inner name, if any,
     // binds the class body, and the variable binds the static side), so the leaf grounds
@@ -394,10 +400,9 @@ function classTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
       if (at === undefined || claimed.has(name) || (view && at.getSourceFile().isDeclarationFile)) {
         continue;
       }
-      // The lib `Error` interface declares `stack` and `cause`, which this runtime does not
-      // model as slots (same reason `isDynamicShape` maps the five standard interfaces to a
-      // fixed layout). A user class extending a builtin error inherits only `name`/`message`.
-      if (errorFamily && (rawName === 'stack' || rawName === 'cause')) {
+      // The lib `Error` interface declares `stack`, which this runtime does not model: there is no
+      // stack trace, and a plain error answers `undefined` for it.
+      if (errorFamily && rawName === 'stack') {
         continue;
       }
       claimed.add(name);
@@ -515,6 +520,16 @@ export function heritageBuiltinBase(
     return undefined;
   }
   return ERROR_CLASSES.find((name) => isGlobalNamed(expression, checker, name));
+}
+
+/** Whether the root of `declaration`'s chain extends a standard error, which makes the runtime's
+ * error slots the start of its layout. */
+export function extendsStandardError(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  const root = ancestry(declaration, checker)[0];
+  return root !== undefined && heritageBuiltinBase(root, checker) !== undefined;
 }
 
 /** Whether the declaration has a layout parent: another class in the program or a builtin error. */
@@ -1784,8 +1799,19 @@ export function isUndeclaredMemberRead(expr: ts.Expression, checker: ts.TypeChec
   );
 }
 
+/** Whether `name` is the `stack` of an error class. The checker declares it and no layout holds it,
+ * because there is no stack trace here. */
+export function isErrorStack(
+  owner: ts.ClassDeclaration | ts.ClassExpression | undefined,
+  name: string,
+  checker: ts.TypeChecker,
+): boolean {
+  return name === 'stack' && owner !== undefined && extendsStandardError(owner, checker);
+}
+
 /** A non-class object shape whose OWN layout omits `name` (including names the checker inherited
- * from `Object.prototype`). In js mode these read and write through the overflow table. */
+ * from `Object.prototype`), or the `stack` of an error class. In js mode these read and write
+ * through the overflow table. */
 export function isOrdinaryObjectOverflowMemberName(
   receiver: ts.Expression,
   name: string,
@@ -1793,8 +1819,12 @@ export function isOrdinaryObjectOverflowMemberName(
 ): boolean {
   const type = checker.getTypeAtLocation(receiver);
   const shape = tsTypeToHType(type, checker);
-  if (shape.kind !== 'object' || shape.namespace === true || classLikeOf(type) !== undefined) {
+  if (shape.kind !== 'object' || shape.namespace === true) {
     return false;
+  }
+  const owner = classLikeOf(type);
+  if (owner !== undefined) {
+    return isErrorStack(owner, name, checker);
   }
   return !shape.fields.some((field) => field.name === name);
 }

@@ -840,6 +840,48 @@ static JSRTBuf *dyn_entries(const JSRTDynObject *dyn, size_t count, int recurse,
   return entries;
 }
 
+/* An error's text in Node's inspect: `name: message`, where a name that ends in `Error` is led by
+ * the constructor's own -- `AppError: m` for a class whose name contains it, `Problem [Error]: m`
+ * for one that does not (lib/internal/util/inspect.js, improveStack). */
+static void append_error_text(JSRTBuf *out, const JSRTObject *o) {
+  JSRT_FRAME(2);
+  JSRT_LOCAL(0) = jsrt_error_to_string(JSRT_BOX(JSRT_TAG_OBJECT, (uintptr_t)o));
+  JSRT_LOCAL(1) = jsrt_to_string(o->fields[JSRT_ERROR_SLOT_NAME]);
+  const JSString *text = (const JSString *)jsrt_ptr(JSRT_LOCAL(0));
+  const JSString *shown = (const JSString *)jsrt_ptr(JSRT_LOCAL(1));
+  JSRTBuf name;
+  jsrt_buf_init(&name);
+  append_string(&name, shown);
+  jsrt_buf_putc(&name, '\0');
+  const size_t length = strlen(name.data);
+  const size_t suffix = strlen("Error");
+  const char *ctor = o->cls->name;
+  if (length >= suffix && strcmp(name.data + length - suffix, "Error") == 0) {
+    jsrt_buf_puts(out, ctor);
+    if (strstr(ctor, name.data) == NULL) {
+      jsrt_buf_puts(out, " [");
+      jsrt_buf_puts(out, name.data);
+      jsrt_buf_putc(out, ']');
+    }
+    append_units(out, text, shown->length, text->length);
+  } else {
+    append_string(out, text);
+  }
+  jsrt_buf_free(&name);
+  JSRT_FRAME_POP();
+}
+
+/* `slots` without `slot`, in place; the new count. */
+static uint32_t drop_slot(uint32_t *slots, uint32_t count, uint32_t slot) {
+  uint32_t kept = 0;
+  for (uint32_t i = 0; i < count; i++) {
+    if (slots[i] != slot) {
+      slots[kept++] = slots[i];
+    }
+  }
+  return kept;
+}
+
 static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t indent) {
   const JSRTObject *o = jsrt_as_object(v);
   const JSRTClass *cls = o->cls;
@@ -870,12 +912,12 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
   /* A standard error has no stack here, and Node's inspect of a stackless error is
    * `[Error: msg]` in the class name's place, its own keys and a `[cause]` entry braced after it
    * -- the slots themselves are hidden from the walk below (jsrt_error_slot_hidden). */
-  const bool error = jsrt_is_error_class(cls);
+  const bool error = dyn == NULL && jsrt_is_error_class(cls);
   JSRTBuf error_label;
   jsrt_buf_init(&error_label);
   if (error) {
     jsrt_buf_putc(&error_label, '[');
-    append_string(&error_label, (const JSString *)jsrt_ptr(jsrt_error_to_string(v)));
+    append_error_text(&error_label, o);
     jsrt_buf_putc(&error_label, ']');
     jsrt_buf_putc(&error_label, '\0');
   }
@@ -903,7 +945,11 @@ static void inspect_object(JSRTBuf *out, jsrt_value v, int recurse, size_t inden
     count = jsrt_shape_property_count(dyn->shape);
   } else {
     uint32_t fixed_count = 0;
-    fixed_order = jsrt_fixed_key_order(cls, &fixed_count);
+    fixed_order = jsrt_fixed_key_order(o, &fixed_count);
+    /* The label shows an error's own `name`, so Node does not repeat it as a key. */
+    if (error) {
+      fixed_count = drop_slot(fixed_order, fixed_count, JSRT_ERROR_SLOT_NAME);
+    }
     count = fixed_count + cause_entry + extras_count;
   }
 
