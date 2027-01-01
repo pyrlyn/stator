@@ -53,7 +53,9 @@ appendFileSync(file, 'one\n');
 appendFileSync(file, 'dHdvCg==', 'base64');
 appendFileSync(file, new Uint8Array([51, 10]));
 appendFileSync(file, 'é', { encoding: 'latin1' });
-console.log('appended', readFileSync(file, 'latin1') === 'one\ntwo\n3\né');
+attempt('the four appends in order', () => {
+  if (readFileSync(file, 'latin1') !== 'one\ntwo\n3\né') throw new Error('other contents');
+});
 attempt('append to a directory', () => appendFileSync(dir, 'x'));
 attempt('append to an existing file', () => appendFileSync(file, 'x', { flag: 'ax' }));
 
