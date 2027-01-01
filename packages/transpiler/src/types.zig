@@ -1251,7 +1251,7 @@ pub const Checker = struct {
         for (m.stars()) |star| {
             const spec = star.data.export_decl.specifier orelse continue;
             if (spec.data != .string_lit) continue;
-            const t = c.prog.resolveModuleName(sf, spec.data.string_lit) orelse continue;
+            const t = c.prog.resolveModule(sf, spec) orelse continue;
             c.collectExports(t.resolve(), out, seen, depth + 1);
         }
     }

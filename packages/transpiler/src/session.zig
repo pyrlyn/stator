@@ -624,9 +624,8 @@ pub const Session = struct {
             else => false,
         };
         if (!named or n.data != .string_lit and n.data != .no_subst_template) return null;
-        const text = if (n.data == .string_lit) n.data.string_lit else n.data.no_subst_template;
         const sf = c.prog.sourceOf(decls.fileOf(c, n)) orelse return null;
-        const m = c.prog.resolveModuleName(sf, text) orelse return null;
+        const m = (if (n.data == .string_lit) c.prog.resolveModule(sf, n) else c.prog.resolveModuleName(sf, n.data.no_subst_template)) orelse return null;
         return m.resolve();
     }
 

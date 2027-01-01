@@ -5901,7 +5901,7 @@ fn importCall(c: *Checker, n: *Node) *Type {
     if (a.data != .string_lit) return promiseOf(c, c.t_any);
     const f = d.fileOf(c, n) orelse return c.t_err;
     const sf = c.prog.sourceOf(f) orelse return c.t_err;
-    const m = c.prog.resolveModuleName(sf, a.data.string_lit) orelse {
+    const m = c.prog.resolveModule(sf, a) orelse {
         checker.checkModuleRef(c, n, a);
         return promiseOf(c, c.t_any);
     };

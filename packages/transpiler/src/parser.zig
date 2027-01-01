@@ -3057,8 +3057,9 @@ const Parser = struct {
         p.next();
         p.expect(.l_paren);
         const arg = p.parseType();
+        var options: ?*Node = null;
         if (p.eat(.comma)) {
-            if (p.t() == .l_brace) _ = p.parseObjectLiteral();
+            if (p.t() == .l_brace) options = p.parseObjectLiteral();
             _ = p.eat(.comma);
         }
         p.expect(.r_paren);
@@ -3071,7 +3072,7 @@ const Parser = struct {
             qualifier = q;
         }
         const ta = p.parseOptionalTypeArgs();
-        return p.mk(s, .{ .import_type = p.box(ast.ImportType{ .is_typeof = is_typeof, .arg = arg, .qualifier = qualifier, .type_args = ta }) });
+        return p.mk(s, .{ .import_type = p.box(ast.ImportType{ .is_typeof = is_typeof, .arg = arg, .qualifier = qualifier, .type_args = ta, .options = options }) });
     }
 
     fn parseTemplateType(p: *Parser) *Node {

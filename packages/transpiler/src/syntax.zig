@@ -1,6 +1,7 @@
 //! What a node's place in the tree makes it, which decides what its type and its symbol mean. The
 //! checker never needs this: it walks from the statements down and knows what it is looking at. A
 //! client holds a node from anywhere and has to ask, so these follow tsc's own answers.
+const std = @import("std");
 const ast = @import("ast.zig");
 const binder = @import("binder.zig");
 const Node = ast.Node;
@@ -64,6 +65,38 @@ fn isImportAttributes(n: *const Node) bool {
     return switch (owner.data) {
         .import_decl => true,
         .export_decl => true,
+        else => false,
+    };
+}
+
+/// What `with { "resolution-mode": ... }` on an import, an export or an import type asks for. tsc
+/// reads it only where it is the one attribute.
+pub fn resolutionModeOverride(n: *const Node) ?ast.ResolutionMode {
+    const attrs = switch (n.data) {
+        .import_decl => |x| x.attrs,
+        .export_decl => |x| x.attrs,
+        .import_type => |x| blk: {
+            const o = x.options orelse return null;
+            if (o.data != .object_lit or o.data.object_lit.props.len == 0) return null;
+            const with = o.data.object_lit.props[0];
+            break :blk if (with.data == .property_assign) with.data.property_assign.value else null;
+        },
+        else => null,
+    } orelse return null;
+    if (attrs.data != .object_lit or attrs.data.object_lit.props.len != 1) return null;
+    const p = attrs.data.object_lit.props[0];
+    if (p.data != .property_assign) return null;
+    const x = p.data.property_assign;
+    if (x.name.data != .string_lit or x.value.data != .string_lit) return null;
+    if (!std.mem.eql(u8, x.name.data.string_lit, "resolution-mode")) return null;
+    return std.meta.stringToEnum(ast.ResolutionMode, x.value.data.string_lit);
+}
+
+/// `import type` and `export type` as whole statements, which leave nothing to run.
+pub fn isTypeOnlyModuleRef(n: *const Node) bool {
+    return switch (n.data) {
+        .import_decl => |x| if (x.clause) |c| c.data.import_clause.type_only else false,
+        .export_decl => |x| x.type_only,
         else => false,
     };
 }

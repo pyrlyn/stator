@@ -1197,11 +1197,9 @@ fn importType(c: *Checker, n: *Node, is_typeof: bool, arg: *Node, qualifier: ?*N
     if (arg.data != .literal_type or arg.data.literal_type.lit.data != .string_lit) return c.t_err;
     const f = fileOf(c, n) orelse return c.t_err;
     const sf = c.prog.sourceOf(f) orelse return c.t_err;
-    const spec = arg.data.literal_type.lit.data.string_lit;
-    const m = c.prog.resolveModuleName(sf, spec) orelse {
-        checker.checkModuleRef(c, n, arg.data.literal_type.lit);
-        return c.t_unresolved;
-    };
+    const spec = arg.data.literal_type.lit;
+    checker.checkModuleRef(c, n, spec);
+    const m = c.prog.resolveModule(sf, spec) orelse return c.t_unresolved;
     var s: ?*Symbol = c.prog.exportOf(m, "export=") orelse m;
     if (qualifier) |q| s = importMember(c, s, q);
     const target = targetOf(c, s orelse return c.t_err) orelse return c.t_err;
