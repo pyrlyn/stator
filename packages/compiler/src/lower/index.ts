@@ -221,7 +221,14 @@ import type { Diagnostic } from '../support/diagnostics.ts';
 import { UNMAPPED_FILE, type PositionMapper } from '../support/sourcemap.ts';
 import { diagnosticFromNode, syntaxKindName } from '../support/diagnostics.ts';
 import type { CaptureMap, FunctionLike } from './captures.ts';
-import { analyzeCaptures, enclosingFunction, isFunctionLike, RECEIVER_NAME } from './captures.ts';
+import {
+  analyzeCaptures,
+  enclosingFunction,
+  isFunctionLike,
+  isVarBinding,
+  RECEIVER_NAME,
+  referencedDeclaration,
+} from './captures.ts';
 import { Scope, freshClassDescriptorName, resetShadowCounter } from './scope.ts';
 
 /* What HIR name each source declaration ended up with (plan.md §8 step 14).
@@ -933,14 +940,17 @@ function lowerStatement(
       // BoundaryCheck machinery as any other unknown (Task 3.5). The scope copy is what confines
       // it to the catch block.
       const scope = bindings.child();
-      const declared = node.catchClause.variableDeclaration?.name;
-      if (declared !== undefined && ts.isIdentifier(declared)) {
+      const declaration = node.catchClause.variableDeclaration;
+      const declared = declaration?.name;
+      if (declaration === undefined || declared === undefined) {
+        // `catch {}` binds nothing.
+      } else if (ts.isIdentifier(declared)) {
         // `catch (e)` is a block-scoped binding, so it shadows like any other: the copy above is
         // what ends its scope at the block, and the rename is what keeps `catch (e)` from
         // overwriting an outer `e` for the length of the handler.
         catchBinding = scope.declare(declared.text, hUnknown(false));
-        hirNameOfDeclaration.set(declared, catchBinding);
-      } else if (declared !== undefined) {
+        hirNameOfDeclaration.set(declaration, catchBinding);
+      } else {
         catchBinding = CATCH_VALUE;
         scope.set(CATCH_VALUE, hUnknown(false));
         bindPatternNames(declared, checker, scope);
@@ -3464,23 +3474,22 @@ function nextBindTemp(): string {
   return ` bind${String(bindTempId)}`;
 }
 
-function bindPatternNames(name: ts.BindingName, checker: ts.TypeChecker, bindings: Scope): void {
-  if (ts.isIdentifier(name)) {
-    // A destructuring pattern's names are declarations of the scope they appear in, so they go
-    // through the same shadow-aware path: `catch ({ e })` under an outer `e` renames.
-    bindings.declare(name.text, typeAt(name, checker, bindings));
-    return;
-  }
-  if (ts.isObjectBindingPattern(name)) {
-    for (const el of name.elements) {
-      bindPatternNames(el.name, checker, bindings);
-    }
-    return;
-  }
+function bindPatternNames(name: ts.BindingPattern, checker: ts.TypeChecker, bindings: Scope): void {
   for (const el of name.elements) {
-    if (!ts.isOmittedExpression(el)) {
-      bindPatternNames(el.name, checker, bindings);
+    if (ts.isOmittedExpression(el)) {
+      continue;
     }
+    if (!ts.isIdentifier(el.name)) {
+      bindPatternNames(el.name, checker, bindings);
+      continue;
+    }
+    // A pattern's names are declarations of the scope they appear in, so they go through the same
+    // shadow-aware path: `catch ({ e })` under an outer `e` renames, and a closure lowered before
+    // the pattern itself is must already find the new name.
+    hirNameOfDeclaration.set(
+      el,
+      bindings.declare(el.name.text, typeAt(el.name, checker, bindings)),
+    );
   }
 }
 
@@ -4504,15 +4513,9 @@ function loopNeedsPerIterationEnv(loop: ts.IterationStatement, checker: ts.TypeC
       return;
     }
     const perIteration = (decl: ts.Declaration | undefined): boolean =>
-      decl !== undefined &&
-      loopScopeOf(decl) === loop &&
-      !(
-        ts.isVariableDeclaration(decl) &&
-        ts.isVariableDeclarationList(decl.parent) &&
-        isVarDeclarationList(decl.parent)
-      );
+      decl !== undefined && loopScopeOf(decl) === loop && !isVarBinding(decl);
     if (nested && ts.isIdentifier(node)) {
-      captured = perIteration(checker.getSymbolAtLocation(node)?.valueDeclaration);
+      captured = perIteration(referencedDeclaration(node, checker));
     }
     // A direct `eval` can make a closure over any binding it sees, which is a capture too.
     if (ts.isCallExpression(node) && frontendTypes.isDirectEval(node, checker)) {
@@ -9407,7 +9410,7 @@ function lowerFunction(
         defaultExpr = lowered;
       }
       const tmp = bindOneParameter(param, type, inner, sourceFile, defaultExpr, params);
-      if (tmp !== undefined) {
+      if (tmp !== undefined && !ts.isIdentifier(param.name)) {
         destructured.push({ name: param.name, tmp });
         bindPatternNames(param.name, checker, inner);
       }

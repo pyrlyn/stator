@@ -64,8 +64,38 @@ fn nearestScope(node: *const Node, comptime or_class: bool) ?*Node {
     return null;
 }
 
+/// The variable or parameter a declaration belongs to: a name in a pattern is declared by the
+/// element that holds it, at any depth, and lives exactly as long as a plain name there would.
+fn patternRootOf(decl: *const Node) *const Node {
+    var root = decl;
+    while (root.data == .binding_elem) {
+        const pattern = root.parent orelse return root;
+        root = pattern.parent orelse return root;
+    }
+    return root;
+}
+
+/// Whether `decl` is a `var` binding, plain or in a pattern: one binding for the whole function.
+pub fn isVarBinding(decl: *const Node) bool {
+    const root = patternRootOf(decl);
+    const list = root.parent orelse return false;
+    return root.data == .var_decl and list.data == .var_list and list.data.var_list.kind == .@"var";
+}
+
+/// The declaration an identifier reads or writes. In the shorthand `{ a }` the name's own symbol is
+/// the property, so the variable has to be asked for by name.
+pub fn referencedDeclaration(g: *Gate, node: *Node) ?*Node {
+    const parent = node.parent;
+    const shorthand = parent != null and parent.?.data == .shorthand_assign and parent.?.data.shorthand_assign.name == node;
+    const symbol = (if (shorthand) g.shorthandValueSymbol(node) else g.symbolAt(node)) orelse return null;
+    return symbol.value_decl;
+}
+
 fn isCapturableDeclaration(decl: *const Node) bool {
-    return decl.data == .var_decl or decl.data == .param or api.isFunctionDeclaration(decl);
+    return switch (decl.data) {
+        .var_decl, .param, .binding_elem => true,
+        else => api.isFunctionDeclaration(decl),
+    };
 }
 
 fn declarationName(decl: *const Node) ?[]const u8 {
@@ -73,6 +103,7 @@ fn declarationName(decl: *const Node) ?[]const u8 {
         .func => |x| x.name orelse return null,
         .var_decl => |x| x.name,
         .param => |x| x.name,
+        .binding_elem => |x| x.name,
         else => return null,
     };
     return if (name.data == .identifier) name.data.identifier else null;
@@ -131,10 +162,10 @@ pub fn visibleEvalDecls(a: Allocator, g: *Gate, node: *Node) []const VisibleDecl
 }
 
 fn isPerIterationBinding(decl: *const Node) bool {
-    if (decl.data != .var_decl) return false;
-    const list = decl.parent orelse return false;
-    if (list.data != .var_list) return false;
-    return list.data.var_list.kind != .@"var" and loopScopeOf(decl) != null;
+    const root = patternRootOf(decl);
+    if (root.data != .var_decl or isVarBinding(root)) return false;
+    const parent = root.parent orelse return false;
+    return (parent.data == .var_list or parent.data == .catch_clause) and loopScopeOf(root) != null;
 }
 
 const Owned = std.AutoArrayHashMapUnmanaged(?*Node, []const u8);
@@ -178,9 +209,9 @@ const Walk = struct {
         }
         if (node.data == .identifier) {
             if (gate_types.isClassAliasUse(w.g, node)) return;
-            if (w.g.symbolAt(node)) |symbol| if (symbol.value_decl) |decl| {
+            if (referencedDeclaration(w.g, node)) |decl| {
                 if (isCapturableDeclaration(decl) and api.declarationName(decl) != node) w.reference(node, decl, false);
-            };
+            }
         }
         // A direct eval reads every binding it can see through its address, including ones in its
         // own function: the evaluated code may close over them (docs/INTERPRETER.md §3).

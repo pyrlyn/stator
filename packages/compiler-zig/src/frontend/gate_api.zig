@@ -232,6 +232,11 @@ pub const Gate = struct {
         return g.quiet(symbolAtNode, .{ g, n });
     }
 
+    /// `checker.getShorthandAssignmentValueSymbol`: the variable the name in `{ name }` reads.
+    pub fn shorthandValueSymbol(g: *const Gate, name: *Node) ?*Symbol {
+        return g.quiet(expr.symbolOf, .{ g.c, name });
+    }
+
     fn symbolAtNode(g: *const Gate, n: *Node) ?*Symbol {
         const c = g.c;
         switch (n.data) {
