@@ -299,6 +299,7 @@ workflows: ci: {
 						packages/engine/.zig-cache
 						packages/runtime/.zig-cache
 						packages/std/.zig-cache
+						packages/transpiler/.zig-cache
 
 						"""
 					key: "zig-${{ runner.os }}-${{ hashFiles('**/build.zig.zon', 'mise.toml') }}"
@@ -322,6 +323,20 @@ workflows: ci: {
 				run:  "zig build --build-file packages/compiler-zig/build.zig"
 			}, {
 				run: "pnpm run test:zigdiff"
+			}, {
+				// The comparison with the real tsc (`tests/differential.sh`) and the TS7 ratchet stay
+				// local: the first exits 1 on main today, the second fetches TypeScript's tests.
+				name: "Stator Transpiler suites"
+				run: """
+					cd packages/transpiler
+					zig build test install --summary all
+					npm ci --ignore-scripts --prefix tests
+					export STATOR_TRANSPILER="$PWD/zig-out/bin/stator-transpiler"
+					bash tests/emit/run.sh
+					bash tests/cli/run.sh
+					bash tests/emit/commonjs.sh
+
+					"""
 			}, _steps.stopRun]
 		}
 
@@ -913,8 +928,9 @@ workflows: ci: {
 			}, _steps.stopRun]
 		}
 
-		// Aggregate job results only. See docs/TOOLCHAIN.md for the separate main ruleset
-		// and for the matrix legs omitted when MACOS_CI_DISABLED=true (issue #358).
+		// Aggregate job results, then the result of every test step in them. See docs/TOOLCHAIN.md for
+		// the separate main ruleset and for the matrix legs omitted when MACOS_CI_DISABLED=true (issue
+		// #358).
 		"correctness-gate": {
 			name:              "correctness gate"
 			"runs-on":         "ubuntu-26.04"
@@ -937,9 +953,14 @@ workflows: ci: {
 				"zig",
 			]
 			if: "always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"
+			permissions: {
+				contents: "read"
+				actions:  "read" // list this run's jobs, to see which test steps ran
+			}
 			steps: [_steps.checkout, {
 				name: "Require executed correctness suites"
 				env: {
+					GITHUB_TOKEN:      "${{ github.token }}"
 					NEEDS_JSON:        "${{ toJSON(needs) }}"
 					MACOS_CI_DISABLED: "${{ vars.MACOS_CI_DISABLED }}"
 					GITHUB_SHA:        "${{ github.sha }}"

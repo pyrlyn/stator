@@ -15549,3 +15549,15 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 436. The correctness gate checks test steps, not only jobs (#358) (2027-01-01)
+
+The gate of plan-notes 420 read `needs`, which carries one result per job. In run 47126087446, the
+evidence of #358, the jobs were green while their test steps were skipped, so that gate alone would
+have passed them. It now also lists the run's jobs (`actions: read`) and wants each test step to have
+succeeded. Applied to the recorded jobs of run 47126087446, 48 of 51 required steps are not
+successful; applied to run 52542954237, a green run of 2026-12-29, only the step added here is missing.
+
+`zig suites` also runs the Stator Transpiler suites. No job ran its unit tests or its emit, CLI and
+CommonJS fixtures before. `tests/differential.sh` stays local: it exits 1 on `main` because of 5 false
+positives. `engine:test` still runs in `nightly.yml` only.
