@@ -3,33 +3,41 @@
  * and EINVAL, so the twin checks first and lets the OS answer the rest. */
 
 import {
+  accessSync,
+  chmodSync,
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   readSync,
   realpathSync,
+  renameSync,
   rmdirSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { failure, quote, rethrow } from './failure.ts';
 
 export class Stat {
   readonly size: number;
   readonly isFile: boolean;
   readonly isDirectory: boolean;
+  readonly isSymbolicLink: boolean;
   readonly mtimeMs: number;
 
   constructor(size: number, kind: number, mtimeMs: number) {
     this.size = size;
     this.isFile = kind === 1;
     this.isDirectory = kind === 2;
+    this.isSymbolicLink = kind === 3;
     this.mtimeMs = mtimeMs;
   }
 }
@@ -51,9 +59,46 @@ export function writeText(path: string, text: string): void {
 }
 
 export function stat(path: string): Stat {
-  const st = guarded('std/fs.stat', path, () => statSync(path));
-  const kind = st.isFile() ? 1 : st.isDirectory() ? 2 : 0;
+  return stated(guarded('std/fs.stat', path, () => statSync(path)));
+}
+
+export function lstat(path: string): Stat {
+  return stated(guarded('std/fs.lstat', path, () => lstatSync(path)));
+}
+
+function stated(st: Stats): Stat {
+  const kind = st.isFile() ? 1 : st.isDirectory() ? 2 : st.isSymbolicLink() ? 3 : 0;
   return new Stat(st.size, kind, Math.trunc(st.mtimeMs));
+}
+
+export function rename(from: string, to: string): void {
+  if (to.includes('\u0000')) {
+    throw failure('std/fs.rename', quote(from), 'EINVAL');
+  }
+  guarded('std/fs.rename', from, () => renameSync(from, to));
+}
+
+export function symlink(target: string, path: string): void {
+  if (target.includes('\u0000')) {
+    throw failure('std/fs.symlink', quote(path), 'EINVAL');
+  }
+  guarded('std/fs.symlink', path, () => symlinkSync(target, path));
+}
+
+/** std answers EINVAL for a mode out of range, where Node has a RangeError of its own. */
+function withMode(call: string, path: string, mode: number, most: number, body: () => void): void {
+  if (!path.includes('\u0000') && (!Number.isInteger(mode) || mode < 0 || mode > most)) {
+    throw failure(call, quote(path), 'EINVAL');
+  }
+  guarded(call, path, body);
+}
+
+export function chmod(path: string, mode: number): void {
+  withMode('std/fs.chmod', path, mode, 0o7777, () => chmodSync(path, mode));
+}
+
+export function access(path: string, mode: number = 0): void {
+  withMode('std/fs.access', path, mode, 7, () => accessSync(path, mode));
 }
 
 export function mkdir(path: string): void {

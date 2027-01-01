@@ -24,20 +24,30 @@ export fn jsrt_std_fs_write_text(path: [*:0]const u8, text: [*:0]const u8) f64 {
     return root.status(cwd().writeFile(root.io(), .{ .sub_path = std.mem.span(path), .data = std.mem.span(text) }));
 }
 
-const Kind = enum(u8) { other = 0, file = 1, directory = 2 };
+const Kind = enum(u8) { other = 0, file = 1, directory = 2, symlink = 3 };
 
 threadlocal var stat_size: f64 = 0;
 threadlocal var stat_kind: Kind = .other;
 threadlocal var stat_mtime_ms: f64 = 0;
 
-/// Follows symlinks (`stat`, not `lstat`). The fields are parked for the three readers below,
-/// which the TS wrapper calls immediately after a successful call.
+/// Follows symlinks (`stat`). The fields are parked for the three readers below, which the TS
+/// wrapper calls immediately after a successful call.
 export fn jsrt_std_fs_stat(path: [*:0]const u8) f64 {
-    const st = cwd().statFile(root.io(), std.mem.span(path), .{}) catch |err| return root.failWith(err);
+    return statInto(path, .{});
+}
+
+/// Describes a symbolic link itself (`lstat`), through the same readers.
+export fn jsrt_std_fs_lstat(path: [*:0]const u8) f64 {
+    return statInto(path, .{ .follow_symlinks = false });
+}
+
+fn statInto(path: [*:0]const u8, options: std.Io.Dir.StatFileOptions) f64 {
+    const st = cwd().statFile(root.io(), std.mem.span(path), options) catch |err| return root.failWith(err);
     stat_size = @floatFromInt(st.size);
     stat_kind = switch (st.kind) {
         .file => .file,
         .directory => .directory,
+        .sym_link => .symlink,
         else => .other,
     };
     stat_mtime_ms = @floatFromInt(st.mtime.toMilliseconds());
@@ -68,6 +78,41 @@ export fn jsrt_std_fs_unlink(path: [*:0]const u8) f64 {
 /// Empty directories only; a non-empty one is ENOTEMPTY.
 export fn jsrt_std_fs_rmdir(path: [*:0]const u8) f64 {
     return root.status(cwd().deleteDir(root.io(), std.mem.span(path)));
+}
+
+/// The answer of a libc call that only succeeds or fails; an interrupted one is run again. EPERM
+/// keeps its own name here: a caller that may not change a file it does not own gets that one.
+fn libcStatus(comptime call: anytype, args: anytype) f64 {
+    while (true) {
+        const rc = @call(.auto, call, args);
+        if (rc == 0) return 0;
+        const err = std.c.errno(rc);
+        if (err == .PERM) return root.fail("EPERM");
+        if (err != .INTR) return root.failErrno(err);
+    }
+}
+
+/// `rename(2)`: an existing file at `to` is replaced.
+export fn jsrt_std_fs_rename(from: [*:0]const u8, to: [*:0]const u8) f64 {
+    return libcStatus(std.c.rename, .{ from, to });
+}
+
+/// `symlink(2)`: `path` becomes a link holding `target`, which need not exist.
+export fn jsrt_std_fs_symlink(target: [*:0]const u8, path: [*:0]const u8) f64 {
+    return libcStatus(std.c.symlink, .{ target, path });
+}
+
+/// `chmod(2)`, symbolic links followed.
+export fn jsrt_std_fs_chmod(path: [*:0]const u8, mode: f64) f64 {
+    const bits = root.intIn(mode, 0, 0o7777) orelse return root.fail("EINVAL");
+    return libcStatus(std.c.chmod, .{ path, @as(std.c.mode_t, @intCast(bits)) });
+}
+
+/// `access(2)`: whether the process may use the path as `mode` asks (0 exists, 4 read, 2 write,
+/// 1 execute, or a sum), symbolic links followed.
+export fn jsrt_std_fs_access(path: [*:0]const u8, mode: f64) f64 {
+    const bits = root.intIn(mode, 0, 7) orelse return root.fail("EINVAL");
+    return libcStatus(std.c.access, .{ path, @as(c_uint, @intCast(bits)) });
 }
 
 /// The file `jsrt_std_fs_read_bytes` read, until `jsrt_std_fs_read_bytes_take` copies it out.
@@ -122,12 +167,7 @@ export fn jsrt_std_fs_utimes(path: [*:0]const u8, atime_ms: f64, mtime_ms: f64) 
         msTimespec(atime_ms) orelse return root.fail("EINVAL"),
         msTimespec(mtime_ms) orelse return root.fail("EINVAL"),
     };
-    while (true) {
-        const rc = std.c.utimensat(std.c.AT.FDCWD, path, &times, 0);
-        if (rc == 0) return 0;
-        const err = std.c.errno(rc);
-        if (err != .INTR) return root.failErrno(err);
-    }
+    return libcStatus(std.c.utimensat, .{ std.c.AT.FDCWD, path, &times, 0 });
 }
 
 /// The last `readdir`'s names, freed when the next one replaces them.

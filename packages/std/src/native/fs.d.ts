@@ -14,7 +14,11 @@ export declare function jsrtStdFsStat(path: CString): number;
 /** @statorExtern jsrt_std_fs_stat_size */
 export declare function jsrtStdFsStatSize(): number;
 
-/** 0 other, 1 regular file, 2 directory. */
+/** `stat` of a symbolic link itself, through the same readers. */
+/** @statorExtern jsrt_std_fs_lstat */
+export declare function jsrtStdFsLstat(path: CString): number;
+
+/** 0 other, 1 regular file, 2 directory, 3 symbolic link (`lstat` only). */
 /** @statorExtern jsrt_std_fs_stat_kind */
 export declare function jsrtStdFsStatKind(): number;
 
@@ -29,6 +33,18 @@ export declare function jsrtStdFsUnlink(path: CString): number;
 
 /** @statorExtern jsrt_std_fs_rmdir */
 export declare function jsrtStdFsRmdir(path: CString): number;
+
+/** @statorExtern jsrt_std_fs_rename */
+export declare function jsrtStdFsRename(from: CString, to: CString): number;
+
+/** @statorExtern jsrt_std_fs_symlink */
+export declare function jsrtStdFsSymlink(target: CString, path: CString): number;
+
+/** @statorExtern jsrt_std_fs_chmod */
+export declare function jsrtStdFsChmod(path: CString, mode: number): number;
+
+/** @statorExtern jsrt_std_fs_access */
+export declare function jsrtStdFsAccess(path: CString, mode: number): number;
 
 /** Reads the whole file and parks it: the byte count, or -1 with the code recorded. */
 /** @statorExtern jsrt_std_fs_read_bytes */

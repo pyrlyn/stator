@@ -15549,3 +15549,15 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 444. `node:fs` members that change a tree (#394) (2027-01-01)
+
+`appendFileSync`, `readSync`, `renameSync`, `rmSync`, `chmodSync`, `accessSync`, `lstatSync`,
+`symlinkSync` and `constants` were STA1214 at 2caef90. `std/fs` gains `lstat`, `rename`, `symlink`,
+`chmod` and `access`; the rest is TypeScript over what was there. `rmSync` asks `lstat`, never
+`stat`, before it enters a directory: with `stat` a link inside the tree would empty the directory it
+names. A `Dirent` followed links for the same reason and answers `isSymbolicLink()` now.
+
+The code vocabulary had no `EXDEV` (it read as `EIO`, and a program that moves a file between disks
+tests for it) and folded `EPERM` into `EACCES`. Both are checked against Node 26.7.0 on Linux:
+`renameSync` from `/tmp` to `/dev/shm`, `chmodSync` of `/proc/self/status`.
