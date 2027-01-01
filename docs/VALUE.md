@@ -1869,6 +1869,17 @@ Real packages (dequal, minimist, ms) read builtins as plain values: `foo.constru
   callee forms. Any other constructor called without `new` throws a TypeError.
 - **`Object.prototype.hasOwnProperty` / `toString`** read as values (`%objectProto`) are closures
   that take their receiver from `call`/`apply`.
+- **Inherited from `Object.prototype`.** `hasOwnProperty`, `isPrototypeOf`, `propertyIsEnumerable`,
+  `toLocaleString`, `toString` and `valueOf` read on any receiver whose own lookup misses are those
+  same interned closures (`jsrt_object_proto_member`), called with the receiver as `this`. A property
+  of that name that holds `undefined` still shadows them, `in` finds them, and a chain that ends in
+  `null` (`Object.create(null)`, or `Object.setPrototypeOf(o, null)`) has none. An error, a Map and the
+  other builtins answer `toString` with their own prototype's text. A function's `toString` stays
+  missing because its source text is not kept, and so does `toLocaleString` on arrays, numbers, dates
+  and typed arrays, which format by locale. Both compilers treat these names on a class instance as
+  undeclared members (§4.24), so the read is dynamic; `constructor` is not among them.
+- **`Object.getPrototypeOf(o)`** of an ordinary object is the interned `Object.prototype`, and `null`
+  only for that object itself and for a chain cut off with `null`.
 - **`Object.hasOwn(obj, key)` on an Unknown receiver in JS.** A nullish receiver
   throws TypeError before key conversion. Other receivers use the runtime
   property key and share the own-property test with `hasOwnProperty.call`.

@@ -446,12 +446,28 @@ jsrt_value jsrt_function_bind_method(jsrt_value fn) {
 
 /* ------------------------------------------- Object.prototype methods as values (`has.call`) */
 
-static jsrt_value object_proto_call(uint32_t argc, const jsrt_value *argv, JSRTEnv *env) {
-  const uint32_t row = closure_row(env);
-  const jsrt_value self = jsrt_arg(argc, argv, 0);
-  if (row == 0) {
-    return jsrt_object_has_own(self, jsrt_arg(argc, argv, 1));
-  }
+/* `Object.prototype`'s methods, then `toString` of the builtin prototypes that have their own. Every
+ * closure takes its receiver as argument zero, so one interned value per row serves all receivers
+ * and `o.hasOwnProperty === Object.prototype.hasOwnProperty` holds. */
+enum {
+  PROTO_HAS_OWN,
+  PROTO_TO_STRING,
+  PROTO_VALUE_OF,
+  PROTO_IS_PROTOTYPE_OF,
+  PROTO_IS_ENUMERABLE,
+  PROTO_TO_LOCALE_STRING,
+  PROTO_KIND_TO_STRING,
+  PROTO_ROWS,
+};
+static const struct {
+  const char *name;
+  uint32_t length;
+} PROTO_METHODS[PROTO_ROWS] = {
+    {"hasOwnProperty", 1},       {"toString", 0},       {"valueOf", 0},  {"isPrototypeOf", 1},
+    {"propertyIsEnumerable", 1}, {"toLocaleString", 0}, {"toString", 0},
+};
+
+static jsrt_value object_tag(jsrt_value self) {
   /* Object.prototype.toString (§20.1.3.6): the builtin tag, with no Symbol.toStringTag. */
   const char *tag = "Object";
   if (self == JSRT_UNDEFINED) {
@@ -472,6 +488,8 @@ static jsrt_value object_proto_call(uint32_t argc, const jsrt_value *argv, JSRTE
     tag = "Date";
   } else if (jsrt_is_regexp(self)) {
     tag = "RegExp";
+  } else if (jsrt_is(self, JSRT_TAG_OBJECT) && jsrt_instanceof(self, &jsrt_class_error)) {
+    tag = "Error";
   } else {
     const char *kind = builtin_kind_name(self);
     if (kind != NULL && (strcmp(kind, "Map") == 0 || strcmp(kind, "Set") == 0 ||
@@ -486,21 +504,110 @@ static jsrt_value object_proto_call(uint32_t argc, const jsrt_value *argv, JSRTE
   return jsrt_string_from_utf8(buf, (size_t)n);
 }
 
-static jsrt_value object_proto_cache[2];
-
-jsrt_value jsrt_object_proto_method(const char *name) {
-  const uint32_t row = strcmp(name, "hasOwnProperty") == 0 ? 0U : 1U;
-  if (row == 1U && strcmp(name, "toString") != 0) {
-    jsrt_panic("jsrt_object_proto_method: unknown method");
+/* §20.1.3.3: whether `self` is on the prototype chain of `v`. */
+static bool is_prototype_of(jsrt_value self, jsrt_value v) {
+  if (!jsrt_is_object(v) || !jsrt_is_object(self)) {
+    return false;
   }
+  do {
+    v = jsrt_object_get_prototype_of(v);
+    if (v == self) {
+      return true;
+    }
+  } while (v != JSRT_NULL);
+  return false;
+}
+
+static jsrt_value object_proto_call(uint32_t argc, const jsrt_value *argv, JSRTEnv *env) {
+  const uint32_t row = closure_row(env);
+  const jsrt_value self = jsrt_arg(argc, argv, 0);
+  const jsrt_value argument = jsrt_arg(argc, argv, 1);
+  if (row == PROTO_TO_STRING) {
+    return object_tag(self);
+  }
+  if (jsrt_is_nullish(self)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to object");
+    return JSRT_UNDEFINED;
+  }
+  switch (row) {
+    case PROTO_HAS_OWN:
+      return jsrt_object_has_own(self, argument);
+    case PROTO_IS_PROTOTYPE_OF:
+      return jsrt_bool(is_prototype_of(self, argument));
+    case PROTO_IS_ENUMERABLE:
+      return jsrt_object_property_is_enumerable(self, argument);
+    case PROTO_TO_LOCALE_STRING:
+      /* §20.1.3.5 is Invoke(this, "toString"). */
+      return jsrt_call_with_this(jsrt_get_prop(self, "toString", NULL), self, 0, NULL);
+    case PROTO_KIND_TO_STRING:
+      return jsrt_builtin_to_string(self);
+    default: /* PROTO_VALUE_OF */
+      return self;
+  }
+}
+
+static jsrt_value object_proto_cache[PROTO_ROWS];
+
+static jsrt_value object_proto_row(uint32_t row) {
   if (object_proto_cache[row] == 0) {
     JSRTEnv *env = jsrt_env_new(NULL, 2);
     env->slots[0] = JSRT_UNDEFINED;
     env->slots[1] = jsrt_number((double)row);
-    object_proto_cache[row] =
-        jsrt_closure_new(object_proto_call, row == 0U ? 1U : 0U, name, env, true);
+    object_proto_cache[row] = jsrt_closure_new(object_proto_call, PROTO_METHODS[row].length,
+                                               PROTO_METHODS[row].name, env, true);
   }
   return object_proto_cache[row];
+}
+
+/* The row of `name` among Object.prototype's own methods, or PROTO_ROWS. */
+static uint32_t object_proto_index(const char *name) {
+  uint32_t row = 0;
+  while (row < PROTO_KIND_TO_STRING && strcmp(PROTO_METHODS[row].name, name) != 0) {
+    row++;
+  }
+  return row < PROTO_KIND_TO_STRING ? row : PROTO_ROWS;
+}
+
+jsrt_value jsrt_object_proto_method(const char *name) {
+  const uint32_t row = object_proto_index(name);
+  if (row == PROTO_ROWS) {
+    jsrt_panic("jsrt_object_proto_method: unknown method");
+  }
+  return object_proto_row(row);
+}
+
+/* False only for an object whose chain ends in `null`: `Object.create(null)` and what derives from
+ * it. Every other chain ends at Object.prototype. */
+static bool reaches_object_proto(jsrt_value v) {
+  while (jsrt_is_dynobj(v)) {
+    const JSRTDynObject *o = (const JSRTDynObject *)jsrt_ptr(v);
+    if (o->proto == 0) {
+      return o->cls != &jsrt_class_null_proto;
+    }
+    v = o->proto;
+  }
+  return true;
+}
+
+bool jsrt_object_proto_member(jsrt_value v, const char *key, jsrt_value *out) {
+  uint32_t row = object_proto_index(key);
+  if (row == PROTO_ROWS || !reaches_object_proto(v)) {
+    return false;
+  }
+  const bool plain = jsrt_is_dynobj(v) || jsrt_is_fixed_object(v);
+  if (row == PROTO_TO_LOCALE_STRING && !plain) {
+    return false; /* Array, Date, Number and the typed arrays format by locale themselves */
+  }
+  if (row == PROTO_TO_STRING) {
+    if (!jsrt_is(v, JSRT_TAG_OBJECT)) {
+      return false; /* a function's source text is not kept (docs/VALUE.md §4.16) */
+    }
+    if (!plain || jsrt_instanceof(v, &jsrt_class_error)) {
+      row = PROTO_KIND_TO_STRING;
+    }
+  }
+  *out = object_proto_row(row);
+  return true;
 }
 
 jsrt_value jsrt_object_proto_method_value(jsrt_value name) {

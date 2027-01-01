@@ -268,6 +268,9 @@ bool jsrt_builtin_constructor_of(jsrt_value v, jsrt_value *out);
 bool jsrt_builtin_ctor_static(jsrt_value fn, const char *key, jsrt_value *out);
 bool jsrt_builtin_member(jsrt_value obj, const char *key, jsrt_value *out);
 jsrt_value jsrt_object_proto_method(const char *name);
+/* The method of that name `v` inherits from Object.prototype, or from a builtin prototype that
+ * overrides its `toString`. False for any other name and for a chain that ends in `null`. */
+bool jsrt_object_proto_member(jsrt_value v, const char *key, jsrt_value *out);
 jsrt_value jsrt_arraybuffer_is_view(jsrt_value v);
 jsrt_value jsrt_function_call_method(jsrt_value fn, bool apply);
 /* Function.prototype.bind (docs/VALUE.md §4.16): `fn.bind` as a value, and the bound closures
@@ -840,6 +843,7 @@ jsrt_value jsrt_object_define_property(jsrt_value obj, jsrt_value key, jsrt_valu
 jsrt_value jsrt_object_define_properties(jsrt_value obj, jsrt_value props);
 jsrt_value jsrt_object_get_own_property_descriptor(jsrt_value obj, jsrt_value key);
 jsrt_value jsrt_object_get_own_property_descriptors(jsrt_value obj);
+jsrt_value jsrt_object_property_is_enumerable(jsrt_value obj, jsrt_value key);
 jsrt_value jsrt_object_get_prototype_of(jsrt_value obj);
 jsrt_value jsrt_object_set_prototype_of(jsrt_value obj, jsrt_value proto);
 

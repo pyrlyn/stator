@@ -870,10 +870,22 @@ pub fn isFunctionValueMember(g: *Gate, receiver: *Node, name: []const u8) bool {
     return !g.declaredOnlyInDeclarationFiles(api.propSymbol(prop));
 }
 
+/// Whether `property` is the lib `Object` interface's own: what the checker lends every object.
+fn isObjectPrototypeMember(g: *Gate, property: *api.Prop) bool {
+    const declarations = api.propDeclarations(property);
+    for (declarations) |d| {
+        const parent = d.parent orelse return false;
+        if (parent.data != .interface or !eql(api.text(parent.data.interface.name).?, "Object") or !g.inDeclarationFile(d)) return false;
+    }
+    return declarations.len > 0;
+}
+
 pub fn isUndeclaredMember(g: *Gate, receiver: *Node, name: []const u8) bool {
     const t = g.typeAt(receiver);
     const shape = tsTypeToHType(g, t);
-    return shape.* == .object and shape.object.namespace != true and g.property(t, name) == null;
+    if (shape.* != .object or shape.object.namespace == true) return false;
+    const property = g.property(t, name) orelse return true;
+    return !eql(name, "constructor") and isObjectPrototypeMember(g, property);
 }
 
 pub fn isUndeclaredMemberRead(g: *Gate, e: *Node) bool {
