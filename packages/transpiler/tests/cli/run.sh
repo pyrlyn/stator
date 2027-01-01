@@ -31,6 +31,10 @@ dir=$here/fixtures/unknown-flag
 out=$("$STATOR_TRANSPILER" check -p "$dir" --notARealOption 2>&1 || true)
 expect_lines unknown-flag "$out" "$dir/.cli-expect"
 
+dir=$here/fixtures/misspelled-option
+out=$("$STATOR_TRANSPILER" check -p "$dir" --noEmitOnErr 2>&1 || true)
+expect_lines misspelled-option "$out" "$dir/.cli-expect"
+
 dir=$here/fixtures/missing-extends
 out=$("$STATOR_TRANSPILER" check -p "$dir" 2>&1 || true)
 expect_lines missing-extends "$out" "$dir/.cli-expect"

@@ -15549,3 +15549,18 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 437. The transpiler refuses options it does not know (#360) (2027-01-01)
+
+`applyOptions` read the names `Options` has and dropped every other key. With `noEmitOnErr` for
+`noEmitOnError` a project with a type error was written, and with `outDir: ["dist"]` the JavaScript
+landed beside the sources, both without a word about the option. Unknown names, wrong value types and
+command-line-only names are now config errors, with tsc 7.1.2's codes and wording, and a build with a
+config error writes nothing. tsc does write in that case. The list of names tsc accepts was read from
+that binary, one generated tsconfig per name.
+
+A config error no longer holds back the type errors, because tsc reports both.
+
+**Left as it is.** Without `rootDir`, `outDir` mirrors the sources' common folder, as in tsc 6 and as
+the `simple-out` fixture expects. tsc 7 mirrors the tsconfig's folder and reports TS5011 where the two
+differ. Following it would turn working builds into errors, so that is the creator's decision.

@@ -47,7 +47,9 @@ only. Other module transformations and byte-for-byte tsc output are outside this
 Install the reference with `(cd tests && npm ci --ignore-scripts)` before running
 `bash tests/emit/commonjs.sh`.
 
-`check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`; invalid booleans report `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored.
+`check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`, or `TS5025` with the closest name; a value of the wrong type reports `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored. The same holds for `compilerOptions` in `tsconfig.json`, where a command-line-only name reports `TS6266`, `outFile` reports `TS5102` and `null` takes back an inherited value. A build with any of these errors writes nothing. Type errors are still reported beside them, as in tsc.
+
+`build` writes JavaScript only. With `declaration`, `declarationMap`, `sourceMap`, `inlineSourceMap`, `incremental` or `composite` on, it prints a warning for each and still writes the JavaScript. `emitDeclarationOnly` is an error, because every file it would write is one the project did not ask for. Values of `target`, `module`, `jsx` and the other named sets are not checked yet.
 
 ## JavaScript type inference
 

@@ -8,11 +8,6 @@ fn oom() noreturn {
     @panic("out of memory");
 }
 
-fn diagUnknown(a: Allocator, cfg: *Config, name: []const u8) void {
-    const msg = std.fmt.allocPrint(a, "Unknown compiler option '{s}'.", .{name}) catch oom();
-    cfg.config_diags.append(a, .{ .code = 5023, .option = name, .msg = msg }) catch oom();
-}
-
 fn diag5024(a: Allocator, cfg: *Config, name: []const u8) void {
     const msg = std.fmt.allocPrint(a, "Compiler option '{s}' requires a value of type boolean.", .{name}) catch oom();
     cfg.config_diags.append(a, .{ .code = 5024, .option = name, .msg = msg }) catch oom();
@@ -78,6 +73,6 @@ pub fn apply(a: Allocator, cwd: []const u8, cfg: *Config, argv: []const []const 
                 matched = true;
             }
         }
-        if (!matched) diagUnknown(a, cfg, opt);
+        if (!matched) project.unknownOption(a, cfg, opt);
     }
 }

@@ -1,0 +1,10 @@
+error TS5025: Unknown compiler option 'OutDir'. Did you mean 'outDir'?
+error TS5025: Unknown compiler option 'strictly'. Did you mean 'strict'?
+error TS5023: Unknown compiler option 'nothingLikeIt'.
+error TS6266: Option 'watch' can only be specified on command line.
+error TS5102: Option 'outFile' has been removed.
+error TS5024: Compiler option 'strict' requires a value of type boolean.
+error TS5024: Compiler option 'rootDir' requires a value of type string.
+error TS5024: Compiler option 'lib' requires a value of type Array.
+error TS5025: Unknown compiler option 'noEmitOnErr'. Did you mean 'noEmitOnError'?
+error TS2322:

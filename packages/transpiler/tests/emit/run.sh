@@ -53,13 +53,14 @@ assert_case() {
 			done <"$source/.emit-expect"
 		fi
 		snapshot "$dir" >"$work/tree-$jobs"
-		if [ "$expect_exit" = 2 ]; then
-			diff -u "$work/before" "$work/tree-$jobs"
-		elif [ "$expect_exit" = 0 ]; then
+		# A build may report errors and still write: the fixture that expects files lists them.
+		if [ -f "$source/.emit-tree" ]; then
 			tree=$(cd "$dir" && find . -type f | sed -n 's|^\./dist/|dist/|p;s|^\./out/|out/|p' | sort)
 			[ "$tree" = "$(cat "$source/.emit-tree")" ] || { echo "FAIL $name: $tree" >&2; exit 1; }
 			(cd "$dir" && find . -type f ! -path './out/*' ! -path './dist/*' -print0 | sort -z | xargs -0 sha256sum) >"$work/inputs"
 			(cd "$source" && find . -type f -print0 | sort -z | xargs -0 sha256sum) | diff -u - "$work/inputs"
+		elif [ "$expect_exit" = 2 ]; then
+			diff -u "$work/before" "$work/tree-$jobs"
 		fi
 	done
 	diff -u "$work/tree-1" "$work/tree-8"
@@ -71,6 +72,13 @@ assert_case no-emit-on-error 2
 assert_case duplicate-output 2
 assert_case overwrite-input 2
 assert_case bad-config 2
+assert_case all-kinds 0
+assert_case emit-on-error 2
+assert_case unwritten-outputs 0
+assert_case bad-root 2
+assert_case unknown-option 2
+assert_case wrong-type-option 2
+assert_case declaration-only 2
 
 cross=$work/cross-input
 mkdir -p "$cross/dist"
@@ -91,13 +99,27 @@ echo 'error TS5033:' >"$escape/.emit-expect"
 assert_case escape 2
 
 cp -R "$here/fixtures/simple-out" "$work/hardlink"
+rm "$work/hardlink/.emit-tree"
 mkdir "$work/hardlink/dist"
 echo 'error TS5055:' >"$work/hardlink/.emit-expect"
 assert_case hardlink 2
 
+# macOS folds case, so there the two names are one file and one output.
+mkdir -p "$work/case-fold"
+touch "$work/case-fold/probe"
+if [ ! -e "$work/case-fold/PROBE" ]; then
+	rm "$work/case-fold/probe"
+	echo '{"compilerOptions":{"rootDir":".","outDir":"dist","target":"ES2022","module":"ESNext","types":[]},"files":["a.ts","A.ts"]}' >"$work/case-fold/tsconfig.json"
+	echo 'export const lower = 1;' >"$work/case-fold/a.ts"
+	echo 'export const upper = 2;' >"$work/case-fold/A.ts"
+	printf 'dist/A.js\ndist/a.js\n' >"$work/case-fold/.emit-tree"
+	assert_case case-fold 0
+fi
+
 # A directory at the final filename allows planning but prevents writing.
 blocked=$work/write-failure
 cp -R "$here/fixtures/simple-out" "$blocked"
+rm "$blocked/.emit-tree"
 mkdir -p "$blocked/dist/a.js"
 echo 'could not write 1 output file' >"$blocked/.emit-expect"
 assert_case write-failure 1

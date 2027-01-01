@@ -1,0 +1,2 @@
+error TS5025: Unknown compiler option 'noEmitOnErr'. Did you mean 'noEmitOnError'?
+error TS2322:
