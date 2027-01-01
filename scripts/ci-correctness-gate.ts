@@ -125,5 +125,5 @@ if (macosCiDisabled) {
   );
 }
 console.log(
-  `ci-correctness-gate: ${macosCiDisabled ? 'partial' : 'full'} ok at ${sha} (head ${head}), ${String(evidence.length)} test steps`,
+  `ci-correctness-gate: ${macosCiDisabled ? 'partial' : 'full'} ok at ${sha}, ${String(evidence.length)} test steps`,
 );
