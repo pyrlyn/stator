@@ -224,13 +224,28 @@ static int radix_digit(uint16_t ch, unsigned base) {
   return val < base ? (int)val : -1;
 }
 
-static jsrt_value bigint_from_string(jsrt_value s) {
+/* Throws `before`, the value's text and `after` as one message. The value is a primitive. */
+static jsrt_value throw_not_bigint(const JSRTClass *cls, const char *before, jsrt_value v,
+                                   const char *after) {
+  JSRT_FRAME(2);
+  JSRT_LOCAL(0) = jsrt_builtin_to_string(v);
+  JSRT_LOCAL(1) = jsrt_string_from_utf8(before, strlen(before));
+  JSRT_LOCAL(0) = jsrt_string_concat(JSRT_LOCAL(1), JSRT_LOCAL(0));
+  JSRT_LOCAL(1) = jsrt_string_from_utf8(after, strlen(after));
+  JSRT_LOCAL(0) = jsrt_string_concat(JSRT_LOCAL(0), JSRT_LOCAL(1));
+  jsrt_throw(jsrt_error_new(cls, JSRT_LOCAL(0)));
+  JSRT_FRAME_POP();
+  return JSRT_UNDEFINED;
+}
+
+/* StringToBigInt (§7.1.14), or NULL when the text is not a StringIntegerLiteral. */
+static JSRTBigInt *parse_string(jsrt_value s) {
   uint32_t end = jsrt_string_length(s);
   uint32_t pos = 0;
   for (; pos < end && is_bigint_space(jsrt_string_char(s, pos)); pos++) {}
   for (; end > pos && is_bigint_space(jsrt_string_char(s, end - 1)); end--) {}
   if (pos >= end) {
-    return bi_box(bi_new_copy("0", false));
+    return bi_new_copy("0", false);
   }
   if (end - pos >= 2 && jsrt_string_char(s, pos) == '0') {
     uint16_t prefix = jsrt_string_char(s, pos + 1);
@@ -245,8 +260,7 @@ static jsrt_value bigint_from_string(jsrt_value s) {
     if (base != 0) {
       pos += 2;
       if (pos >= end) {
-        jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
-        return JSRT_UNDEFINED;
+        return NULL;
       }
       char *mag = mag_calloc(2);
       mag[0] = '0';
@@ -254,14 +268,13 @@ static jsrt_value bigint_from_string(jsrt_value s) {
         int d = radix_digit(jsrt_string_char(s, pos), base);
         if (d < 0) {
           free(mag);
-          jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
-          return JSRT_UNDEFINED;
+          return NULL;
         }
         char *next = mul_add_small(mag, base, (unsigned)d);
         free(mag);
         mag = next;
       }
-      return bi_box(bi_new_from_temp_mag(mag, false));
+      return bi_new_from_temp_mag(mag, false);
     }
   }
   bool neg = false;
@@ -273,8 +286,7 @@ static jsrt_value bigint_from_string(jsrt_value s) {
     pos++;
   }
   if (pos >= end) {
-    jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
-    return JSRT_UNDEFINED;
+    return NULL;
   }
   size_t count = (size_t)(end - pos);
   char *buf = mag_calloc(count + 1);
@@ -282,12 +294,11 @@ static jsrt_value bigint_from_string(jsrt_value s) {
     uint16_t ch = jsrt_string_char(s, pos + (uint32_t)i);
     if (ch < '0' || ch > '9') {
       free(buf);
-      jsrt_throw_error(&jsrt_class_syntax_error, "Cannot convert string to a BigInt");
-      return JSRT_UNDEFINED;
+      return NULL;
     }
     buf[i] = (char)ch;
   }
-  return bi_box(bi_new_from_temp_mag(buf, neg));
+  return bi_new_from_temp_mag(buf, neg);
 }
 
 jsrt_value jsrt_bigint_from_number(jsrt_value v) {
@@ -295,20 +306,30 @@ jsrt_value jsrt_bigint_from_number(jsrt_value v) {
     JSRTBigInt *src = as_bi(v);
     return bi_box(bi_new_copy(src->digits, src->negative));
   }
-  if (v == JSRT_UNDEFINED || v == JSRT_NULL) {
-    jsrt_throw_error(&jsrt_class_type_error, "Cannot convert undefined or null to a BigInt");
-    return JSRT_UNDEFINED;
+  if (v == JSRT_UNDEFINED || v == JSRT_NULL || jsrt_is_symbol(v)) {
+    return throw_not_bigint(&jsrt_class_type_error, "Cannot convert ", v, " to a BigInt");
   }
   if (jsrt_is(v, JSRT_TAG_BOOL)) {
     return bi_box(bi_new_copy(jsrt_as_bool(v) ? "1" : "0", false));
   }
   if (jsrt_is(v, JSRT_TAG_STRING)) {
-    return bigint_from_string(v);
+    JSRTBigInt *parsed = parse_string(v);
+    return parsed == NULL
+               ? throw_not_bigint(&jsrt_class_syntax_error, "Cannot convert ", v, " to a BigInt")
+               : bi_box(parsed);
+  }
+  if (jsrt_is_object(v)) {
+    JSRT_FRAME(1);
+    JSRT_LOCAL(0) = jsrt_to_primitive(v, JSRT_HINT_NUMBER);
+    const jsrt_value converted =
+        jsrt_pending() ? JSRT_UNDEFINED : jsrt_bigint_from_number(JSRT_LOCAL(0));
+    JSRT_FRAME_POP();
+    return converted;
   }
   double d = jsrt_to_number(v);
   if (!isfinite(d) || d != trunc(d)) {
-    jsrt_throw_error(&jsrt_class_range_error, "Cannot convert a number to a BigInt");
-    return JSRT_UNDEFINED;
+    return throw_not_bigint(&jsrt_class_range_error, "The number ", v,
+                            " cannot be converted to a BigInt because it is not an integer");
   }
   bool neg = d < 0.0 || (d == 0.0 && signbit(d));
   char buf[320];
@@ -515,6 +536,49 @@ jsrt_value jsrt_bigint_neg(jsrt_value v) {
   }
   bool neg = strcmp(b->digits, "0") != 0 ? !b->negative : false;
   return bi_box(bi_new_copy(b->digits, neg));
+}
+
+static int cmp_signed(const JSRTBigInt *a, const JSRTBigInt *b) {
+  if (a->negative != b->negative) {
+    return a->negative ? -1 : 1;
+  }
+  const int c = cmp_mag(a->digits, b->digits);
+  return a->negative ? -c : c;
+}
+
+/* `a` against a primitive, exactly: a fraction or an infinity is never rounded into a BigInt, and
+ * the BigInt is never rounded into a double. */
+static bool order_against(const JSRTBigInt *a, jsrt_value v, int *order) {
+  if (jsrt_is_bigint(v) || jsrt_is(v, JSRT_TAG_STRING)) {
+    const JSRTBigInt *b = jsrt_is_bigint(v) ? as_bi(v) : parse_string(v);
+    if (b != NULL) {
+      *order = cmp_signed(a, b);
+    }
+    return b != NULL;
+  }
+  const double d = jsrt_to_number(v);
+  if (isnan(d)) {
+    return false;
+  }
+  if (isinf(d)) {
+    *order = d > 0.0 ? -1 : 1;
+    return true;
+  }
+  const double whole = trunc(d);
+  *order = cmp_signed(a, as_bi(jsrt_bigint_from_number(jsrt_number(whole))));
+  if (*order == 0 && d != whole) {
+    *order = d > whole ? -1 : 1;
+  }
+  return true;
+}
+
+bool jsrt_bigint_order(jsrt_value a, jsrt_value b, int *order) {
+  if (jsrt_is_bigint(a)) {
+    return order_against(as_bi(a), b, order);
+  }
+  const bool ordered = order_against(as_bi(b), a, order);
+  *order = -*order;
+  return ordered;
 }
 
 bool jsrt_bigint_equals(jsrt_value a, jsrt_value b) {
