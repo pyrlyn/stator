@@ -15549,3 +15549,18 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 438. The install smoke covers the Vite plugin, the types and the Zig commands (#359) (2027-01-01)
+
+`pnpm run test:pack` installed `statorc` alone, and only recorded help text for the Zig commands when
+a local build happened to exist. It now installs `vite-stator` beside it and runs `vite build` there,
+checks a consumer against the declarations, builds a mixed project under `node: true`, breaks the
+install to see STA0011, and runs `stator-transpiler` and `stator-engine` from a prefix outside the
+checkout.
+
+**What it showed.** `vite-stator` cannot be published as its workspace manifest stands: `exports`
+names `src/index.ts`, and Node strips no types below `node_modules`. The smoke stages compiled JS and
+declarations, as it does for `statorc`. The workspace manifests are unchanged, because the workspace
+runs from source. A release job has to stage the packages the same way.
+
+**Not decided here.** Where the packages are published, under which versions, and for which hosts.
