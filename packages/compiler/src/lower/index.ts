@@ -570,7 +570,7 @@ export function lowerProgram(
   }
   files.slice(0, -1).forEach((file, ordinal) => dependencyOrdinals.set(file, ordinal));
   programModules = files;
-  frontendTypes.noteSubclassedClasses(files, checker);
+  frontendTypes.noteProgramFacts(files, checker);
   let current = entry;
   // Every module is a scope of its own under the shared root (plan.md §11c T11.5a): a module sees
   // its own top-level names and its imports, never another module's. All of them share the

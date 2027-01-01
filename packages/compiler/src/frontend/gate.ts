@@ -85,9 +85,10 @@ export function gateProgram(program: ts.Program, mode: Mode, onNode = false): Di
   const diagnostics: Diagnostic[] = [];
   const typeChecker = program.getTypeChecker();
   const classNameCounts = countClassNames(program, mode);
-  frontendTypes.noteSubclassedClasses(
+  frontendTypes.noteProgramFacts(
     program.getSourceFiles().filter((file) => !file.isDeclarationFile),
     typeChecker,
+    mode === 'js',
   );
 
   // Check each source file

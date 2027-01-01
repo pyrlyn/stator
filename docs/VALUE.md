@@ -868,7 +868,17 @@ where that is decided: a FROZEN property is non-configurable, so it raises Node'
 `TypeError: Cannot delete property 'x' of #<Object>`; a fixed-layout receiver and an array
 element abort with `STA2007`, the mirror of `STA2004` below — a `JSRTClass` has no way to spell a
 missing slot, and a hole has no representation at all. Where the receiver's type is known the
-frontend refuses before any of that: `STA1108` in ts mode, `STA1205` in js. Keys are `const char *` with program lifetime
+frontend refuses before any of that: `STA1108` in ts mode, `STA1205` in js.
+
+In `js` mode an object literal rarely is such a receiver. The frontend collects the names the
+program's `delete` expressions remove (`noteProgramFacts`): the key an expression spells, or every
+name its receiver declares when the key is a run-time value. A literal shape declaring one of them
+is a shape-table object from the start (`losesMember`). It goes by name because the receiver is
+often an untyped parameter, and because two literals of one shape meet in an array. Every other
+literal keeps its fixed layout. `delete o[k]` on an untyped `o` names nothing, so a fixed literal
+reaching it still aborts with `STA2007`.
+
+Keys are `const char *` with program lifetime
 (generated C passes string literals; `jsrt_shape_key` interns a UTF-8 conversion of a JS string
 into the same immortal table when a transition or another immortal table stores the pointer).
 A lookup that only compares (`jsrt_get_prop_value`, `in`, `delete`, `Object.hasOwn`, an

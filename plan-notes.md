@@ -15549,3 +15549,13 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 443. A literal that loses a member is a dynamic shape in `js` mode (#389) (2027-01-01)
+
+At 2caef90 `const obj = { a: 1, b: 2 }; delete obj.a` was STA1205, and the same literal passed to
+`function strip(x) { delete x.a }` aborted with STA2007. A `JSRTClass` cannot lose a slot, so the
+literal has to be a shape-table object before the `delete` runs. Following the one literal the
+checker names is not enough: in `[{ k: 1, v: 'x' }, { k: 2, v: 'y' }]` both elements get the symbol
+of one literal, and an untyped parameter names none. The rule goes by name instead: a literal shape
+declaring a name some `delete` removes is dynamic. Only `js` mode collects names, so `ts` layouts do
+not change. Left: a class instance (STA1205), and a run-time key on an untyped receiver (STA2007).

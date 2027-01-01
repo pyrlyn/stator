@@ -349,7 +349,7 @@ pub fn namespaceModule(g: *const Gate, t: *Type) ?*Node {
 }
 
 fn shapeTypeToHType(g: *Gate, t: *Type, depth: u32) ?*const HType {
-    if (!api.isAnonymousShape(t) or g.callSignatures(t).len > 0 or g.constructSignatures(t).len > 0 or g.indexInfos(t).len > 0) return null;
+    if (!api.isAnonymousShape(t) or g.callSignatures(t).len > 0 or g.constructSignatures(t).len > 0 or g.indexInfos(t).len > 0 or losesMember(g, t)) return null;
     var fields: std.ArrayList(HField) = .empty;
     var methods: std.ArrayList(HField) = .empty;
     for (g.properties(t)) |const_prop| {
@@ -402,7 +402,64 @@ pub fn isDynamicShape(g: *Gate, t: *Type) bool {
         const prop: *Prop = @constCast(const_prop);
         trigger = trigger or prop.optional or api.propHasAccessor(prop) or isProtoDataProperty(prop);
     }
-    return trigger or g.indexInfos(t).len > 0 or properties.len == 0;
+    return trigger or g.indexInfos(t).len > 0 or properties.len == 0 or losesMember(g, t);
+}
+
+/// Whether the program may remove a member from an object of this literal shape: a fixed layout has
+/// no spelling for a missing slot. By name, because two literals of one shape meet in an array or a
+/// parameter and the checker then types both as either.
+fn losesMember(g: *Gate, t: *Type) bool {
+    if (g.mode != .js or !api.isAnonymousShape(t)) return false;
+    const names = deletedNames(g);
+    if (names.count() == 0) return false;
+    for (g.properties(t)) |prop| if (names.contains(prop.name)) return true;
+    return false;
+}
+
+/// The names some `delete` removes from an object that may have been written as a literal. Only
+/// `js` mode asks: in `ts` mode a fixed shape never loses a member. The gate and the lowering each
+/// hold their own `Gate`, so each walks the program once.
+fn deletedNames(g: *Gate) *const std.StringHashMapUnmanaged(void) {
+    if (g.deleted_names) |*names| return names;
+    const Walk = struct {
+        g: *Gate,
+        names: std.StringHashMapUnmanaged(void) = .empty,
+        fn visit(w: *@This(), n: *Node) void {
+            if (n.data == .delete_expr) noteDelete(w.g, n, &w.names);
+            api.ast.forEachChild(n, w, visit);
+        }
+    };
+    var walk: Walk = .{ .g = g };
+    for (g.c.prog.files.items) |source| {
+        if (source.file.is_dts or source.is_lib) continue;
+        walk.visit(source.file.root);
+    }
+    g.deleted_names = walk.names;
+    return &g.deleted_names.?;
+}
+
+fn noteDelete(g: *Gate, node: *Node, names: *std.StringHashMapUnmanaged(void)) void {
+    const operand = api.skipParens(node.data.delete_expr.expr);
+    const receiver = switch (operand.data) {
+        .prop_access => |x| x.expr,
+        .elem_access => |x| x.expr,
+        else => return,
+    };
+    const t = g.typeAt(receiver);
+    if (api.typeSymbol(t)) |sym| if (sym.resolve().value_decl) |d| if (api.isClassLike(d)) return;
+    const key = switch (operand.data) {
+        .prop_access => |x| api.text(x.name),
+        .elem_access => |x| elementStaticKey(g, x.index),
+        else => unreachable,
+    };
+    if (key) |name| {
+        names.put(g.a, name, {}) catch oom();
+        return;
+    }
+    for (api.parts(g, t)) |shape| {
+        if (!api.isAnonymousShape(shape)) continue;
+        for (g.properties(shape)) |prop| names.put(g.a, prop.name, {}) catch oom();
+    }
 }
 
 pub fn computedKeyStaticName(g: *Gate, name: *Node) ?[]const u8 {

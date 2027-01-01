@@ -74,6 +74,8 @@ pub const Gate = struct {
     diagnostics: std.ArrayList(Diagnostic) = .empty,
     /// Names a JS file declares by assigning to their members at its top level (`collectJsGlobals`).
     js_globals: std.StringHashMapUnmanaged(void) = .empty,
+    /// Names some `delete` removes from a literal's object, once something asked (`deletedNames`).
+    deleted_names: ?std.StringHashMapUnmanaged(void) = null,
     /// `isNeverWritten` scans a whole file per declaration, so its answer is kept.
     never_written: std.AutoHashMapUnmanaged(*Node, bool) = .empty,
     /// Guards the mutual recursion of the HType conversion on self-referential classes.
