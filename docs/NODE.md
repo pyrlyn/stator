@@ -18,7 +18,7 @@ for the module and expected to pass under Stator, from
 `packages/tests/node-suite/expectations.json`, which `pnpm run test:node-suite` holds to the
 truth (plan.md §11c T11.7).
 
-**Total: 143 / 2370 members covered (6%) across 58 modules.**
+**Total: 160 / 2370 members covered (7%) across 58 modules.**
 **Slice N1 (`tsc`): 33 / 37 (89%).**
 **Node tests: 2 / 17 selected files pass.**
 
@@ -40,7 +40,7 @@ truth (plan.md §11c T11.7).
 | [`node:domain`](#nodedomain) | 0 | 12 | 0% | 0 | 0 |  |
 | [`node:events`](#nodeevents) | 0 | 47 | 0% | 19 | 0 |  |
 | [`node:fs`](#nodefs) | 26 | 124 | 21% | 182 | 15 |  |
-| [`node:fs/promises`](#nodefspromises) | 0 | 33 | 0% | 78 | 0 |  |
+| [`node:fs/promises`](#nodefspromises) | 17 | 33 | 52% | 78 | 0 |  |
 | [`node:http`](#nodehttp) | 0 | 87 | 0% | 8 | 0 |  |
 | [`node:http2`](#nodehttp2) | 0 | 64 | 0% | 0 | 0 |  |
 | [`node:https`](#nodehttps) | 0 | 13 | 0% | 3 | 0 |  |
@@ -1273,43 +1273,43 @@ truth (plan.md §11c T11.7).
 
 ### node:fs/promises
 
-<details><summary><code>node:fs/promises</code> — 0 / 33 (0%)</summary>
+<details><summary><code>node:fs/promises</code> — 17 / 33 (52%)</summary>
 
 | Member | Kind | Covered | Corpus | tsc |
 | --- | --- | --- | --- | --- |
-| `access` | function | — | 2 |  |
-| `appendFile` | function | — | 2 |  |
-| `chmod` | function | — |  |  |
+| `access` | function | ✅ | 2 |  |
+| `appendFile` | function | ✅ | 2 |  |
+| `chmod` | function | ✅ |  |  |
 | `chown` | function | — |  |  |
-| `constants` | value | — | 1 |  |
+| `constants` | value | ✅ | 1 |  |
 | `copyFile` | function | — | 3 |  |
 | `cp` | function | — |  |  |
 | `glob` | function | — |  |  |
 | `lchmod` | function | — |  |  |
 | `lchown` | function | — |  |  |
 | `link` | function | — |  |  |
-| `lstat` | function | — | 2 |  |
+| `lstat` | function | ✅ | 2 |  |
 | `lutimes` | function | — |  |  |
-| `mkdir` | function | — | 6 |  |
+| `mkdir` | function | ✅ | 6 |  |
 | `mkdtemp` | function | — | 2 |  |
 | `mkdtempDisposable` | function | — |  |  |
 | `open` | function | — |  |  |
 | `opendir` | function | — |  |  |
-| `readFile` | function | — | 25 |  |
-| `readdir` | function | — | 6 |  |
+| `readFile` | function | ✅ | 25 |  |
+| `readdir` | function | ✅ | 6 |  |
 | `readlink` | function | — |  |  |
-| `realpath` | function | — | 3 |  |
-| `rename` | function | — | 3 |  |
-| `rm` | function | — | 5 |  |
-| `rmdir` | function | — | 2 |  |
-| `stat` | function | — | 8 |  |
+| `realpath` | function | ✅ | 3 |  |
+| `rename` | function | ✅ | 3 |  |
+| `rm` | function | ✅ | 5 |  |
+| `rmdir` | function | ✅ | 2 |  |
+| `stat` | function | ✅ | 8 |  |
 | `statfs` | function | — |  |  |
-| `symlink` | function | — |  |  |
+| `symlink` | function | ✅ |  |  |
 | `truncate` | function | — |  |  |
-| `unlink` | function | — | 3 |  |
-| `utimes` | function | — |  |  |
+| `unlink` | function | ✅ | 3 |  |
+| `utimes` | function | ✅ |  |  |
 | `watch` | function | — |  |  |
-| `writeFile` | function | — | 5 |  |
+| `writeFile` | function | ✅ | 5 |  |
 
 </details>
 

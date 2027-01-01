@@ -526,7 +526,9 @@ answers a `Buffer` (plan-notes 400). Its gaps: paths are strings only (no `Buffe
 `readdirSync` lists in byte order; `constants` has no `O_*` creation flags; `rmSync` does not
 retry; a `Stats` carries `size`, `mtimeMs`, `mtime`,
 `isFile`, `isDirectory` and `isSymbolicLink` only; a system error is not an `Error` instance;
-`watch`, `watchFile` and `unwatchFile` wait on the event loop (N2). `node:process` (T11.6), the
+`watch`, `watchFile` and `unwatchFile` wait on the event loop (N2). `node:fs/promises` (#393): the
+promise forms of those members, each done on the calling thread when it is called, so a failure is a
+rejection but two calls never overlap; `open` and `FileHandle` have not landed. `node:process` (T11.6), the
 members `tsc` reads plus their neighbours: `argv`, `argv0`, `execArgv`, `execPath`, `env`, `cwd`,
 `exit`, `exitCode`, `platform`, `arch`, `pid`, `ppid`, `memoryUsage`, `nextTick`, `stdout` and
 `stderr` (below). Each module's default export is the module object

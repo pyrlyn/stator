@@ -12,6 +12,7 @@ import crypto from './crypto.ts';
 import { existsSync, realpathSync } from './internal/fs.ts';
 import { NodeError } from './internal/errors.ts';
 import fs from './fs.ts';
+import fsPromises from './fs/promises.ts';
 import { fileHrefToPath } from './internal/url.ts';
 import os from './os.ts';
 import path from './path.ts';
@@ -121,6 +122,8 @@ function landed(id: string): unknown {
       return crypto;
     case 'fs':
       return fs;
+    case 'fs/promises':
+      return fsPromises;
     case 'module':
       return moduleObject;
     case 'os':

@@ -69,6 +69,25 @@
     "writeFileSync": ["ts/node_fs.ts", "js/node_fs.js"],
     "writeSync": ["ts/node_fs.ts"]
   },
+  "fs/promises": {
+    "access": ["ts/node_fs_promises.ts"],
+    "appendFile": ["ts/node_fs_promises.ts"],
+    "chmod": ["ts/node_fs_promises.ts"],
+    "constants": ["ts/node_fs_promises.ts"],
+    "lstat": ["ts/node_fs_promises.ts"],
+    "mkdir": ["ts/node_fs_promises.ts", "js/node_fs_promises.js"],
+    "readFile": ["ts/node_fs_promises.ts", "js/node_fs_promises.js"],
+    "readdir": ["ts/node_fs_promises.ts"],
+    "realpath": ["ts/node_fs_promises.ts"],
+    "rename": ["ts/node_fs_promises.ts"],
+    "rm": ["ts/node_fs_promises.ts", "js/node_fs_promises.js"],
+    "rmdir": ["ts/node_fs_promises.ts", "js/node_fs_promises.js"],
+    "stat": ["ts/node_fs_promises.ts"],
+    "symlink": ["ts/node_fs_promises.ts"],
+    "unlink": ["ts/node_fs_promises.ts"],
+    "utimes": ["ts/node_fs_promises.ts"],
+    "writeFile": ["ts/node_fs_promises.ts", "js/node_fs_promises.js"]
+  },
   "module": {
     "builtinModules": ["ts/node_module.ts"],
     "createRequire": ["ts/node_module.ts", "js/node_module.js"],
