@@ -337,7 +337,7 @@
     "reject": ["ts/async_await.ts", "js/async_await.js"],
     "allSettled": [],
     "any": [],
-    "race": [],
+    "race": ["ts/promise_race.ts", "js/promise_race.js"],
     "withResolvers": [],
     "try": []
   },

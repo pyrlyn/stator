@@ -15549,3 +15549,16 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 441. Promise.race (#387) (2027-01-01)
+
+Entry 426 left `Promise.race` refused with STA1214. It is the fourth `promise-static` method, in both
+modes and both compilers. Entry 429's walk over an iterable moved into one function that `all` and
+`race` share, so acquisition and step failures reject the same way.
+
+A race needs no record per item: the reaction's state is the result promise, and settling a settled
+promise is already a no-op. A losing item that rejects has a subscriber, so it is not an unhandled
+rejection. `Promise.race([])` stays pending, as in Node.
+
+**Left as it is.** `Promise.allSettled`, `any`, `try` and `withResolvers` are still `not-yet`. `any`
+needs `AggregateError` first.

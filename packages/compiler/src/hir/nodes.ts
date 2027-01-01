@@ -1119,19 +1119,20 @@ export interface ObjectStaticCall extends Node {
 }
 
 /** The `Promise` namespace calls the subset can spell. `all` takes a synchronous iterable
- * and fulfills with an array in iteration order; `resolve` and
- * `reject` are the two one-argument constructors that need no executor.
+ * and fulfills with an array in iteration order; `race` takes the same and settles as its first
+ * settled item does; `resolve` and `reject` are the two one-argument constructors that need no
+ * executor.
  *
  * `.then` / `.catch` / `.finally` / `new Promise(executor)` are `PromiseMethodCall` and
  * `PromiseConstruct`: a handler throw is a completion from `jsrt_call_protected` (docs/VALUE.md
  * §4.9), not an unwind into library C. */
-export type PromiseStaticMethod = 'all' | 'reject' | 'resolve';
+export type PromiseStaticMethod = 'all' | 'race' | 'reject' | 'resolve';
 
 export interface PromiseStaticCall extends Node {
   readonly kind: 'promise-static';
   readonly method: PromiseStaticMethod;
   readonly arg: Expression;
-  /** What the resulting promise settles with — `T` for `resolve`/`reject`, `T[]` for `all`. */
+  /** What the resulting promise settles with — `T` for `resolve`/`reject`/`race`, `T[]` for `all`. */
   readonly type: HType;
 }
 

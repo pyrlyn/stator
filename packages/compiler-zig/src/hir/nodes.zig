@@ -495,7 +495,7 @@ pub const ObjectStaticMethod = enum {
 
 pub const ObjectStaticCall = StaticCall(ObjectStaticMethod);
 
-pub const PromiseStaticMethod = enum { all, reject, resolve };
+pub const PromiseStaticMethod = enum { all, race, reject, resolve };
 
 pub const PromiseStaticCall = struct { type: *const HType, span: Span, method: PromiseStaticMethod, arg: Expression };
 
