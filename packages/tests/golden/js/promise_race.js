@@ -1,5 +1,5 @@
 // The first item to settle decides, whatever its position and whether it fulfills or rejects.
-Promise.race([Promise.resolve(1)]).then((n) => console.log(n));
+void Promise.race([Promise.resolve(1)]).then((n) => console.log(n));
 console.log(await Promise.race([new Promise(() => {}), Promise.resolve('second'), 'third']));
 console.log(await Promise.race(['plain', Promise.resolve('promise')]));
 
@@ -41,7 +41,7 @@ console.log(await Promise.race(new Map([['key', 4]])));
 
 // A failed walk rejects at once, before the reaction of an item that has already settled.
 function* broken() {
-  yield Promise.reject('handled');
+  yield Promise.reject(new Error('handled'));
   throw new Error('step');
 }
 try {
