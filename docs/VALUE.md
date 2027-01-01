@@ -1129,7 +1129,7 @@ zero-alloc inlined loops stay the sync-unit form.
 `for-of` (through `get-iterator`, element `number`) and the dynamic dispatch use. The cursor
 re-reads the view's length on every step, so a walk over a view stays inside its window.
 
-### Promise.all (T86)
+### Promise.all and Promise.race (T86, #387)
 
 `jsrt_promise_all` in `jsrt_promise_all.zig` requests an iterator record from the same
 dispatch. This consumer also accepts a custom object returned by `[Symbol.iterator]()`.
@@ -1141,6 +1141,10 @@ Acquisition and step failures reject the returned promise. An abrupt step does n
 call `return()` on the iterator. Earlier promises already have subscribers, even when
 a later step throws. Async-only iterables, replacement Promise constructors and
 overridden built-in iteration are outside this contract.
+
+`jsrt_promise_race` shares the walk. Its reactions carry the result promise itself as their
+state, so the first item to settle settles it and later ones are no-ops. It allocates no
+per-item record, and an empty input leaves the promise pending.
 
 ### Generators
 

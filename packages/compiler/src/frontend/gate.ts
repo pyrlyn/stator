@@ -3165,7 +3165,7 @@ function gateCall(call: ts.CallExpression, typeChecker: ts.TypeChecker, mode: Mo
         ? dateNotYet(`Date.${method} with ${String(call.arguments.length)} arguments`, 5)
         : { kind: 'accept' };
     }
-    // GetIterator runs inside Promise.all so an abrupt completion rejects its promise.
+    // GetIterator runs inside Promise.all and Promise.race so an abrupt completion rejects its promise.
     if (isGlobalPromise(callee.expression, typeChecker)) {
       const method = callee.name.text;
       if (!Object.hasOwn(PROMISE_STATICS, method)) {
@@ -7171,6 +7171,7 @@ const OBJECT_STATIC_OWNER: Readonly<Record<string, number>> = {
 /** The namespace calls that lower as `promise-static`. */
 export const PROMISE_STATICS = {
   all: true,
+  race: true,
   reject: true,
   resolve: true,
 } as const satisfies Record<PromiseStaticMethod, true>;

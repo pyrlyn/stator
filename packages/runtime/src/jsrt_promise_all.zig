@@ -1,4 +1,4 @@
-//! Promise.all uses the same subscription queue as await. Subscribe before requesting the
+//! Promise.all and Promise.race use the same subscription queue as await. Subscribe before requesting the
 //! next item, even if a later step will reject the whole operation.
 const common = @import("jsrt_concurrent.zig");
 const gc = @import("jsrt_gc.zig");
@@ -10,7 +10,29 @@ const undef = c.JSRT_UNDEFINED;
 const All = struct {
     results: Value,
     promise: Value,
+    /// Reactions are always queued, so until the walk finishes this is also the next index.
     remaining: u32 = 0,
+
+    fn open(promise: Value, slot: *Value) *All {
+        slot.* = alloc.jsrt_array_new(0, null);
+        const all = common.allocate(All, &all_kind);
+        all.* = .{ .promise = promise, .results = slot.* };
+        slot.* = common.box(all);
+        return all;
+    }
+
+    fn add(all: *All, item: Value, slot: *Value) void {
+        _ = c.jsrt_array_push(all.results, undef);
+        const element = common.allocate(Element, &element_kind);
+        element.* = .{ .all = all, .index = all.remaining };
+        slot.* = common.box(element);
+        all.remaining += 1;
+        c.jsrt_promise_subscribe(item, Element.settle, element);
+    }
+
+    fn close(all: *All) void {
+        if (all.remaining == 0) c.jsrt_promise_settle(all.promise, all.results, false);
+    }
 
     fn trace(all: *All, visit: c.jsrt_gc_visit_fn) void {
         gc.visitValues(&.{ all.results, all.promise }, visit);
@@ -52,34 +74,53 @@ fn step(iterator: Value, next: Value, out: *Value) bool {
     return !c.jsrt_pending();
 }
 
-export fn jsrt_promise_all(iterable: Value) Value {
-    var frame: common.Roots(7) = .{};
-    frame.open(.{ iterable, undef, undef, undef, undef, undef, undef });
+/// The promise itself is the reaction state: the first item to settle settles it. An empty input
+/// leaves it pending.
+const Race = struct {
+    promise: Value,
+
+    fn open(promise: Value, _: *Value) Race {
+        return .{ .promise = promise };
+    }
+
+    fn add(race: Race, item: Value, _: *Value) void {
+        c.jsrt_promise_subscribe(item, settle, @ptrFromInt(race.promise));
+    }
+
+    fn close(_: Race) void {}
+
+    fn settle(raw: ?*anyopaque, value: Value, rejected: bool) callconv(.c) void {
+        c.jsrt_promise_settle(@intFromPtr(raw), value, rejected);
+    }
+};
+
+/// Hands every item of `iterable` to the combinator as a promise. `open` and `add` each get a
+/// rooted slot for what they allocate.
+fn combine(comptime Combinator: type, iterable: Value) Value {
+    var frame: common.Roots(6) = .{};
+    frame.open(.{ iterable, undef, undef, undef, undef, undef });
     defer frame.pop();
     const s = &frame.slots;
     s[1] = c.jsrt_promise_new();
     if (c.jsrt_pending()) return undef;
-    s[2] = alloc.jsrt_array_new(0, null);
-    const all = common.allocate(All, &all_kind);
-    all.* = .{ .promise = s[1], .results = s[2] };
-    s[3] = common.box(all);
-    s[0] = c.jsrt_get_iterator_record(iterable, &s[4]);
-    // Reactions are always queued. Until the walk finishes remaining is also the next index.
-    while (!c.jsrt_pending() and step(s[0], s[4], &s[5])) {
-        _ = c.jsrt_array_push(all.results, undef);
-        s[5] = c.jsrt_promise_resolve(s[5]);
-        const element = common.allocate(Element, &element_kind);
-        element.* = .{ .all = all, .index = all.remaining };
-        s[6] = common.box(element);
-        all.remaining += 1;
-        c.jsrt_promise_subscribe(s[5], Element.settle, element);
+    const combinator = Combinator.open(s[1], &s[2]);
+    s[0] = c.jsrt_get_iterator_record(iterable, &s[3]);
+    while (!c.jsrt_pending() and step(s[0], s[3], &s[4])) {
+        s[4] = c.jsrt_promise_resolve(s[4]);
+        combinator.add(s[4], &s[5]);
     }
     // GetIterator and IteratorStepValue failures reject directly, without calling return().
     if (c.jsrt_pending()) {
-        s[5] = c.jsrt_take_exception();
-        c.jsrt_promise_settle(all.promise, s[5], true);
-    } else if (all.remaining == 0) {
-        c.jsrt_promise_settle(all.promise, all.results, false);
-    }
-    return all.promise;
+        s[4] = c.jsrt_take_exception();
+        c.jsrt_promise_settle(s[1], s[4], true);
+    } else combinator.close();
+    return s[1];
+}
+
+export fn jsrt_promise_all(iterable: Value) Value {
+    return combine(All, iterable);
+}
+
+export fn jsrt_promise_race(iterable: Value) Value {
+    return combine(Race, iterable);
 }

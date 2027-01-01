@@ -7798,8 +7798,8 @@ function lowerExpression(
           : { kind: 'json-stringify', type: H_STRING, span, arg };
       }
 
-      // The three Promise statics the subset carries. `resolve` defaults to undefined. Both it and
-      // `reject` accept any value. `all` takes an iterable. The promise value type comes from
+      // The four Promise statics the subset carries. `resolve` defaults to undefined. Both it and
+      // `reject` accept any value. `all` and `race` take an iterable. The promise value type comes from
       // the checker -- which knows `Promise.resolve(1)` is `Promise<number>` and, for `all`, the
       // tuple-or-array element the awaited result carries. Where the checker's answer does not
       // map to a promise (an untyped argument in js mode) the value degrades to Unknown, which

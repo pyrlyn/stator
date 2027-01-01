@@ -2492,7 +2492,7 @@ function verifyExpression(expr: Expression, problems: VerifyProblem[], bindings:
       break;
     }
 
-    // Promise.all checks iterability at run time. Even a failed walk produces a promise.
+    // Promise.all and Promise.race check iterability at run time. Even a failed walk produces a promise.
     case 'promise-static': {
       verifyExpression(expr.arg, problems, bindings);
       if (expr.type.kind !== 'promise') {

@@ -1892,6 +1892,7 @@ void jsrt_promise_subscribe(jsrt_value promise, JSRTSettle on_settle, void *stat
 jsrt_value jsrt_promise_resolve(jsrt_value v);      /* Promise.resolve: passes a promise through */
 jsrt_value jsrt_promise_reject(jsrt_value reason);  /* Promise.reject */
 jsrt_value jsrt_promise_all(jsrt_value iterable);   /* Promise.all, in iteration order */
+jsrt_value jsrt_promise_race(jsrt_value iterable);  /* Promise.race, the first to settle */
 jsrt_value jsrt_promise_then(jsrt_value promise, jsrt_value on_fulfilled, jsrt_value on_rejected);
 jsrt_value jsrt_promise_catch(jsrt_value promise, jsrt_value on_rejected);
 jsrt_value jsrt_promise_finally(jsrt_value promise, jsrt_value on_finally);
