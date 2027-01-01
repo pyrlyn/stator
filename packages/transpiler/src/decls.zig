@@ -109,7 +109,8 @@ fn classTypeParamFromStatic(c: *Checker, from: *Node, name: []const u8) bool {
 }
 
 /// One table holds a function's parameters and what its block declares, but `last`, the way in,
-/// decides what can be seen: only the block sees all of it.
+/// decides what can be seen: only the block sees all of it. A function the block declares counts as
+/// one of its variables.
 fn visibleInFunc(c: *Checker, n: *Node, last: ?*Node, s: *Symbol, meaning: u32) bool {
     const from = last orelse return true;
     const f = n.data.func;
@@ -120,7 +121,7 @@ fn visibleInFunc(c: *Checker, n: *Node, last: ?*Node, s: *Symbol, meaning: u32) 
         if (s.flags & F.type_param == 0) return false;
         if (!(in_param or from == f.ret or from.data == .type_param)) return false;
     }
-    if (meaning & s.flags & F.variable == 0) return true;
+    if (meaning & s.flags & (F.variable | F.function) == 0) return true;
     const vd = s.value_decl orelse return true;
     const in_body = if (f.body) |b| vd.start >= b.start and vd.end <= b.end else false;
     if (in_param and in_body and !paramsMoveToBody(c, f.params)) return false;
@@ -132,27 +133,45 @@ fn visibleInFunc(c: *Checker, n: *Node, last: ?*Node, s: *Symbol, meaning: u32) 
     return false;
 }
 
-/// Below these targets a parameter that needs a temporary is emitted into the body, where the
-/// body's variables are in scope.
+/// tsc's `requiresScopeChange`: below these targets a parameter that needs a temporary is emitted
+/// into the body, where the body's variables are in scope.
 fn paramsMoveToBody(c: *Checker, params: []const *Node) bool {
     const Scan = struct {
         year: u32,
+        moves_static_fields: bool,
         found: bool = false,
         fn visit(s: *@This(), n: *Node) void {
-            if (n.data == .func) return;
-            s.found = s.found or switch (n.data) {
-                .binary => |x| x.op == .qq and s.year < 2021,
-                .prop_access => |x| x.optional and s.year < 2020,
-                .elem_access => |x| x.optional and s.year < 2020,
-                .call => |x| x.optional and s.year < 2020,
-                .property_decl => n.mods.static and s.year < 2022,
-                else => false,
-            };
+            if (s.found) return;
+            switch (n.data) {
+                .binary => |x| s.found = x.op == .qq and s.year < 2020,
+                .prop_access => |x| s.found = x.optional and s.year < 2020,
+                .elem_access => |x| s.found = x.optional and s.year < 2020,
+                .call => |x| s.found = x.optional and s.year < 2020,
+                .binding_elem => |x| s.found = x.dotdotdot and n.parent.?.data == .object_pattern and s.year < 2017,
+                // What a function or a member holds runs on its own, its computed name here.
+                .func => |f| return switch (f.kind) {
+                    .method, .getter, .setter => if (f.name) |name| s.visit(name),
+                    else => {},
+                },
+                .property_assign => |x| return s.visit(x.name),
+                .property_decl => |x| {
+                    if (!n.mods.static) return s.visit(x.name);
+                    s.found = s.moves_static_fields;
+                    return;
+                },
+                else => {},
+            }
             ast.forEachChild(n, s, visit);
         }
     };
-    var scan = Scan{ .year = targetYear(c.prog.cfg.options.target orelse return false) };
-    for (params) |p| ast.forEachChild(p, &scan, Scan.visit);
+    var scan = Scan{
+        .year = targetYear(c.prog.cfg.options.target orelse "esnext"),
+        .moves_static_fields = !expr.emitStandardClassFields(c),
+    };
+    for (params) |p| {
+        scan.visit(p.data.param.name);
+        if (p.data.param.init) |i| scan.visit(i);
+    }
     return scan.found;
 }
 

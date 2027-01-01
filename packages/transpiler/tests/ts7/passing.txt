@@ -465,6 +465,8 @@ compiler/capturedLetConstInLoop7
 compiler/capturedLetConstInLoop7_ES6
 compiler/capturedLetConstInLoop8
 compiler/capturedLetConstInLoop8_ES6
+compiler/capturedParametersInInitializers1
+compiler/capturedParametersInInitializers2(target=es2015)
 compiler/capturedShorthandPropertyAssignmentNoCheck(target=es2015)
 compiler/capturedVarInLoop(target=es2015)
 compiler/caseInsensitiveFileSystemWithCapsImportTypeDeclarations
@@ -3173,6 +3175,7 @@ compiler/jsEmitIntersectionProperty
 compiler/jsEnumFunctionLocalNoCrash
 compiler/jsEnumTagOnObjectFrozen
 compiler/jsExpandoAssignmentElementAccess
+compiler/jsExpandoObjectDefineProperty
 compiler/jsFileAlternativeUseOfOverloadTag
 compiler/jsFileClassPropertyInitalizationInObjectLiteral
 compiler/jsFileClassPropertyType
@@ -3639,8 +3642,10 @@ compiler/moduleResolutionWithModule(module=nodenext,moduleresolution=node16)
 compiler/moduleResolutionWithModule(module=nodenext,moduleresolution=nodenext)
 compiler/moduleResolutionWithRequire
 compiler/moduleResolutionWithRequireAndImport
+compiler/moduleResolutionWithSymlinks
 compiler/moduleResolutionWithSymlinks_notInNodeModules
 compiler/moduleResolutionWithSymlinks_referenceTypes
+compiler/moduleResolutionWithSymlinks_withOutDir
 compiler/moduleResolution_automaticTypeDirectiveNames
 compiler/moduleResolution_explicitNodeModulesImport_implicitAny
 compiler/moduleResolution_noLeadingDot
@@ -4046,6 +4051,7 @@ compiler/optionalParamArgsTest
 compiler/optionalParamInOverride
 compiler/optionalParamReferencingOtherParams1
 compiler/optionalParamReferencingOtherParams2(target=es2015)
+compiler/optionalParamReferencingOtherParams3
 compiler/optionalParamTypeComparison
 compiler/optionalParameterRetainsNull
 compiler/optionalParamterAndVariableDeclaration
@@ -4522,6 +4528,7 @@ compiler/selfInCallback
 compiler/selfInLambdas
 compiler/selfRef
 compiler/selfReference
+compiler/selfReferencesInFunctionParameters
 compiler/selfReferencingTypeReferenceInference
 compiler/selfReferentialFunctionType
 compiler/semicolonsInModuleDeclarations
@@ -4874,6 +4881,7 @@ compiler/targetTypeCalls
 compiler/targetTypeCastTest
 compiler/targetTypeObjectLiteral
 compiler/targetTypeObjectLiteralToAny
+compiler/targetTypeTest1
 compiler/targetTypeTest2
 compiler/targetTypeTest3
 compiler/targetTypeVoidFunc
@@ -5561,6 +5569,7 @@ conformance/FunctionDeclaration11_es6
 conformance/FunctionDeclaration12_es6
 conformance/FunctionDeclaration1_es6
 conformance/FunctionDeclaration2_es6(alwaysstrict=true)
+conformance/FunctionDeclaration3_es6
 conformance/FunctionDeclaration4_es6
 conformance/FunctionDeclaration8_es6
 conformance/FunctionDeclaration9_es6
@@ -5816,6 +5825,9 @@ conformance/asyncArrowFunction1_es6
 conformance/asyncArrowFunction2_es2017
 conformance/asyncArrowFunction2_es5(target=es2015)
 conformance/asyncArrowFunction2_es6
+conformance/asyncArrowFunction3_es2017
+conformance/asyncArrowFunction3_es5(target=es2015)
+conformance/asyncArrowFunction3_es6
 conformance/asyncArrowFunction4_es2017
 conformance/asyncArrowFunction4_es5(target=es2015)
 conformance/asyncArrowFunction4_es6
@@ -5855,6 +5867,9 @@ conformance/asyncFunctionDeclaration1_es6
 conformance/asyncFunctionDeclaration2_es2017
 conformance/asyncFunctionDeclaration2_es5(target=es2015)
 conformance/asyncFunctionDeclaration2_es6
+conformance/asyncFunctionDeclaration3_es2017
+conformance/asyncFunctionDeclaration3_es5(target=es2015)
+conformance/asyncFunctionDeclaration3_es6
 conformance/asyncFunctionDeclaration4_es2017
 conformance/asyncFunctionDeclaration4_es5(target=es2015)
 conformance/asyncFunctionDeclaration4_es6
@@ -6258,8 +6273,12 @@ conformance/classWithSemicolonClassElementES61
 conformance/classWithSemicolonClassElementES62
 conformance/classWithStaticFieldInParameterBindingPattern(target=es2015)
 conformance/classWithStaticFieldInParameterBindingPattern(target=esnext)
+conformance/classWithStaticFieldInParameterBindingPattern.2(target=es2015)
+conformance/classWithStaticFieldInParameterBindingPattern.2(target=esnext)
 conformance/classWithStaticFieldInParameterInitializer(target=es2015)
 conformance/classWithStaticFieldInParameterInitializer(target=esnext)
+conformance/classWithStaticFieldInParameterInitializer.2(target=es2015)
+conformance/classWithStaticFieldInParameterInitializer.2(target=esnext)
 conformance/classWithStaticMembers
 conformance/classWithTwoConstructorDefinitions
 conformance/classWithoutExplicitConstructor
@@ -8156,6 +8175,7 @@ conformance/nullishCoalescingOperatorInParameterBindingPattern(target=es2015)
 conformance/nullishCoalescingOperatorInParameterBindingPattern(target=esnext)
 conformance/nullishCoalescingOperatorInParameterInitializer(target=es2015)
 conformance/nullishCoalescingOperatorInParameterInitializer(target=esnext)
+conformance/nullishCoalescingOperatorInParameterInitializer.2(target=es2015)
 conformance/nullishCoalescingOperator_es2020
 conformance/nullishCoalescingOperator_not_strict
 conformance/numberAssignableToEnum
@@ -8272,8 +8292,10 @@ conformance/optionalChainingInArrow(target=es2015)
 conformance/optionalChainingInLoop(target=es2015)
 conformance/optionalChainingInParameterBindingPattern(target=es2015)
 conformance/optionalChainingInParameterBindingPattern(target=esnext)
+conformance/optionalChainingInParameterBindingPattern.2(target=es2015)
 conformance/optionalChainingInParameterInitializer(target=es2015)
 conformance/optionalChainingInParameterInitializer(target=esnext)
+conformance/optionalChainingInParameterInitializer.2(target=es2015)
 conformance/optionalChainingInTypeAssertions(target=es2015)
 conformance/optionalChainingInTypeAssertions(target=esnext)
 conformance/optionalChainingInference
@@ -8327,6 +8349,10 @@ conformance/packageJsonMain
 conformance/packageJsonMain_isNonRecursive
 conformance/paramTagBracketsAddOptionalUndefined
 conformance/paramTagOnCallExpression
+conformance/parameterInitializersForwardReferencing(target=es2015)
+conformance/parameterInitializersForwardReferencing.2(target=es2015)
+conformance/parameterInitializersForwardReferencing1(target=es2015)
+conformance/parameterInitializersForwardReferencing1_es6
 conformance/parametersWithNoAnnotationAreAny
 conformance/parentheses
 conformance/parenthesizedContexualTyping1
@@ -9794,6 +9820,7 @@ conformance/typeFromPropertyAssignment9
 conformance/typeFromPropertyAssignment9_1
 conformance/typeFromPropertyAssignmentOutOfOrder(target=es2015)
 conformance/typeFromPropertyAssignmentWithExport
+conformance/typeFromPrototypeAssignment4
 conformance/typeGuardEnums
 conformance/typeGuardFunction
 conformance/typeGuardFunctionGenerics
@@ -10203,6 +10230,7 @@ conformance/weakTypesAndLiterals01
 conformance/whileBreakStatements
 conformance/whileContinueStatements
 conformance/withStatements
+conformance/witness
 conformance/wrappedAndRecursiveConstraints
 conformance/wrappedAndRecursiveConstraints2
 conformance/wrappedAndRecursiveConstraints3
