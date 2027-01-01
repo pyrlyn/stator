@@ -358,7 +358,7 @@ char *jsrt_shape_key_ephemeral(jsrt_value name) { return shape_key_bytes(name); 
 
 /* A failed ToPropertyKey must not run a getter for the fallback empty string. */
 static char *read_key(jsrt_value name) {
-  const jsrt_value text = jsrt_to_string(name);
+  const jsrt_value text = jsrt_to_property_key(name);
   return jsrt_pending() ? NULL : jsrt_shape_key_ephemeral(text);
 }
 
@@ -611,8 +611,9 @@ static jsrt_value inherited_accessor(jsrt_value obj, const char *key) {
 jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
   if (jsrt_is_nullish(obj)) {
     char message[256];
+    char named[JSRT_KEY_TEXT];
     snprintf(message, sizeof message, "Cannot read properties of %s (reading '%s')",
-             obj == JSRT_NULL ? "null" : "undefined", key);
+             obj == JSRT_NULL ? "null" : "undefined", jsrt_key_text(key, named));
     jsrt_throw_error(&jsrt_class_type_error, message);
     return JSRT_UNDEFINED;
   }
@@ -721,6 +722,10 @@ jsrt_value jsrt_get_prop(jsrt_value obj, const char *key, JSRTIC *ic) {
       }
       const jsrt_value got = fixed_accessor_get(obj, key, &found);
       return found ? got : JSRT_UNDEFINED;
+    }
+    if (jsrt_is_symbol(obj)) {
+      /* Of Symbol.prototype only `description`; the payload's own text is not the program's. */
+      return strcmp(key, "description") == 0 ? jsrt_symbol_description(obj) : JSRT_UNDEFINED;
     }
     if (jsrt_is(obj, JSRT_TAG_STRING)) {
       if (strcmp(key, "length") == 0) {
@@ -980,7 +985,7 @@ bool jsrt_in(jsrt_value key, jsrt_value obj) {
     return false;
   }
   /* Compared, never stored: a miss must not enter the intern table (T16). */
-  char *k = jsrt_shape_key_ephemeral(jsrt_to_string(key));
+  char *k = jsrt_shape_key_ephemeral(jsrt_to_property_key(key));
   if (!jsrt_is_object(obj)) {
     /* §13.10.1 step 6: the RIGHT operand must be an Object, and a primitive is not one -- so the
      * answer is a TypeError, never a boolean. Two wrong answers lived here: `"length" in "abc"`
@@ -989,8 +994,9 @@ bool jsrt_in(jsrt_value key, jsrt_value obj) {
      * Node's wording names both operands, so the receiver goes through ToString like the key. */
     char *receiver = jsrt_shape_key_ephemeral(jsrt_to_string(obj));
     char message[256];
-    snprintf(message, sizeof message, "Cannot use 'in' operator to search for '%s' in %s", k,
-             receiver);
+    char named[JSRT_KEY_TEXT];
+    snprintf(message, sizeof message, "Cannot use 'in' operator to search for '%s' in %s",
+             jsrt_key_text(k, named), receiver);
     free(receiver);
     free(k);
     jsrt_throw_error(&jsrt_class_type_error, message);
@@ -1053,8 +1059,9 @@ static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC
   if (jsrt_is(obj, JSRT_TAG_ARRAY) && !jsrt_array_writable(jsrt_as_array(obj))) return;
   if (jsrt_is_nullish(obj)) {
     char message[256];
+    char named[JSRT_KEY_TEXT];
     snprintf(message, sizeof message, "Cannot set properties of %s (setting '%s')",
-             obj == JSRT_NULL ? "null" : "undefined", key);
+             obj == JSRT_NULL ? "null" : "undefined", jsrt_key_text(key, named));
     jsrt_throw_error(&jsrt_class_type_error, message);
     return;
   }
@@ -1062,7 +1069,9 @@ static void store_prop(jsrt_value obj, const char *key, jsrt_value value, JSRTIC
     /* Node's exact wording, property name included -- a frozen-write TypeError that did not say
      * WHICH property is the least useful half of the message (plan.md §8 step 2a(c)). */
     char msg[256];
-    snprintf(msg, sizeof msg, "Cannot assign to read only property '%s' of object '#<Object>'", key);
+    char named[JSRT_KEY_TEXT];
+    snprintf(msg, sizeof msg, "Cannot assign to read only property '%s' of object '#<Object>'",
+             jsrt_key_text(key, named));
     jsrt_throw_error(&jsrt_class_type_error, msg);
     return;
   }
@@ -1215,7 +1224,7 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
   }
   /* Compared, never stored on this call: the chain a removal replays already holds the
    * interned pointers. A miss must not enter the intern table (T16). */
-  char *k = jsrt_shape_key_ephemeral(jsrt_to_string(key));
+  char *k = jsrt_shape_key_ephemeral(jsrt_to_property_key(key));
   bool answer = true;
   if (jsrt_is(obj, JSRT_TAG_ARRAY)) {
     uint32_t index = 0;
@@ -1248,7 +1257,9 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
     if (jsrt_is(obj, JSRT_TAG_OBJECT) && fixed_has(obj, k)) {
       if (jsrt_as_object(obj)->frozen) {
         char msg[256];
-        snprintf(msg, sizeof msg, "Cannot delete property '%s' of #<Object>", k);
+        char named[JSRT_KEY_TEXT];
+        snprintf(msg, sizeof msg, "Cannot delete property '%s' of #<Object>",
+                 jsrt_key_text(k, named));
         free(k);
         jsrt_throw_error(&jsrt_class_type_error, msg);
         return false;
@@ -1275,7 +1286,8 @@ bool jsrt_delete(jsrt_value obj, jsrt_value key) {
   }
   if (jsrt_is_dynobj(obj) && ((JSRTDynObject *)jsrt_ptr(obj))->frozen) {
     char msg[256];
-    snprintf(msg, sizeof msg, "Cannot delete property '%s' of #<Object>", k);
+    char named[JSRT_KEY_TEXT];
+    snprintf(msg, sizeof msg, "Cannot delete property '%s' of #<Object>", jsrt_key_text(k, named));
     jsrt_throw_error(&jsrt_class_type_error, msg);
     answer = false;
   } else {
@@ -1306,5 +1318,5 @@ void jsrt_dyn_index_set(jsrt_value obj, jsrt_value index, jsrt_value value, JSRT
     jsrt_uint8array_put(obj, index, value);
     return;
   }
-  jsrt_set_prop(obj, jsrt_shape_key(jsrt_to_string(index)), value, ic);
+  jsrt_set_prop(obj, jsrt_shape_key(jsrt_to_property_key(index)), value, ic);
 }

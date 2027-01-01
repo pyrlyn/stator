@@ -63,24 +63,42 @@ jsrt_value jsrt_symbol_to_string(jsrt_value sym) {
   return jsrt_string_from_utf8(buf, (size_t)(n < 0 ? 0 : n));
 }
 
+jsrt_value jsrt_symbol_description(jsrt_value sym) {
+  char *payload = jsrt_shape_key_ephemeral(sym);
+  const char *text = jsrt_symbol_key_description(payload);
+  const bool none = *text == '\0' && payload[strlen(payload) - 1] != ':';
+  const jsrt_value answer = none ? JSRT_UNDEFINED : jsrt_string_from_utf8(text, strlen(text));
+  free(payload);
+  return answer;
+}
+
+jsrt_value jsrt_to_property_key(jsrt_value v) {
+  return jsrt_is_symbol(v) ? v : jsrt_to_string(v);
+}
+
+const char *jsrt_key_text(const char *key, char buf[JSRT_KEY_TEXT]) {
+  if (!jsrt_key_is_symbol(key)) {
+    return key;
+  }
+  snprintf(buf, JSRT_KEY_TEXT, "Symbol(%s)", jsrt_symbol_key_description(key));
+  return buf;
+}
+
 jsrt_value jsrt_symbol_new(jsrt_value description) {
   symbol_counter++;
-  const char *desc = "";
-  char *owned = NULL;
-  if (description != JSRT_UNDEFINED) {
-    const jsrt_value text = jsrt_to_string(description);
-    if (jsrt_pending()) {
-      return JSRT_UNDEFINED;
-    }
-    owned = jsrt_shape_key_ephemeral(text);
-    if (owned != NULL) {
-      desc = owned;
-    }
+  if (description == JSRT_UNDEFINED) {
+    /* No colon, so the description reads back `undefined` and not the empty string. */
+    char bare[32];
+    const int length = snprintf(bare, sizeof bare, "__@sym:%" PRIu64, symbol_counter);
+    return jsrt_string_from_utf8(bare, (size_t)length);
   }
+  const jsrt_value text = jsrt_to_string(description);
+  if (jsrt_pending()) {
+    return JSRT_UNDEFINED;
+  }
+  char *desc = jsrt_shape_key_ephemeral(text);
   char buf[512];
   const int n = snprintf(buf, sizeof buf, "__@sym:%" PRIu64 ":%s", symbol_counter, desc);
-  if (owned != NULL) {
-    free(owned);
-  }
+  free(desc);
   return jsrt_string_from_utf8(buf, (size_t)(n < 0 ? 0 : n));
 }

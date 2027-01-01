@@ -260,6 +260,13 @@ bool jsrt_key_is_symbol(const char *key);
 const char *jsrt_symbol_key_description(const char *key);
 jsrt_value jsrt_symbol_new(jsrt_value description);
 jsrt_value jsrt_symbol_to_string(jsrt_value sym);
+/* `sym.description`: `undefined` for `Symbol()`. */
+jsrt_value jsrt_symbol_description(jsrt_value sym);
+/* ToPropertyKey (§7.1.19): a symbol is its own key, anything else is its ToString. */
+jsrt_value jsrt_to_property_key(jsrt_value v);
+/* A key as an error message names it: `Symbol(k)` for a symbol key, written to `buf`. */
+enum { JSRT_KEY_TEXT = 128 };
+const char *jsrt_key_text(const char *key, char buf[JSRT_KEY_TEXT]);
 
 /* Builtin constructors and prototypes as values (jsrt_builtin_values.c, docs/VALUE.md §4.24). */
 jsrt_value jsrt_builtin_ctor(const char *name);
