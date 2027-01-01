@@ -659,8 +659,8 @@ fn gateIdentifier(g: *Gate, node: *Node) Result {
     if (api.identifierIs(node, "arguments") and isArgumentsPseudoReference(node)) {
         if (!spellingShadowsArguments(g, symbol)) {
             if (g.mode == .ts) return api.never("STA1105", "arguments pseudo-variable is not allowed in ts mode; use rest parameters instead");
-            if (argumentsBindingFunction(node)) |_| return accept;
-            return api.notYetCode("STA1202", "arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)", 5);
+            if (isArgumentsRead(node)) return accept;
+            return api.notYetCode("STA1202", "arguments is not yet supported in js mode beyond reading arguments.length or arguments[i] in the body of an ordinary function; planned for Phase 5 (stretch goal)", 5);
         }
     }
     if (isArgumentsObject(node, symbol)) {
@@ -705,12 +705,40 @@ fn spellingShadowsArguments(g: *Gate, symbol: ?*Symbol) bool {
     return false;
 }
 
-fn argumentsBindingFunction(node: *const Node) ?*Node {
-    var cursor = node.parent;
-    while (cursor) |n| : (cursor = n.parent) {
-        if (api.isFunctionLike(n) and !api.isArrowFunction(n)) return n;
+/// Whether this `arguments` is one the lowering can answer from `argc`/`argv`: `arguments.length` or
+/// `arguments[i]`, read and not written. Anything else needs the object itself.
+fn isArgumentsRead(node: *const Node) bool {
+    const access = node.parent orelse return false;
+    const optional = switch (access.data) {
+        .prop_access => |x| if (api.identifierIs(x.name, "length")) x.optional else return false,
+        .elem_access => |x| if (x.expr == node) x.optional else return false,
+        else => return false,
+    };
+    return !optional and !isWritten(access) and readsOwnCallArguments(access);
+}
+
+/// Whether `access` is what an assignment, `++`, `--` or `delete` changes.
+fn isWritten(access: *const Node) bool {
+    const parent = access.parent orelse return false;
+    return switch (parent.data) {
+        .binary => |x| x.left == access and api.expr.isAssignOp(x.op),
+        inline .prefix, .postfix => |x| x.op == .plus2 or x.op == .minus2,
+        .delete_expr => true,
+        else => false,
+    };
+}
+
+/// Whether `node` runs in the C function its `arguments` belongs to: the body of a function that is
+/// neither async nor a generator, outside any arrow. An arrow reads the enclosing call's arguments,
+/// and a suspended body resumes without them; a parameter default runs before the body is set up.
+fn readsOwnCallArguments(node: *const Node) bool {
+    var child = node;
+    while (child.parent) |at| : (child = at) {
+        if (!api.isFunctionLike(at)) continue;
+        if (at.data != .func or api.isArrowFunction(at)) return false;
+        return at.data.func.body == child and !at.data.func.asterisk and !at.mods.async;
     }
-    return null;
+    return false;
 }
 
 /// tsc answers `arguments` in a non-arrow function with a symbol that has no declarations, which

@@ -1361,14 +1361,14 @@ function gateIdentifier(
             'arguments pseudo-variable is not allowed in ts mode; use rest parameters instead',
         };
       }
-      if (argumentsBindingFunction(node) !== undefined) {
+      if (isArgumentsRead(node)) {
         return { kind: 'accept' };
       }
       return {
         kind: 'not-yet',
         code: 'STA1202',
         message:
-          'arguments pseudo-variable is not yet supported in js mode; planned for Phase 5 (stretch goal)',
+          'arguments is not yet supported in js mode beyond reading arguments.length or arguments[i] in the body of an ordinary function; planned for Phase 5 (stretch goal)',
         phase: 5,
       };
     }
@@ -1745,30 +1745,59 @@ function spellingShadowsArguments(symbol: ts.Symbol | undefined, checker: ts.Typ
   return false;
 }
 
-/** The nearest non-arrow function enclosing `node`, if any. */
-function argumentsBindingFunction(
-  node: ts.Node,
-):
-  | ts.FunctionDeclaration
-  | ts.MethodDeclaration
-  | ts.ConstructorDeclaration
-  | ts.GetAccessorDeclaration
-  | ts.SetAccessorDeclaration
-  | ts.FunctionExpression
-  | undefined {
-  for (let n = node.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
-    if (
-      ts.isFunctionDeclaration(n) ||
-      ts.isMethodDeclaration(n) ||
-      ts.isConstructorDeclaration(n) ||
-      ts.isGetAccessorDeclaration(n) ||
-      ts.isSetAccessorDeclaration(n) ||
-      ts.isFunctionExpression(n)
-    ) {
-      return n;
-    }
+/** Whether this `arguments` is one the lowering can answer from `argc`/`argv`: `arguments.length` or
+ * `arguments[i]`, read and not written. Anything else needs the object itself. */
+function isArgumentsRead(node: ts.Identifier): boolean {
+  const access = node.parent;
+  if (
+    !(ts.isPropertyAccessExpression(access) && access.name.text === 'length') &&
+    !(ts.isElementAccessExpression(access) && access.expression === node)
+  ) {
+    return false;
   }
-  return undefined;
+  return (
+    access.questionDotToken === undefined && !isWritten(access) && readsOwnCallArguments(access)
+  );
+}
+
+/** Whether `access` is what an assignment, `++`, `--` or `delete` changes. */
+function isWritten(access: ts.Expression): boolean {
+  const parent = access.parent;
+  if (ts.isBinaryExpression(parent)) {
+    const operator = parent.operatorToken.kind;
+    return (
+      parent.left === access &&
+      operator >= ts.SyntaxKind.FirstAssignment &&
+      operator <= ts.SyntaxKind.LastAssignment
+    );
+  }
+  if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
+    return (
+      parent.operator === ts.SyntaxKind.PlusPlusToken ||
+      parent.operator === ts.SyntaxKind.MinusMinusToken
+    );
+  }
+  return ts.isDeleteExpression(parent);
+}
+
+/** Whether `node` runs in the C function its `arguments` belongs to: the body of a function that is
+ * neither async nor a generator, outside any arrow. An arrow reads the enclosing call's arguments,
+ * and a suspended body resumes without them; a parameter default runs before the body is set up. */
+function readsOwnCallArguments(node: ts.Node): boolean {
+  let child = node;
+  for (let at: ts.Node | undefined = node.parent; at !== undefined; at = at.parent) {
+    if (ts.isFunctionLike(at)) {
+      return (
+        !ts.isArrowFunction(at) &&
+        'body' in at &&
+        at.body === child &&
+        at.asteriskToken === undefined &&
+        at.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) !== true
+      );
+    }
+    child = at;
+  }
+  return false;
 }
 
 /** Whether a read of a `let`/`const` binding sits in that binding's own initializer, inside a
