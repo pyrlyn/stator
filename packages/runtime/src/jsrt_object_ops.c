@@ -82,7 +82,7 @@ static jsrt_value collect(jsrt_value v, ObjSelect wanted) {
   const JSRTShape **links = shape == NULL ? NULL : jsrt_shape_property_order(shape, shape_count);
   uint32_t fixed_count = 0;
   uint32_t *fixed_order =
-      (array || string || dynamic || fixed == NULL) ? NULL : jsrt_fixed_key_order(fixed->cls, &fixed_count);
+      (array || string || dynamic || fixed == NULL) ? NULL : jsrt_fixed_key_order(fixed, &fixed_count);
   const uint32_t count = fixed_count + shape_count;
 
   /* A getter can allocate or collect; the partially built result is not reachable from v. */
@@ -206,7 +206,7 @@ jsrt_value jsrt_object_for_in_keys(jsrt_value v) {
 
 /* getOwnPropertyNames answers the same list as keys for every object the subset can build: both
  * layouts hold only string-keyed, enumerable own properties -- a class field and a literal
- * property are both. A standard error is the exception: its slots are non-enumerable own keys. */
+ * property are both. An error is the exception: two of its slots are non-enumerable own keys. */
 static jsrt_value own_keys(jsrt_value v, ObjSelect select) {
   if (jsrt_is(v, JSRT_TAG_ARRAY) && jsrt_as_array(v)->template_frozen) {
     JSRT_FRAME(2);
@@ -224,7 +224,7 @@ static jsrt_value own_keys(jsrt_value v, ObjSelect select) {
   if (!jsrt_is_error(v)) {
     return collect(v, select);
   }
-  /* A standard error is the one fixed layout with non-enumerable own keys: `message` and a present
+  /* An error is the one fixed layout with non-enumerable own keys: `message` and a present
    * `cause` lead, as §20.5.1.1 defines them first; Node's `stack` has no counterpart here. */
   JSRT_FRAME(2);
   JSRT_LOCAL(0) = jsrt_array_new(0, NULL);
@@ -613,7 +613,7 @@ jsrt_value jsrt_dynobj_spread(jsrt_value dst, jsrt_value src) {
      * construction-site environment with the call-site receiver, which is what makes `this`
      * answer the copy. A class method and a `#private` field are not own properties. */
     const char *key = jsrt_fixed_own_key(fixed->cls, slot);
-    if (key != NULL && !jsrt_error_slot_hidden(fixed->cls, slot)) {
+    if (key != NULL && !jsrt_error_slot_hidden(fixed, slot)) {
       jsrt_set_prop(dst, key, fixed->fields[slot], NULL);
     }
   }

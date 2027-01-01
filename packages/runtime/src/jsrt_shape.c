@@ -111,7 +111,8 @@ static bool fixed_before(const JSRTClass *cls, uint32_t a, uint32_t b) {
          jsrt_key_is_symbol(jsrt_fixed_own_key(cls, b));
 }
 
-uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out) {
+uint32_t *jsrt_fixed_key_order(const JSRTObject *object, uint32_t *count_out) {
+  const JSRTClass *cls = object->cls;
   const uint32_t n = cls->field_count;
   /* Visible slots in insertion (key_order) sequence first; the partition below only reorders. */
   uint32_t *order = (uint32_t *)malloc((size_t)(n == 0 ? 1 : n) * sizeof(uint32_t));
@@ -124,7 +125,7 @@ uint32_t *jsrt_fixed_key_order(const JSRTClass *cls, uint32_t *count_out) {
       const uint32_t slot = jsrt_class_key_slot(cls, i);
       /* Hidden slots are storage, not properties -- every reflective walk filters them, and the
        * filter lives here once rather than in each caller. */
-      if (jsrt_fixed_own_key(cls, slot) != NULL && !jsrt_error_slot_hidden(cls, slot)) {
+      if (jsrt_fixed_own_key(cls, slot) != NULL && !jsrt_error_slot_hidden(object, slot)) {
         order[m++] = slot;
       }
     }
@@ -297,6 +298,7 @@ static bool fixed_has_property(jsrt_value obj, const char *key, bool own_only) {
   const JSRTDynObject *extras = jsrt_fixed_extras(obj);
   if (extras != NULL && jsrt_shape_find(extras->shape, key) != NULL) return true;
   if (own_only) return false;
+  if (jsrt_is_error(obj) && strcmp(key, "name") == 0) return true; /* on the prototype */
   bool found = false;
   (void)fixed_method_get(obj, key, &found);
   if (found) {

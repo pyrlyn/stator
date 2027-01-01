@@ -1424,6 +1424,17 @@ resolves against the same two fields. `errorHType` in `src/hir/nodes.ts` is the 
 and STA4095 is the check that the two have not drifted. Because the slots are ordinary fields, a
 read needs no special case: `fixed_get` finds them exactly as it finds any class instance's.
 
+**A class extending an error starts with those slots.** `class AppError extends Error` is laid out
+`name`, `message`, `cause`, then its own fields, whatever order the checker lists the names in, so
+`super(message, options)` (`jsrt_error_super_init`) writes the instance exactly as `jsrt_error_new`
+writes a plain error. `name` starts as the base's (`Error`, `TypeError`, …) and stays hidden from
+own-key walks until the program assigns another one. A class that writes no constructor forwards
+`(message, options)`. Printing leads a name that ends in `Error` with the class's own, as Node's
+inspect does: `[AppError: m] { code: 1 }`, `[Problem [TypeError]: m]`. Left out: a method or
+accessor named like one of those properties is refused (`STA1214`); `stack` reads `undefined` in js
+mode and is refused in ts mode, as on a plain error; and an assigned `name` comes before the class's
+own fields in `Object.keys`, where Node lists it in assignment order.
+
 **Raising one.** `jsrt_throw_error(cls, msg)` builds the object and hands it to the pending cell of
 §4.9 — the unwind protocol is unchanged, because a thrown Error is just a thrown value. The bare
 `jsrt_throw_str` remains for the sites that have no better answer yet, and it throws a STRING, which

@@ -16,7 +16,14 @@
 import { resolve } from 'node:path';
 import { gateProgram } from '../frontend/gate.ts';
 import { moduleOrder } from '../frontend/graph.ts';
-import type { Expression, FunctionExpr, Module, Provenance, Statement } from '../hir/nodes.ts';
+import type {
+  ClassDeclaration,
+  Expression,
+  FunctionExpr,
+  Module,
+  Provenance,
+  Statement,
+} from '../hir/nodes.ts';
 import type { ExternCall } from '../hir/nodes.ts';
 import { hTypeHasUnknown } from '../hir/types.ts';
 import { rewriteModule } from '../passes/rewrite.ts';
@@ -426,6 +433,13 @@ function isOutSlotBinding(stmt: Statement): boolean {
   );
 }
 
+/** Whether `field` is the `cause` slot every error carries. The runtime owns it and nobody wrote it,
+ * so an error class is not dynamic for having one; a READ of it is, and the walk sees that. */
+function isErrorCause(field: string, stmt: ClassDeclaration): boolean {
+  const receiver = stmt.ctor?.fn.params[0]?.type;
+  return field === 'cause' && receiver?.kind === 'object' && receiver.bases.includes('Error');
+}
+
 function statementHasUnknown(stmt: Statement): boolean {
   if (stmt.type.kind === 'unknown' && !isOutSlotBinding(stmt)) {
     return true;
@@ -496,7 +510,7 @@ function statementHasUnknown(stmt: Statement): boolean {
     // class holding an `any` field is dynamic at its DECLARATION, not only where it is read.
     case 'class-declaration':
       return (
-        stmt.fields.some((f) => hTypeHasUnknown(f.type)) ||
+        stmt.fields.some((f) => hTypeHasUnknown(f.type) && !isErrorCause(f.name, stmt)) ||
         (stmt.ctor !== undefined && expressionHasUnknown(stmt.ctor.fn)) ||
         stmt.methods.some((m) => expressionHasUnknown(m.fn))
       );

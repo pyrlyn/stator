@@ -315,6 +315,10 @@ pub fn gateMemberAccess(g: *Gate, access: *Node) Result {
     const declaration = types.classLikeOf(receiver_type) orelse constraintDeclaration(g, receiver_type) orelse {
         return gateShapeMember(g, access, name, is_callee);
     };
+    // There is no stack trace to read. A `js` program gets the `undefined` a plain error answers.
+    if (g.mode == .ts and types.isErrorStack(g, declaration, name)) {
+        return g.notYet("a property that is not a field of the shape is not yet supported", 5);
+    }
     if (api.isIdentifier(receiver) and api.valueDeclaration(g.symbolAt(receiver)) == declaration) {
         return g.notYet("using a class as a value is not yet supported", 5);
     }

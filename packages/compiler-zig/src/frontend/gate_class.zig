@@ -368,6 +368,20 @@ fn genericBaseArgumentsAreConcrete(g: *Gate, declaration: *Node, base: *Node) bo
     return true;
 }
 
+/// The first method or accessor that takes the name of a property every error carries, in a class
+/// whose chain extends a standard error. Those names are the runtime's own slots there, written by
+/// `super(message, options)`, so a member function under one of them has nowhere to stand.
+fn errorSlotMember(g: *Gate, declaration: *Node) ?[]const u8 {
+    if (!types.extendsStandardError(g, declaration)) return null;
+    for (classOf(declaration).members) |m| {
+        if (types.isStaticMember(m)) continue;
+        if (!api.isMethodDeclaration(m) and !api.isGetAccessor(m) and !api.isSetAccessor(m)) continue;
+        const name = types.instanceMethodName(g, m) orelse continue;
+        for ([_][]const u8{ "name", "message", "cause", "stack" }) |slot| if (std.mem.eql(u8, name, slot)) return name;
+    }
+    return null;
+}
+
 fn gateHeritage(g: *Gate, declaration: *Node) Result {
     for (classOf(declaration).heritage) |clause| {
         const h = clause.data.heritage_clause;
@@ -559,6 +573,9 @@ pub fn gateClass(g: *Gate, declaration: *Node) Result {
     };
     if (privateNameCollision(g, declaration)) |colliding| {
         return g.notYet(g.fmt("a #private member named '{s}' that an ancestor also declares is not yet supported", .{colliding}), 5);
+    }
+    if (errorSlotMember(g, declaration)) |name| {
+        return g.notYet(g.fmt("a method or accessor named '{s}' in a class extending an error is not yet supported", .{name}), 5);
     }
     var constructors: u32 = 0;
     for (classOf(declaration).members) |m| {

@@ -53,6 +53,16 @@ fn literalSetCtorIterable(w: *const Walk, expr: Expression) bool {
     return x.elements.len > 0;
 }
 
+/// Whether `field` is the `cause` slot every error carries. The runtime owns it and nobody wrote
+/// it, so an error class is not dynamic for having one; a READ of it is, and the walk sees that.
+fn isErrorCause(field: []const u8, ctor: ?nodes.ClassMethod) bool {
+    if (!std.mem.eql(u8, field, "cause")) return false;
+    const params = (ctor orelse return false).@"fn".params;
+    if (params.len == 0 or params[0].type.* != .object) return false;
+    for (params[0].type.object.bases) |base| if (std.mem.eql(u8, base, "Error")) return true;
+    return false;
+}
+
 /// names are unique program-wide, so no scope threading is owed. Aliases inside function bodies
 /// stay out and read dynamic, as the gate proves legality and this only colors a verdict.
 const Walk = struct {
@@ -154,7 +164,7 @@ const Walk = struct {
             .field_assignment => |x| w.expression(x.target) or w.expression(x.value),
             .dyn_field_assignment => true,
             .class_declaration => |x| blk: {
-                for (x.fields) |f| if (hasUnknownType(f.type)) break :blk true;
+                for (x.fields) |f| if (hasUnknownType(f.type) and !isErrorCause(f.name, x.ctor)) break :blk true;
                 if (x.ctor) |c| if (w.function(c.@"fn")) break :blk true;
                 for (x.methods) |m| if (w.function(m.@"fn")) break :blk true;
                 break :blk false;

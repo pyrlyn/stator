@@ -223,8 +223,9 @@ pub fn emitStatement(e: *Emitter, stmt: Statement) Error!void {
                 for (s.args, 0..) |arg, index| {
                     _ = try e.sequenceAssign(&parts, arg, s.span, base + 1 + index);
                 }
-                const message_slot = if (s.args.len == 0) "JSRT_UNDEFINED" else try e.slotAt(base + 1);
-                try parts.append(e.arena, try e.fmt("jsrt_error_super_init({s}, {s})", .{ try e.slotAt(base), message_slot }));
+                const message = if (s.args.len > 0) try e.slotAt(base + 1) else "JSRT_UNDEFINED";
+                const options = if (s.args.len > 1) try e.slotAt(base + 2) else "JSRT_UNDEFINED";
+                try parts.append(e.arena, try e.fmt("jsrt_error_super_init({s}, {s}, {s})", .{ try e.slotAt(base), message, options }));
                 try e.flushParts(&parts, s.span);
                 try e.emitPendingCheck(s.span);
                 return;

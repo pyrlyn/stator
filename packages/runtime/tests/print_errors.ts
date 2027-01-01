@@ -22,3 +22,24 @@ show(make(Error, 'plain'));
 show(make(TypeError, ''));
 show(make(RangeError, 'with cause', { cause: 42 }));
 show(make(Error, 'nested', { cause: make(SyntaxError, 'inner') }));
+
+// Classes extending one: the class name leads a name that ends in `Error`, and an own `name` shows
+// in the label only.
+class AppError extends Error {
+  code = 1;
+}
+class Problem extends TypeError {
+  code = 2;
+}
+const fresh = <E extends Error>(e: E): E => {
+  delete e.stack;
+  return e;
+};
+const named = (e: Error, name: string): Error => {
+  e.name = name;
+  return e;
+};
+show(fresh(new AppError('sub')));
+show(fresh(new AppError('sub', { cause: 42 })));
+show(fresh(new Problem('odd')));
+console.log(named(fresh(new AppError('own')), 'Custom'));

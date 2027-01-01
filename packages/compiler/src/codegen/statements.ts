@@ -490,8 +490,11 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
           throw new Error('super call was not registered during counting');
         }
         const parts = superCallArgvParts(emitter, stmt, base);
-        const messageSlot = stmt.args.length === 0 ? 'JSRT_UNDEFINED' : emitter.slotAt(base + 1);
-        parts.push(`jsrt_error_super_init(${emitter.slotAt(base)}, ${messageSlot})`);
+        const argument = (index: number): string =>
+          index < stmt.args.length ? emitter.slotAt(base + 1 + index) : 'JSRT_UNDEFINED';
+        parts.push(
+          `jsrt_error_super_init(${emitter.slotAt(base)}, ${argument(0)}, ${argument(1)})`,
+        );
         emitter.flushParts(parts, stmt.span);
         emitter.emitPendingCheck(stmt.span);
         break;

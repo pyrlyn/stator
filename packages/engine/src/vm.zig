@@ -232,7 +232,7 @@ inline fn knownProperty(obj: Value, key: [*:0]const u8, ic: ?*c.JSRTIC) ?Value {
 }
 
 fn getPropSlow(obj: Value, key: [*:0]const u8, ic: ?*c.JSRTIC) Value {
-    if (c.jsrt_is_error(obj) and std.mem.eql(u8, keyText(key), "constructor")) return builtins.errorConstructorOf(obj);
+    if (rt.is(obj, c.JSRT_TAG_OBJECT) and c.jsrt_is_standard_error_class(c.jsrt_as_object(obj).*.cls) and std.mem.eql(u8, keyText(key), "constructor")) return builtins.errorConstructorOf(obj);
     if (rt.is(obj, c.JSRT_TAG_CLOSURE)) return closureGet(obj, key);
     // The runtime's generator object keeps no properties; its methods are the prototype's.
     if (c.jsrt_is_generator(obj)) return c.jsrt_get_prop(if (isAsyncGenerator(obj)) builtins.asyncGeneratorPrototype() else builtins.generatorPrototype(), key, null);

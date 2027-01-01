@@ -4554,6 +4554,14 @@ function gateClass(
     );
   }
 
+  const errorMember = errorSlotMember(declaration, checker);
+  if (errorMember !== undefined) {
+    return notYet(
+      `a method or accessor named '${errorMember}' in a class extending an error is not yet supported`,
+      5,
+    );
+  }
+
   let constructors = 0;
   for (const member of declaration.members) {
     // An accessor is a pair of METHODS under a name no source can spell, so it needs nothing the
@@ -4886,6 +4894,29 @@ function isClassAtModuleScope(node: ts.ClassDeclaration | ts.ClassExpression): b
   }
   return ts.isSourceFile(current.parent);
 }
+
+/** The first method or accessor that takes the name of a property every error carries, in a class
+ * whose chain extends a standard error. Those names are the runtime's own slots there, written by
+ * `super(message, options)`, so a member function under one of them has nowhere to stand. */
+function errorSlotMember(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): string | undefined {
+  if (!frontendTypes.extendsStandardError(declaration, checker)) {
+    return undefined;
+  }
+  return declaration.members
+    .filter(
+      (member) =>
+        !frontendTypes.isStaticMember(member) &&
+        (ts.isMethodDeclaration(member) || ts.isAccessor(member)),
+    )
+    .map((member) => frontendTypes.instanceMethodName(member, checker))
+    .find((name) => name !== undefined && ERROR_PROPERTIES.has(name));
+}
+
+/** The properties the standard errors carry. */
+const ERROR_PROPERTIES: ReadonlySet<string> = new Set(['name', 'message', 'cause', 'stack']);
 
 /** The `extends`/`implements` clauses. `implements` is type-only and erases, so it contributes
  * nothing to a layout and is simply allowed. `extends` must name a class this compiler lays out:
@@ -6577,6 +6608,10 @@ function gateMemberAccess(
   const declaration =
     frontendTypes.classLikeOf(checker.getTypeAtLocation(access.expression)) ??
     constraintDeclaration(checker.getTypeAtLocation(access.expression), checker);
+  // There is no stack trace to read. A `js` program gets the `undefined` a plain error answers.
+  if (mode === 'ts' && frontendTypes.isErrorStack(declaration, access.name.text, checker)) {
+    return notYet('a property that is not a field of the shape is not yet supported', 5);
+  }
   if (declaration === undefined) {
     // A member read through `T`: the constraint is what declares it, the checker already proved
     // it there, and the lowering substitutes the call's concrete type per specialization — so the
