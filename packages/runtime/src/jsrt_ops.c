@@ -78,7 +78,19 @@ jsrt_value jsrt_to_primitive(jsrt_value v, jsrt_hint hint) {
 
 /* --- Addition operator (+) — ECMA-262 §12.8.3 --- */
 
+/* A BigInt is a primitive that shares the object tag, so the operators ask about it before
+ * ToPrimitive, which would answer its text. */
+static bool is_plain_object(jsrt_value v) { return jsrt_is_object(v) && !jsrt_is_bigint(v); }
+
+static bool adds_as_text(jsrt_value v) {
+  return jsrt_is(v, JSRT_TAG_STRING) || is_plain_object(v);
+}
+
 jsrt_value jsrt_op_add(jsrt_value a, jsrt_value b) {
+  /* Two BigInts add; one beside a number, boolean or nullish value is a TypeError. */
+  if ((jsrt_is_bigint(a) && !adds_as_text(b)) || (jsrt_is_bigint(b) && !adds_as_text(a))) {
+    return jsrt_bigint_add(a, b);
+  }
   /* ToPrimitive BOTH, THEN ask about strings. The order is the whole operator: `[1] + [2]` is
    * "12" because the arrays become strings before the test, not after -- test first and both
    * become NaN instead. NUMERIC.md §7 names this as the easy thing to get backwards.
@@ -131,6 +143,14 @@ typedef enum {
   JSRT_ORDER_UNORDERED /* at least one operand is NaN */
 } jsrt_order;
 
+/* The order a three-way comparison answered. */
+static jsrt_order order_of(int c) {
+  if (c < 0) {
+    return JSRT_ORDER_LT;
+  }
+  return c > 0 ? JSRT_ORDER_GT : JSRT_ORDER_EQ;
+}
+
 static jsrt_order jsrt_compare(jsrt_value a, jsrt_value b) {
   /* ToPrimitive first, for the same reason as `+`: the both-strings test has to see what the
    * operands BECOME, so `["10"] < ["9"]` compares text and answers true.
@@ -138,9 +158,9 @@ static jsrt_order jsrt_compare(jsrt_value a, jsrt_value b) {
    * comparison has read it: the right operand's `valueOf` allocates, and ToNumber of a string
    * allocates too, and a NaN-boxed local is not a root. A throw stops the comparison. */
   JSRT_FRAME(2);
-  JSRT_LOCAL(0) = jsrt_to_primitive(a, JSRT_HINT_NUMBER);
+  JSRT_LOCAL(0) = jsrt_is_bigint(a) ? a : jsrt_to_primitive(a, JSRT_HINT_NUMBER);
   if (!jsrt_pending()) {
-    JSRT_LOCAL(1) = jsrt_to_primitive(b, JSRT_HINT_NUMBER);
+    JSRT_LOCAL(1) = jsrt_is_bigint(b) ? b : jsrt_to_primitive(b, JSRT_HINT_NUMBER);
   }
   if (jsrt_pending()) {
     JSRT_FRAME_POP();
@@ -150,13 +170,12 @@ static jsrt_order jsrt_compare(jsrt_value a, jsrt_value b) {
   /* Text order applies only when BOTH operands are strings. One non-string operand sends both
    * through ToNumber -- which is why `"10" < "9"` is true but `"10" < 9` is false. */
   jsrt_order order;
-  if (jsrt_is(JSRT_LOCAL(0), JSRT_TAG_STRING) && jsrt_is(JSRT_LOCAL(1), JSRT_TAG_STRING)) {
-    int c = jsrt_string_compare(JSRT_LOCAL(0), JSRT_LOCAL(1));
-    if (c < 0) {
-      order = JSRT_ORDER_LT;
-    } else {
-      order = c > 0 ? JSRT_ORDER_GT : JSRT_ORDER_EQ;
-    }
+  if (jsrt_is_bigint(JSRT_LOCAL(0)) || jsrt_is_bigint(JSRT_LOCAL(1))) {
+    int c = 0;
+    const bool ordered = jsrt_bigint_order(JSRT_LOCAL(0), JSRT_LOCAL(1), &c);
+    order = ordered ? order_of(c) : JSRT_ORDER_UNORDERED;
+  } else if (jsrt_is(JSRT_LOCAL(0), JSRT_TAG_STRING) && jsrt_is(JSRT_LOCAL(1), JSRT_TAG_STRING)) {
+    order = order_of(jsrt_string_compare(JSRT_LOCAL(0), JSRT_LOCAL(1)));
   } else {
     double da = jsrt_to_number(JSRT_LOCAL(0));
     double db = jsrt_to_number(JSRT_LOCAL(1));

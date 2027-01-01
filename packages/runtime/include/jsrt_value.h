@@ -1214,6 +1214,10 @@ jsrt_value jsrt_bigint_mod(jsrt_value a, jsrt_value b);
 jsrt_value jsrt_bigint_pow(jsrt_value a, jsrt_value b);
 jsrt_value jsrt_bigint_neg(jsrt_value v);
 bool jsrt_bigint_equals(jsrt_value a, jsrt_value b);
+/* Orders two primitives of which at least one is a BigInt (§7.2.13): `*order` is negative, zero or
+ * positive. False, with `*order` unspecified, when they have no order: NaN, `undefined` or text
+ * that is no integer. */
+bool jsrt_bigint_order(jsrt_value a, jsrt_value b, int *order);
 jsrt_value jsrt_bigint_to_string_radix(jsrt_value v, jsrt_value radix);
 
 /* Construction. `jsrt_date_new` TimeClips its argument (§21.4.1.31): a value outside +-8.64e15 is

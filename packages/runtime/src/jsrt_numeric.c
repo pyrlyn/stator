@@ -403,10 +403,17 @@ bool jsrt_loose_equals(jsrt_value a, jsrt_value b) {
     return jsrt_loose_equals(jsrt_number(jsrt_to_number(a)), b);
   }
 
+  /* BigInt OP primitive -> by mathematical value (steps 7-8 and 13); text that is no integer and
+   * NaN are equal to none. Two BigInts are left to ===. */
+  if ((jsrt_is_bigint(a) && !jsrt_is_object(b)) || (jsrt_is_bigint(b) && !jsrt_is_object(a))) {
+    int order = 0;
+    return jsrt_bigint_order(a, b, &order) && order == 0;
+  }
+
   /* object OP object -> reference identity, with NO conversion. Two distinct objects that
    * stringify alike are still unequal, and -- the case whose absence made `a == a` answer false --
    * an object is loosely equal to itself. */
-  if (jsrt_is_object(a) && jsrt_is_object(b)) {
+  if (jsrt_is_object(a) && jsrt_is_object(b) && jsrt_is_bigint(a) == jsrt_is_bigint(b)) {
     return jsrt_strict_equals(a, b);
   }
 
@@ -418,7 +425,7 @@ bool jsrt_loose_equals(jsrt_value a, jsrt_value b) {
      * is not the caller's operand, so it has to sit in a slot across the recursive call, which
      * converts the other side and can allocate again. The other operand is parked beside it:
      * it is a parameter, and a parameter is not a root. */
-    const bool left = jsrt_is_object(a);
+    const bool left = jsrt_is_object(a) && !jsrt_is_bigint(a);
     JSRT_FRAME(2);
     JSRT_LOCAL(0) = a;
     JSRT_LOCAL(1) = b;

@@ -2198,6 +2198,10 @@ static void json_value(JSRTBuf *out, jsrt_value v, const JSONAncestor *chain, bo
     json_quote(out, (const JSString *)jsrt_ptr(v));
     return;
   }
+  if (jsrt_is_bigint(v)) {
+    jsrt_throw_error(&jsrt_class_type_error, "Do not know how to serialize a BigInt");
+    return;
+  }
   if (jsrt_is(v, JSRT_TAG_ARRAY)) {
     const JSRTArray *a = jsrt_as_array(v);
     if (json_cycle(a, chain, cyclic)) {

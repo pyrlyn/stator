@@ -15549,3 +15549,28 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 442. BigInts compare by value and fail as in Node (#383) (2027-01-01)
+
+`9n < 10n` was false. A bigint is a primitive that shares the object tag, so the relational operators
+sent both sides through ToPrimitive, got "9" and "10", and compared text. `==` against a number went
+through a double, and `+` on two bigints whose type the compiler did not know joined their digits:
+`account.balance + 1n` gave 101 in both modes.
+
+**Decision.** The operators ask about a bigint before ToPrimitive. `jsrt_bigint_order` orders one
+against any primitive without rounding either side, and the relational operators and `==` share it. `+`
+adds two bigints and throws Node's TypeError for one beside a number, boolean or nullish value.
+ToPrimitive itself still answers text for a bigint, because its other callers want that.
+
+`JSON.stringify({ balance: 10n })` wrote `{"balance":{}}`, for the same reason: the walk took the
+bigint for an object without keys. It is a TypeError now, and a pending throw already stops the walk.
+
+`BigInt(x)` threw the right classes with fixed texts ("Cannot convert string to a BigInt"). Node names
+the value. An object went through ToNumber, so `BigInt({})` was a RangeError where Node has a
+SyntaxError, and a throwing `valueOf` lost its own error. Objects now go through ToPrimitive with hint
+number and convert what it answers, a string included.
+
+**Left as it is.** The bitwise operators on two bigints (`&`, `|`, `^`, `<<`, `>>`, `~`) pass the gate
+and end in the verifier (STA4024, STA4025). So does `*` beside a bigint of unknown type (STA4012), and
+two of unknown type multiply as numbers. `-`, `/`, `%` and `**` do the same. `BigInt64Array` is
+refused. An object whose `valueOf` answers a bigint is read as if it had none.
