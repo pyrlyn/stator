@@ -15564,3 +15564,17 @@ A config error no longer holds back the type errors, because tsc reports both.
 **Left as it is.** Without `rootDir`, `outDir` mirrors the sources' common folder, as in tsc 6 and as
 the `simple-out` fixture expects. tsc 7 mirrors the tsconfig's folder and reports TS5011 where the two
 differ. Following it would turn working builds into errors, so that is the creator's decision.
+
+## 439. The transpiler checks the values of named options (#361) (2027-01-01)
+
+A wrong value was accepted without a word. `target: "es5"` wrote modern syntax, `module: "amd"` wrote
+ES modules and `jsx: "solid"` left JSX in the output. `--lib es2022,dom` asked for one library of that
+name, so the program had none. The values are now tsc 7.1.2's, read from the TS6046 text it prints,
+and `tests/cli/run.sh` compares both compilers case by case, word for word.
+
+The values tsc 7 removed are errors too (TS5108). Before this, `module: "amd"` and `target: "es5"`
+produced code the option did not ask for, and `moduleResolution: "node"` resolved as `bundler`.
+The option keeps its value after the report, so the rest of the check does not change.
+
+**Left as it is.** tsc also refuses pairs that do not fit (TS5095, TS5109, TS5110), and adds TS6046 to
+TS6044 for `target` and `module` without a value. Stator reports neither.

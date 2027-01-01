@@ -11,6 +11,7 @@ const pool = @import("pool.zig");
 const Bump = @import("bump.zig").Bump;
 const emit = @import("emit.zig");
 const spelling = @import("spelling.zig");
+const option_values = @import("option_values.zig");
 const Symbol = binder.Symbol;
 const SymbolTable = binder.SymbolTable;
 const F = binder.F;
@@ -352,6 +353,33 @@ fn wrongType(a: Allocator, cfg: *Config, name: []const u8, expected: []const u8)
     cfg.config_diags.append(a, .{ .code = 5024, .option = name, .msg = msg }) catch oom();
 }
 
+/// Whether `name` takes `value`. A value it does not know is reported and left out, as in tsc; one
+/// tsc 7 removed is reported and kept, so that resolution still follows what the project meant.
+pub fn takesValue(a: Allocator, cfg: *Config, name: []const u8, value: []const u8) bool {
+    const p = (option_values.check(a, name, value) catch oom()) orelse return value.len > 0 or !option_values.isNamed(name);
+    cfg.config_diags.append(a, .{ .code = p.code, .option = name, .msg = p.msg }) catch oom();
+    return p.code == 5108;
+}
+
+/// tsc's word for what one value of `name` must be.
+fn valueType(name: []const u8) []const u8 {
+    return if (option_values.isNamed(name)) "enum" else "string";
+}
+
+fn listValue(a: Allocator, cfg: *Config, name: []const u8, v: json.Value) ?[]const []const u8 {
+    if (v != .array) {
+        wrongType(a, cfg, name, "Array");
+        return null;
+    }
+    var out: std.ArrayList([]const u8) = .empty;
+    for (v.array.items) |x| switch (x) {
+        .string => |s| if (takesValue(a, cfg, name, s)) out.append(a, s) catch oom(),
+        .null => {},
+        else => wrongType(a, cfg, name, valueType(name)),
+    };
+    return out.items;
+}
+
 fn applyOptions(a: Allocator, cfg: *Config, base: []const u8, co: json.ObjectMap) void {
     const info = @typeInfo(Options).@"struct";
     for (co.keys()) |key| {
@@ -364,6 +392,11 @@ fn applyOptions(a: Allocator, cfg: *Config, base: []const u8, co: json.ObjectMap
         const msg = "Option 'outFile' has been removed. Please remove it from your configuration.";
         cfg.config_diags.append(a, .{ .code = 5102, .option = "outFile", .msg = msg }) catch oom();
     };
+    if (co.get("newLine")) |v| switch (v) {
+        .string => |s| _ = takesValue(a, cfg, "newLine", s),
+        .null => {},
+        else => wrongType(a, cfg, "newLine", valueType("newLine")),
+    };
     inline for (info.field_names, info.field_types) |name, T| {
         if (co.get(name)) |v| {
             if (v == .null) {
@@ -374,10 +407,12 @@ fn applyOptions(a: Allocator, cfg: *Config, base: []const u8, co: json.ObjectMap
             } else if (T == ?[]const u8) {
                 if (v == .string) {
                     const is_path = comptime (std.mem.eql(u8, name, "outDir") or std.mem.eql(u8, name, "rootDir") or std.mem.eql(u8, name, "baseUrl"));
-                    @field(cfg.options, name) = if (is_path) fspath.resolve(a, &.{ base, v.string }) catch oom() else v.string;
-                } else wrongType(a, cfg, name, "string");
+                    if (is_path) {
+                        @field(cfg.options, name) = fspath.resolve(a, &.{ base, v.string }) catch oom();
+                    } else @field(cfg.options, name) = if (takesValue(a, cfg, name, v.string)) v.string else null;
+                } else wrongType(a, cfg, name, valueType(name));
             } else {
-                if (stringList(a, v)) |l| @field(cfg.options, name) = l else wrongType(a, cfg, name, "Array");
+                if (listValue(a, cfg, name, v)) |l| @field(cfg.options, name) = l;
             }
         }
     }

@@ -69,9 +69,9 @@ fn parseCli(a: Allocator, args: []const []const u8) !Cli {
             c.lib_dir = try value.get(args, &i);
         } else if (std.mem.eql(u8, x, "--all-diagnostics")) {
             c.all_diagnostics = true;
-        } else if (std.mem.eql(u8, x, "--noEmit")) {
+        } else if (std.mem.eql(u8, x, "--noEmit") and cli_compiler_opts.booleanWord(args, i) == null) {
             c.no_emit = true;
-        } else if (std.mem.eql(u8, x, "--noEmitOnError")) {
+        } else if (std.mem.eql(u8, x, "--noEmitOnError") and cli_compiler_opts.booleanWord(args, i) == null) {
             c.no_emit_on_error = true;
         } else if (std.mem.eql(u8, x, "--runtime")) {
             c.runtime = try value.get(args, &i);
@@ -229,6 +229,8 @@ test {
     _ = @import("output_plan.zig");
     _ = @import("testrun.zig");
     _ = @import("spelling.zig");
+    _ = @import("option_values.zig");
+    _ = cli_compiler_opts;
     _ = @import("session.zig");
     _ = @import("api.zig");
 }
