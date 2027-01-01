@@ -15549,3 +15549,32 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 437. The transpiler refuses options it does not know (#360) (2027-01-01)
+
+`applyOptions` read the names `Options` has and dropped every other key. With `noEmitOnErr` for
+`noEmitOnError` a project with a type error was written, and with `outDir: ["dist"]` the JavaScript
+landed beside the sources, both without a word about the option. Unknown names, wrong value types and
+command-line-only names are now config errors, with tsc 7.1.2's codes and wording, and a build with a
+config error writes nothing. tsc does write in that case. The list of names tsc accepts was read from
+that binary, one generated tsconfig per name.
+
+A config error no longer holds back the type errors, because tsc reports both.
+
+**Left as it is.** Without `rootDir`, `outDir` mirrors the sources' common folder, as in tsc 6 and as
+the `simple-out` fixture expects. tsc 7 mirrors the tsconfig's folder and reports TS5011 where the two
+differ. Following it would turn working builds into errors, so that is the creator's decision.
+
+## 439. The transpiler checks the values of named options (#361) (2027-01-01)
+
+A wrong value was accepted without a word. `target: "es5"` wrote modern syntax, `module: "amd"` wrote
+ES modules and `jsx: "solid"` left JSX in the output. `--lib es2022,dom` asked for one library of that
+name, so the program had none. The values are now tsc 7.1.2's, read from the TS6046 text it prints,
+and `tests/cli/run.sh` compares both compilers case by case, word for word.
+
+The values tsc 7 removed are errors too (TS5108). Before this, `module: "amd"` and `target: "es5"`
+produced code the option did not ask for, and `moduleResolution: "node"` resolved as `bundler`.
+The option keeps its value after the report, so the rest of the check does not change.
+
+**Left as it is.** tsc also refuses pairs that do not fit (TS5095, TS5109, TS5110), and adds TS6046 to
+TS6044 for `target` and `module` without a value. Stator reports neither.

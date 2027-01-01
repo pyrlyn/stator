@@ -47,7 +47,18 @@ only. Other module transformations and byte-for-byte tsc output are outside this
 Install the reference with `(cd tests && npm ci --ignore-scripts)` before running
 `bash tests/emit/commonjs.sh`.
 
-`check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`; invalid booleans report `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored.
+`check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`, or `TS5025` with the closest name; a value of the wrong type reports `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored. The same holds for `compilerOptions` in `tsconfig.json`, where a command-line-only name reports `TS6266`, `outFile` reports `TS5102` and `null` takes back an inherited value. A build with any of these errors writes nothing. Type errors are still reported beside them, as in tsc.
+
+`build` writes JavaScript only. With `declaration`, `declarationMap`, `sourceMap`, `inlineSourceMap`, `incremental` or `composite` on, it prints a warning for each and still writes the JavaScript. `emitDeclarationOnly` is an error, because every file it would write is one the project did not ask for.
+
+`target`, `module`, `moduleResolution`, `moduleDetection`, `jsx`, `newLine` and the names in `lib` take tsc 7.1.2's values, in any case. Any other value reports `TS6046`. `target=ES5`, `module=AMD`, `UMD` or `System`, and `moduleResolution=node`, `node10` or `classic` report `TS5108`, because tsc 7 removed them. An item of the wrong type in a list reports `TS5024`.
+
+On the command line, `check` and `build` read values as tsc does:
+
+- a list is split at commas: `--lib es2022,dom`
+- a boolean takes an optional `true` or `false`: `--noEmit false`
+- `null` takes back what the tsconfig set
+- an option without its value reports `TS6044`
 
 ## JavaScript type inference
 

@@ -1,0 +1,16 @@
+{
+  "extends": "./base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "types": [],
+    "noEmitOnError": null,
+    "outFile": "all.js",
+    "strictly": "yes",
+    "nothingLikeIt": true,
+    "watch": true,
+    "strict": "yes",
+    "lib": "ES2022",
+    "rootDir": false
+  },
+  "files": ["a.ts"]
+}
