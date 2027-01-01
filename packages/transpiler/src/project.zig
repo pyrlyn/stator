@@ -7,6 +7,7 @@ const json = std.json;
 const ast = @import("ast.zig");
 const binder = @import("binder.zig");
 const parser = @import("parser.zig");
+const syntax = @import("syntax.zig");
 const pool = @import("pool.zig");
 const Bump = @import("bump.zig").Bump;
 const emit = @import("emit.zig");
@@ -109,6 +110,11 @@ pub const Options = struct {
         if (eql(m, "node16") or eql(m, "node18") or eql(m, "node20") or eql(m, "nodenext")) return .node;
         if (eql(m, "amd") or eql(m, "umd") or eql(m, "system") or eql(m, "none")) return .other;
         return .esm;
+    }
+
+    fn requireNeedsCommonJs(o: Options) bool {
+        const m = o.module orelse return false;
+        return std.ascii.eqlIgnoreCase(m, "node16") or std.ascii.eqlIgnoreCase(m, "node18");
     }
 
     /// tsc 7 dropped `node10` and `classic`: anything but Node's own modes resolves like a bundler.
@@ -819,6 +825,17 @@ pub const FsCache = struct {
     }
 };
 
+/// tsc's `pathIsRelative`.
+fn isRelative(spec: []const u8) bool {
+    const rest = if (std.mem.startsWith(u8, spec, "..")) spec[2..] else if (std.mem.startsWith(u8, spec, ".")) spec[1..] else return false;
+    return rest.len == 0 or fspath.isSep(rest[0]);
+}
+
+/// tsc's `hasExtension`, to which the dots of `.` and `../..` are one too.
+fn hasExtension(spec: []const u8) bool {
+    return std.mem.indexOfScalar(u8, fspath.basename(spec), '.') != null;
+}
+
 const Resolver = struct {
     io: Io,
     a: Allocator,
@@ -850,6 +867,12 @@ const Resolver = struct {
         return r.fs.kindInListing(path, listing) == .file;
     }
 
+    /// tsc's `esmMode`: an `import` under Node resolution names its file in full, so neither an
+    /// extension nor a directory's index stands in for what it leaves out.
+    fn exactPaths(r: Resolver) bool {
+        return r.mode == .import and r.cfg.options.nodeResolution();
+    }
+
     fn tryFile(r: Resolver, base: []const u8) ?[]const u8 {
         // All extension candidates share one directory snapshot and its synchronization cost.
         const dir_only = base.len > 0 and fspath.isSep(base[base.len - 1]);
@@ -861,6 +884,7 @@ const Resolver = struct {
             const ext = knownExtension(name) orelse name[std.mem.lastIndexOfScalar(u8, name, '.').?..];
             if (r.tryAddingExtensions(base[0 .. base.len - ext.len], ext, listing)) |p| return p;
         }
+        if (r.exactPaths()) return null;
         return r.tryAddingExtensions(base, "", listing);
     }
 
@@ -905,6 +929,7 @@ const Resolver = struct {
 
     fn tryPath(r: Resolver, base: []const u8) ?[]const u8 {
         if (r.tryFile(base)) |p| return p;
+        if (r.exactPaths()) return null;
         if (r.fs.isDir(base)) {
             if (r.tryPackageDir(base, "")) |p| return p;
             return r.tryIndex(base);
@@ -991,6 +1016,8 @@ const Resolver = struct {
             .node, .other => null,
         };
         if (spec.parent) |p| switch (p.data) {
+            .import_decl, .export_decl => if (syntax.isTypeOnlyModuleRef(p)) if (syntax.resolutionModeOverride(p)) |m| return m,
+            .literal_type => if (p.parent) |t| if (syntax.resolutionModeOverride(t)) |m| return m,
             .external_module_ref => return .require,
             .call => return if (format == .node or format == .preserve) .import else emitted orelse .require,
             else => {},
@@ -1063,17 +1090,57 @@ const Resolver = struct {
                 // A package with an exports map hides every other path.
                 if (e != .null) return r.tryExports(dir, e, sub);
             }
-            if (sub.len == 0) for ([_][]const u8{ "types", "typings", "main" }) |k| {
-                if (v.object.get(k)) |x| if (x == .string) {
-                    const p = fspath.resolve(r.a, &.{ dir, x.string }) catch oom();
-                    if (r.tryFile(p)) |q| return q;
-                    if (r.fs.isDir(p)) if (r.tryIndex(p)) |q| return q;
-                };
-            };
+            if (sub.len == 0) if (r.tryEntryFields(dir, v.object)) |p| return p;
         }
         if (sub.len == 0) return r.tryIndex(dir);
         const p = std.mem.concat(r.a, u8, &.{ dir, sub }) catch oom();
-        return r.tryPath(p);
+        if (r.tryPath(p)) |q| return q;
+        // A folder inside a package answers an `import` only through a package.json of its own.
+        if (!r.exactPaths() or !r.fs.isDir(p)) return null;
+        const scope = r.packageScope(p) orelse return null;
+        return if (std.mem.eql(u8, scope.dir, p)) r.tryEntryFields(p, scope.value) else null;
+    }
+
+    /// The file a package.json without `exports` names as the package's own.
+    fn tryEntryFields(r: Resolver, dir: []const u8, pkg: json.ObjectMap) ?[]const u8 {
+        var in_format = r;
+        // `main` of a CommonJS package may leave its extension out, whoever imports it.
+        const ty = pkg.get("type");
+        if (ty == null or ty.? != .string or !std.mem.eql(u8, ty.?.string, "module")) in_format.mode = .require;
+        for ([_][]const u8{ "types", "typings", "main" }) |k| {
+            const x = pkg.get(k) orelse continue;
+            if (x != .string) continue;
+            const p = fspath.resolve(r.a, &.{ dir, x.string }) catch oom();
+            if (in_format.tryFile(p)) |q| return q;
+            if (!in_format.exactPaths() and r.fs.isDir(p)) if (r.tryIndex(p)) |q| return q;
+        }
+        return null;
+    }
+
+    /// tsc's `getSuggestedImportExtension`: what would complete a relative `import` that names no
+    /// extension, empty when nothing would. Null when the name's form is not the problem.
+    fn missingExtension(r: Resolver, from_file: []const u8, spec: []const u8) ?[]const u8 {
+        if (!r.exactPaths() or !isRelative(spec) or hasExtension(spec)) return null;
+        if (fspath.isSep(spec[spec.len - 1])) return "";
+        const dir = fspath.dirname(from_file) orelse ".";
+        const base = fspath.resolve(r.a, &.{ dir, spec }) catch oom();
+        const listing = r.fs.listing(fspath.dirname(base) orelse ".");
+        const jsx = if (r.cfg.options.jsx) |m| std.ascii.eqlIgnoreCase(m, "preserve") else false;
+        for ([_][2][]const u8{
+            .{ ".mts", ".mjs" },
+            .{ ".ts", ".js" },
+            .{ ".cts", ".cjs" },
+            .{ ".mjs", ".mjs" },
+            .{ ".js", ".js" },
+            .{ ".cjs", ".cjs" },
+            .{ ".tsx", if (jsx) ".jsx" else ".js" },
+            .{ ".jsx", ".jsx" },
+            .{ ".json", ".json" },
+        }) |x| {
+            const p = std.mem.concat(r.a, u8, &.{ base, x[0] }) catch oom();
+            if (r.candidateExists(p, listing)) return x[1];
+        }
+        return "";
     }
 
     fn packageName(spec: []const u8) struct { []const u8, []const u8 } {
@@ -1225,20 +1292,41 @@ pub const SourceFile = struct {
     /// `/// <reference>` targets and lib names, resolved to paths.
     extra: []const []const u8 = &.{},
     extra_files: []*SourceFile = &.{},
-    /// Specifiers that found only JavaScript, which is not read: tsc types them as `any`.
-    untyped: []const Untyped = &.{},
+    /// Parallel to `file.module_specs`: the JavaScript a specifier found when nothing else answers
+    /// it, which is not read. tsc types such a module as `any`.
+    untyped: []?[]const u8 = &.{},
+    /// Parallel to `file.module_specs`: `Resolver.missingExtension` of one that found nothing.
+    extensions: []?[]const u8 = &.{},
     read_failed: bool = false,
 
-    pub const Untyped = struct { spec: []const u8, path: []const u8 };
-
-    pub fn resolvedFile(sf: *const SourceFile, spec: []const u8) ?*SourceFile {
-        for (sf.file.module_specs, 0..) |n, i| if (std.mem.eql(u8, n.data.string_lit, spec)) return sf.resolved[i];
-        return null;
+    /// Which of the file's specifiers reads `text`. One text can name two files, since `import` and
+    /// `require` resolve it each their own way, so the one written at `at` is preferred.
+    fn specIndex(sf: *const SourceFile, text: []const u8, at: ?u32) ?usize {
+        var first: ?usize = null;
+        for (sf.file.module_specs, 0..) |n, i| {
+            if (!std.mem.eql(u8, n.data.string_lit, text)) continue;
+            if (at == null or n.start == at.?) return i;
+            if (first == null) first = i;
+        }
+        return first;
     }
 
-    pub fn untypedPath(sf: *const SourceFile, spec: []const u8) ?[]const u8 {
-        for (sf.untyped) |u| if (std.mem.eql(u8, u.spec, spec)) return u.path;
-        return null;
+    fn indexOf(sf: *const SourceFile, spec: *const ast.Node) ?usize {
+        return sf.specIndex(spec.data.string_lit, spec.start);
+    }
+
+    pub fn resolvedFile(sf: *const SourceFile, spec: *const ast.Node) ?*SourceFile {
+        return sf.resolved[sf.indexOf(spec) orelse return null];
+    }
+
+    pub fn untypedPath(sf: *const SourceFile, spec: *const ast.Node) ?[]const u8 {
+        return sf.untyped[sf.indexOf(spec) orelse return null];
+    }
+
+    /// The extension a relative `import` has to add, empty when none would do. Null when that is
+    /// not what keeps it from resolving.
+    pub fn missingExtension(sf: *const SourceFile, spec: *const ast.Node) ?[]const u8 {
+        return sf.extensions[sf.indexOf(spec) orelse return null];
     }
 };
 
@@ -1324,26 +1412,32 @@ fn loadOne(l: *const Loading, worker: usize, i: usize) void {
     defer scratch.reset();
     const r = Resolver{ .io = l.io, .a = scratch.allocator(), .fs = l.fs, .cfg = l.cfg, .overlay = l.overlay };
     f.implied_cjs = l.cfg.options.moduleFormat() == .node and r.impliedMode(path) == .require;
-    var untyped: std.ArrayList(SourceFile.Untyped) = .empty;
+    sf.untyped = a.alloc(?[]const u8, f.module_specs.len) catch oom();
+    sf.extensions = a.alloc(?[]const u8, f.module_specs.len) catch oom();
     for (f.module_specs, 0..) |s, n| {
         var by_mode = r;
         by_mode.mode = r.usageMode(path, s);
         const spec = s.data.string_lit;
         const found = by_mode.resolve(path, spec);
         sf.pending[n] = null;
+        sf.untyped[n] = null;
+        sf.extensions[n] = null;
         if (found) |p| {
             // tsc stops at `maxNodeModuleJsDepth`, 0 by default: a package's JavaScript stays out
             // of the program, and importing it gives `any`.
-            if (r.isPackageJs(p)) {
-                untyped.append(a, .{ .spec = spec, .path = a.dupe(u8, p) catch oom() }) catch oom();
-            } else sf.pending[n] = a.dupe(u8, p) catch oom();
+            const kept = a.dupe(u8, p) catch oom();
+            if (r.isPackageJs(p)) sf.untyped[n] = kept else sf.pending[n] = kept;
             continue;
         }
-        if (l.cfg.options.allowsJs()) continue;
-        by_mode.js = true;
-        if (by_mode.resolveFrom(path, spec)) |p| untyped.append(a, .{ .spec = spec, .path = a.dupe(u8, p) catch oom() }) catch oom();
+        if (!l.cfg.options.allowsJs()) {
+            by_mode.js = true;
+            if (by_mode.resolveFrom(path, spec)) |p| {
+                sf.untyped[n] = a.dupe(u8, p) catch oom();
+                continue;
+            }
+        }
+        sf.extensions[n] = by_mode.missingExtension(path, spec);
     }
-    sf.untyped = untyped.items;
     var extra: std.ArrayList([]const u8) = .empty;
     for (f.references) |ref| switch (ref.kind) {
         .path => extra.append(a, fspath.resolve(a, &.{ fspath.dirname(path) orelse ".", ref.value }) catch oom()) catch oom(),
@@ -1690,7 +1784,7 @@ pub const Program = struct {
                 if (x.ref.data == .external_module_ref) {
                     const e = x.ref.data.external_module_ref.expr;
                     if (e.data != .string_lit) break :blk null;
-                    const m = p.resolveModuleName(sf, e.data.string_lit) orelse break :blk null;
+                    const m = p.resolveModule(sf, e) orelse break :blk null;
                     break :blk p.exportOf(m, "export=") orelse m;
                 }
                 break :blk p.resolveEntity(x.ref, depth);
@@ -1718,8 +1812,8 @@ pub const Program = struct {
         var c: ?*ast.Node = d;
         while (c) |n| : (c = n.parent) {
             switch (n.data) {
-                .import_decl => |x| return p.resolveModuleName(sf, x.specifier.data.string_lit),
-                .export_decl => |x| return if (x.specifier) |sp| p.resolveModuleName(sf, sp.data.string_lit) else null,
+                .import_decl => |x| return p.resolveModule(sf, x.specifier),
+                .export_decl => |x| return if (x.specifier) |sp| p.resolveModule(sf, sp) else null,
                 else => {},
             }
         }
@@ -1746,7 +1840,7 @@ pub const Program = struct {
         const sf = p.sourceOf(m.file) orelse return null;
         for (m.stars()) |star| {
             const spec = star.data.export_decl.specifier orelse continue;
-            const t = p.resolveModuleName(sf, spec.data.string_lit) orelse continue;
+            const t = p.resolveModule(sf, spec) orelse continue;
             if (p.exportOfRec(t.resolve(), name, seen, depth + 1)) |x| return x;
         }
         return null;
@@ -1795,10 +1889,27 @@ pub const Program = struct {
     }
 
     /// The module symbol for a specifier written in `sf`; ambient declarations win, as in tsc.
-    pub fn resolveModuleName(p: *const Program, sf: *const SourceFile, spec: []const u8) ?*Symbol {
-        if (p.ambient.get(spec)) |s| return s.resolve();
-        if (sf.resolvedFile(spec)) |t| return t.file.symbol;
-        return p.patternAmbient(spec);
+    pub fn resolveModule(p: *const Program, sf: *const SourceFile, spec: *const ast.Node) ?*Symbol {
+        return p.resolveModuleAt(sf, spec.data.string_lit, spec.start);
+    }
+
+    /// `resolveModule` for a name with no specifier of its own to go by.
+    pub fn resolveModuleName(p: *const Program, sf: *const SourceFile, name: []const u8) ?*Symbol {
+        return p.resolveModuleAt(sf, name, null);
+    }
+
+    fn resolveModuleAt(p: *const Program, sf: *const SourceFile, name: []const u8, at: ?u32) ?*Symbol {
+        if (p.ambient.get(name)) |s| return s.resolve();
+        if (sf.specIndex(name, at)) |i| if (sf.resolved[i]) |t| return t.file.symbol;
+        return p.patternAmbient(name);
+    }
+
+    /// The ES module `spec` leads `require` to, under the module modes where `require` cannot load
+    /// one: Node did not before version 20.
+    pub fn esmFromRequire(p: *const Program, sf: *const SourceFile, spec: *const ast.Node) bool {
+        if (!p.cfg.options.requireNeedsCommonJs() or p.ambient.contains(spec.data.string_lit)) return false;
+        const target = (sf.resolvedFile(spec) orelse return false).file;
+        return target.is_module and !target.implied_cjs and !std.mem.endsWith(u8, target.path, ".json");
     }
 
     /// tsc's `findBestPatternMatch` over `declare module "pre*post"`: a real file wins, then the
@@ -1930,6 +2041,30 @@ test "a `#` import answers from the nearest package's imports map" {
     const cfg = Config{ .root = dir };
     const p = loadProgram(a, std.testing.io, &tp, &cfg, &.{try fspath.join(a, &.{ dir, "a.ts" })}, .{ .want_libs = false });
     try std.testing.expectEqual(@as(usize, 2), p.files.items.len);
+}
+
+test "under Node resolution one specifier text leads `import` and `require` to different files" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "a.ts", .data = "export const x = 1;" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "main.mts", .data = "import './a'; import './b'; import r = require('./a'); import './a.js';" });
+    const dir = try tmp.dir.realPathFileAlloc(std.testing.io, ".", a);
+    const main = try fspath.join(a, &.{ dir, "main.mts" });
+    var tp = pool.ThreadPool.init(1);
+    const cfg = Config{ .root = dir, .options = .{ .module = "nodenext" } };
+    const p = loadProgram(a, std.testing.io, &tp, &cfg, &.{main}, .{ .want_libs = false });
+    const sf = p.by_path.get(main).?;
+    const specs = sf.file.module_specs;
+    try std.testing.expectEqual(@as(usize, 4), specs.len);
+    try std.testing.expect(sf.resolvedFile(specs[0]) == null);
+    try std.testing.expectEqualStrings(".js", sf.missingExtension(specs[0]).?);
+    try std.testing.expectEqualStrings("", sf.missingExtension(specs[1]).?);
+    try std.testing.expect(sf.resolvedFile(specs[2]) != null);
+    try std.testing.expect(sf.missingExtension(specs[2]) == null);
+    try std.testing.expect(sf.resolvedFile(specs[3]) == sf.resolvedFile(specs[2]));
 }
 
 test "a root that cannot be read is reported, not dropped" {

@@ -16,6 +16,7 @@ const overloads = @import("overloads.zig");
 const modifiers = @import("modifiers.zig");
 const helpers = @import("helpers.zig");
 const lexer = @import("lexer.zig");
+const syntax = @import("syntax.zig");
 const Node = ast.Node;
 const Symbol = binder.Symbol;
 const F = binder.F;
@@ -561,23 +562,45 @@ pub fn checkModuleRef(c: *Checker, n: *Node, spec: *Node) void {
     if (f.is_dts) return;
     const sf = c.prog.sourceOf(f) orelse return;
     const name = spec.data.string_lit;
-    if (c.prog.resolveModuleName(sf, name) != null) return;
+    if (c.prog.resolveModule(sf, spec) != null) return checkModuleFormat(c, n, spec, sf);
     const side_effect = isSideEffectImport(n);
     if (side_effect and !(c.prog.cfg.options.noUncheckedSideEffectImports orelse true)) return;
     // A script runs when imported, though it exports nothing.
-    if (side_effect and sf.resolvedFile(name) != null) return;
+    if (side_effect and sf.resolvedFile(spec) != null) return;
     // Whichever pass asks first is the only one: a type is read once, and silently or not.
     const silent = c.silent;
     c.silent = 0;
     defer c.silent = silent;
-    if (sf.untypedPath(name)) |path| {
+    if (sf.untypedPath(spec)) |path| {
         // JavaScript is something to run, which is all a side-effect import asks for.
         if (c.no_implicit_any and !side_effect) err(c, spec, 7016, c.fmt("Could not find a declaration file for module '{s}'. '{s}' implicitly has an 'any' type.", .{ name, path }));
         return;
     }
+    if (sf.missingExtension(spec)) |ext| {
+        const rule = "Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'.";
+        if (ext.len > 0) return err(c, spec, 2835, c.fmt(rule ++ " Did you mean '{s}{s}'?", .{ name, ext }));
+        return err(c, spec, 2834, rule ++ " Consider adding an extension to the import path.");
+    }
     if (side_effect) return err(c, spec, 2882, c.fmt("Cannot find module or type declarations for side-effect import of '{s}'.", .{name}));
     if (isNodeCoreModule(name)) return expr.reportNodeTypes(c, spec, name);
     err(c, spec, 2307, c.fmt("Cannot find module '{s}' or its corresponding type declarations.", .{name}));
+}
+
+/// The end of tsc's `resolveExternalModule`: whether the emitted `require` may load what it finds.
+fn checkModuleFormat(c: *Checker, n: *Node, spec: *Node, sf: *const project.SourceFile) void {
+    const is_import_equals = n.data == .import_equals;
+    // `import()` stays one in every format.
+    if (n.data == .call and n.data.call.callee.data == .import_kw) return;
+    if (!is_import_equals and !sf.file.implied_cjs) return;
+    if (!c.prog.esmFromRequire(sf, spec) or syntax.resolutionModeOverride(n) != null) return;
+    const silent = c.silent;
+    c.silent = 0;
+    defer c.silent = silent;
+    const name = spec.data.string_lit;
+    if (is_import_equals) return err(c, spec, 1471, c.fmt("Module '{s}' cannot be imported using this construct. The specifier only resolves to an ES module, which cannot be imported with 'require'. Use an ECMAScript import instead.", .{name}));
+    if (n.data == .import_type) return err(c, spec, 1542, "Type import of an ECMAScript module from a CommonJS module must have a 'resolution-mode' attribute.");
+    if (n.data == .import_decl and syntax.isTypeOnlyModuleRef(n)) return err(c, spec, 1541, "Type-only import of an ECMAScript module from a CommonJS module must have a 'resolution-mode' attribute.");
+    err(c, spec, 1479, c.fmt("The current file is a CommonJS module whose imports will produce 'require' calls; however, the referenced file is an ECMAScript module and cannot be imported with 'require'. Consider writing a dynamic 'import(\"{s}\")' call instead.", .{name}));
 }
 
 const import_context = "An import declaration can only be used at the top level of a namespace or module.";
@@ -1000,7 +1023,7 @@ fn moduleOf(c: *Checker, n: *Node, spec: *Node) ?*Symbol {
     if (spec.data != .string_lit) return null;
     const f = d.fileOf(c, n) orelse return null;
     const sf = c.prog.sourceOf(f) orelse return null;
-    return c.prog.resolveModuleName(sf, spec.data.string_lit);
+    return c.prog.resolveModule(sf, spec);
 }
 
 fn checkImport(c: *Checker, n: *Node) void {

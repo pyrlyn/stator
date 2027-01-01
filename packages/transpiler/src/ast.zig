@@ -141,7 +141,7 @@ pub const ForStmt = struct { init: ?*Node, cond: ?*Node, update: ?*Node, body: *
 pub const TypeQuery = struct { name: *Node, type_args: TypeList };
 pub const ExportDecl = struct { clause: ?*Node, specifier: ?*Node, type_only: bool, attrs: ?*Node };
 pub const ConditionalType = struct { check: *Node, extends: *Node, then: *Node, els: *Node };
-pub const ImportType = struct { is_typeof: bool, arg: *Node, qualifier: ?*Node, type_args: TypeList };
+pub const ImportType = struct { is_typeof: bool, arg: *Node, qualifier: ?*Node, type_args: TypeList, options: ?*Node = null };
 pub const TemplatePart = struct { raw: []const u8, invalid: bool };
 pub const TaggedTemplate = struct { tag: *Node, type_args: TypeList, template: *Node, parts: []const TemplatePart };
 pub const TemplateLiteralType = struct { head: []const u8, spans: []*Node };

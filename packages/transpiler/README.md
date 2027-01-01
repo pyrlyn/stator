@@ -47,6 +47,11 @@ only. Other module transformations and byte-for-byte tsc output are outside this
 Install the reference with `(cd tests && npm ci --ignore-scripts)` before running
 `bash tests/emit/commonjs.sh`.
 
+Under Node's module modes an `import` in an ES module must name its file in full. A relative path
+without an extension is TS2835 with the one to add, or TS2834 when none fits, and a directory has no
+implied `index`; `require` forms and CommonJS files keep both. Under `node16` and `node18` a CommonJS
+file that reaches an ES module other than by `import()` gets TS1479, TS1471, TS1541 or TS1542.
+
 `check` and `build` accept documented `compilerOptions` field names as trailing `--option` / `--option value` flags (same names as `tsconfig.json`). Unknown options report `TS5023`; invalid booleans report `TS5024`; a missing `extends` target reports `TS5082` instead of being ignored.
 
 ## JavaScript type inference
