@@ -115,7 +115,7 @@ fn entryRoot(a: Allocator, io: Io, entry: []const u8) Root {
 }
 
 /// What `createProgram` passes tsc. Options absent here are the ones stator-transpiler has no use for:
-/// `sourceMap` and `noEmit` steer emit. `erasableSyntaxOnly` needs a TS1294 check in stator-transpiler.
+/// `sourceMap` and `noEmit` steer emit.
 fn compilerOptions(mode: Mode) project.Options {
     const is_ts = mode == .ts;
     return .{
@@ -129,6 +129,7 @@ fn compilerOptions(mode: Mode) project.Options {
         .noUncheckedIndexedAccess = true,
         .exactOptionalPropertyTypes = true,
         .verbatimModuleSyntax = true,
+        .erasableSyntaxOnly = true,
         .allowImportingTsExtensions = true,
         .rewriteRelativeImportExtensions = true,
         .module = "esnext",

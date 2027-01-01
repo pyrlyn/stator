@@ -1,0 +1,1 @@
+{ "compilerOptions": { "strict": true, "target": "es2022", "module": "commonjs", "ignoreDeprecations": "6.0", "noEmit": true, "erasableSyntaxOnly": true, "esModuleInterop": true }, "files": ["a.ts", "b.ts", "c.d.ts"] }

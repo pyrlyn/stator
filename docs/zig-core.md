@@ -102,18 +102,30 @@ lowering counts. Run `pnpm run test:zigdiff --filter=synthetic/folds` to inspect
 
 ## Where it stands
 
-The [T93 run](../plan/T93/done.md) compared 1,633 fixtures with the TypeScript compiler.
-These are the results on the T93 branch with T87. The checked-in ratchet thresholds are
-in `packages/tests/zigdiff/baseline.json`.
+These results are from Linux x64 over 1,669 fixtures, 1,668 of them with source files.
+`packages/tests/zigdiff/baseline.json` records the same counts, so none of them can get worse.
 
 | Stage | Result |
 | --- | --- |
-| Gate | 1,610/1,632 identical, 22 different |
-| Lower | 1,256/1,270 identical, 14 different, 0 refused |
-| Verifier | 5,079/5,082 identical |
-| Passes | 1,271/1,271 identical, including the hand-built fold probe |
-| Codegen | 1,270/1,270 byte-identical |
-| CLI, bundle group | 9/9 identical |
+| Gate | 1,660/1,668 identical, 8 different |
+| Lower | 1,305/1,306 identical, 1 different, 0 refused |
+| Verifier | 5,226/5,226 identical |
+| Passes | 1,307/1,307 identical, including the hand-built fold probe |
+| Codegen | 1,306/1,306 byte-identical |
+
+What still differs:
+
+| Fixtures | Cause |
+| --- | --- |
+| `static_method_value_{ts,js}`, `wasm_global_js` | the Zig gate has no rule for a detached static method that reads `this`, nor for `WebAssembly` |
+| `import_default_missing_js` | Stator Transpiler reports TS1192 for a `.js` file without imports or exports, which TypeScript 6 takes for CommonJS |
+| `out_slot_to_brand_js` | the missing property is reported as TS2741, as in TypeScript 7; TypeScript 6 says TS2345, which JS mode leaves to the run time |
+| `commonjs_file_js` | JS mode does not leave TS2580 to the run time |
+| `commonjs_require_js` | `require` of a Node built-in without `--node` lacks its second diagnostic |
+| `extends_member_js` | Stator Transpiler has no TS8006, TypeScript syntax in a JavaScript file |
+| `spread_untyped_call` (lower) | a spread of a dynamic call result keeps a fixed shape |
+
+The CLI bundle group was 9/9 identical in the [T93 run](../plan/T93/done.md).
 
 The separate expression-type comparison is tracked by `packages/tests/typediff/baseline.json`.
 The full CLI comparison has no ratchet file. The earlier T41 run matched 595/609 cases,

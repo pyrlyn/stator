@@ -15,6 +15,7 @@ const unused = @import("unused.zig");
 const overloads = @import("overloads.zig");
 const modifiers = @import("modifiers.zig");
 const helpers = @import("helpers.zig");
+const grammar = @import("grammar.zig");
 const lexer = @import("lexer.zig");
 const Node = ast.Node;
 const Symbol = binder.Symbol;
@@ -583,7 +584,7 @@ pub fn checkModuleRef(c: *Checker, n: *Node, spec: *Node) void {
 const import_context = "An import declaration can only be used at the top level of a namespace or module.";
 
 /// A file that does not parse has bigger problems, and a misplaced token is usually a symptom.
-fn grammarErr(c: *Checker, n: *Node, code: u32, msg: []const u8) void {
+pub fn grammarErr(c: *Checker, n: *Node, code: u32, msg: []const u8) void {
     const f = d.fileOf(c, n) orelse return;
     if (f.diags.len == 0) err(c, n, code, msg);
 }
@@ -996,7 +997,7 @@ fn isSideEffectImport(n: *Node) bool {
     return n.data == .import_decl and n.data.import_decl.clause == null;
 }
 
-fn moduleOf(c: *Checker, n: *Node, spec: *Node) ?*Symbol {
+pub fn moduleOf(c: *Checker, n: *Node, spec: *Node) ?*Symbol {
     if (spec.data != .string_lit) return null;
     const f = d.fileOf(c, n) orelse return null;
     const sf = c.prog.sourceOf(f) orelse return null;
@@ -1145,6 +1146,7 @@ fn checkStmt(c: *Checker, n: *Node) void {
         },
         .switch_stmt => |x| {
             const t = expr.checkExpression(c, x.expr);
+            const no_fallthrough = c.prog.cfg.options.noFallthroughCasesInSwitch == true;
             for (x.clauses) |cl| {
                 switch (cl.data) {
                     .case_clause => |k| {
@@ -1159,6 +1161,7 @@ fn checkStmt(c: *Checker, n: *Node) void {
                     .default_clause => |k| checkBlock(c, k.stmts),
                     else => {},
                 }
+                if (no_fallthrough) if (cl.flow()) |f| if (flow.isReachable(c, f)) err(c, cl, 7029, "Fallthrough case in switch.");
             }
         },
         .labeled => |x| checkStmt(c, x.stmt),
@@ -1825,6 +1828,7 @@ fn walkTypesIn(c: *Checker, n: *Node) void {
     }
     modifiers.check(c, n);
     helpers.check(c, n);
+    grammar.check(c, n);
     if (!statementInAmbient(c, n)) {
         jumpGrammar(c, n);
         awaitGrammar(c, n);
