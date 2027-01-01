@@ -433,7 +433,7 @@ export class Emitter {
   declare slotAt: (slot: number) => string;
   declare slotRef: (name: string) => string;
   declare currentEnv: () => string;
-  declare closureValue: (fn: FunctionExpr) => string;
+  declare closureValue: (fn: FunctionExpr, env?: string) => string;
   declare appendLine: (line: string, span?: Span) => void;
   declare escapeCString: (text: string) => string;
 }

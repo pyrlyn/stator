@@ -800,6 +800,39 @@ pub fn aliasedClassDeclaration(g: *Gate, n: *Node) ?*Node {
     return null;
 }
 
+const Enclosing = struct { g: *Gate, class: *Node };
+
+/// Whether an enclosing function or loop of `s.class` makes `decl` anew each time it runs.
+fn isPerEvaluation(s: Enclosing, decl: *Node) bool {
+    var inside = false;
+    var at = decl.parent;
+    while (at) |n| : (at = n.parent) {
+        if (n == s.class) return false;
+        inside = inside or api.isFunctionLike(n) or api.isIterationStatement(n);
+    }
+    return inside;
+}
+
+fn enclosingReadStep(s: Enclosing, n: *Node) ast_walk.Step {
+    if (api.isTypeNode(n) and n.data != .expr_with_type_args) return .skip;
+    if (n.data != .identifier) return .descend;
+    const shorthand = if (n.parent) |p| p.data == .shorthand_assign else false;
+    const symbol = (if (shorthand) s.g.shorthandValueSymbol(n) else s.g.symbolAt(n)) orelse return .skip;
+    const from = symbol.value_decl orelse return .skip;
+    if (from == s.class) return .skip;
+    const readable = switch (from.data) {
+        .var_decl, .param, .binding_elem, .class => true,
+        else => api.isFunctionDeclaration(from),
+    };
+    return if (readable and isPerEvaluation(s, from)) .match else .skip;
+}
+
+/// Whether `class` reads a variable, function or class that an enclosing function or loop declares,
+/// so that two evaluations of it can differ.
+pub fn readsEnclosingVariable(g: *Gate, class: *Node) bool {
+    return ast_walk.contains(class, Enclosing{ .g = g, .class = class }, enclosingReadStep);
+}
+
 pub fn classExpressionTarget(g: *Gate, n: *Node) ?*Node {
     const sym = g.symbolAt(n) orelse return null;
     const declaration = declarationThroughAlias(g, sym) orelse return null;

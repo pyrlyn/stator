@@ -472,10 +472,24 @@ static const JSRTStaticEntry *class_static_find(const JSRTClass *cls, const char
   return NULL;
 }
 
+const JSRTClass *jsrt_class_evaluated(jsrt_value receiver, const JSRTClass *origin) {
+  const JSRTClass *cls = NULL;
+  if (jsrt_is(receiver, JSRT_TAG_CLOSURE)) {
+    cls = jsrt_as_closure(receiver)->klass;
+  } else if (jsrt_is(receiver, JSRT_TAG_OBJECT)) {
+    cls = jsrt_as_object(receiver)->cls;
+  }
+  while (cls != NULL && cls != origin && cls->fields != origin->fields) {
+    cls = cls->parent;
+  }
+  return cls;
+}
+
 /* The lexical home determines where lookup starts, even on a further subclass.
  * Neither the receiver's own fields nor its overrides participate in a super read. */
 jsrt_value jsrt_super_get_prop_value(jsrt_value receiver, const JSRTClass *home, jsrt_value name) {
-  const JSRTClass *base = home->parent;
+  const JSRTClass *evaluated = jsrt_class_evaluated(receiver, home);
+  const JSRTClass *base = (evaluated != NULL ? evaluated : home)->parent;
   if (base == NULL) return JSRT_UNDEFINED;
   char *key = read_key(name);
   if (key == NULL) return JSRT_UNDEFINED;

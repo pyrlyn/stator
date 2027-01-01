@@ -57,7 +57,14 @@ function sharedNodes(root: Module): ReadonlySet<object> {
   const shared = new Set<object>();
   const open = new Set<object>();
   const visit = (value: unknown, key: string): void => {
-    if (key === 'type' || key === 'span' || typeof value !== 'object' || value === null) return;
+    if (
+      key === 'type' ||
+      key === 'constructorType' ||
+      key === 'span' ||
+      typeof value !== 'object' ||
+      value === null
+    )
+      return;
     if (Array.isArray(value)) {
       for (const item of value) visit(item, key);
       return;
@@ -221,7 +228,7 @@ class Dump {
   }
 
   value(value: unknown, key: string, parent: Plain | undefined): Json {
-    if (key === 'type') return this.#typeId(value);
+    if (key === 'type' || key === 'constructorType') return this.#typeId(value);
     if (key === 'span') return this.#span(value);
     switch (typeof value) {
       case 'string':

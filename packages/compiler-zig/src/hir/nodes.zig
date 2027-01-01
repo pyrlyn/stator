@@ -1314,13 +1314,13 @@ pub const ClassDeclaration = struct {
     statics: []const *const Declaration = &.{},
     static_props: []const StaticProp = &.{},
     vtable: []const VtableEntry = &.{},
-    /// Repeat-eval class declaration: the binding name for a fresh class object after static init.
+    /// For a class whose evaluation can repeat: the binding that holds each evaluation's class object.
     value_binding: ?[]const u8 = null,
-    /// Type of that binding (constructor signature); inlined in HIR-JSON, not a `type` index.
+    /// The type of that binding.
     constructor_type: ?*const HType = null,
 };
 
-/// Evaluate a class expression: static initialization, then a fresh class object.
+/// Evaluate a class expression: bind its class object, run static initialization, answer it.
 pub const ClassSpawn = struct {
     type: *const HType,
     span: Span,

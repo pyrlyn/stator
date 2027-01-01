@@ -507,13 +507,17 @@ export function currentEnv(emitter: Emitter): string {
  * that does is built per evaluation, which is what makes two evaluations of the same function
  * expression close over different variables. */
 
-export function closureValue(emitter: Emitter, fn: FunctionExpr): string {
+export function closureValue(
+  emitter: Emitter,
+  fn: FunctionExpr,
+  env: string = emitter.currentEnv(),
+): string {
   const id = emitter.functionId(fn);
   if (!fn.needsEnv) {
     return `jsrt_closure(&_jsrt_closure_${id})`;
   }
   const name = cNameLiteral(fn.name ?? '');
   const meta = closureMeta(fn);
-  const closure = `jsrt_closure_new(_jsrt_fn_${id}, ${meta.arity}, ${name}, ${emitter.currentEnv()}, ${meta.hasReceiver ? 'true' : 'false'})`;
+  const closure = `jsrt_closure_new(_jsrt_fn_${id}, ${meta.arity}, ${name}, ${env}, ${meta.hasReceiver ? 'true' : 'false'})`;
   return fn.constructible === true ? `jsrt_closure_constructible(${closure})` : closure;
 }

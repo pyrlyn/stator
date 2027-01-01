@@ -378,15 +378,15 @@ typedef struct JSRTClass {
    * A subclass's table BEGINS with its base's, in the base's own slot order -- the same prefix
    * property the fields have -- so a slot resolved against the static type of a receiver indexes
    * the same method on every descendant, and an override is a different entry at the same index.
-   * The entries are file-scope constants, which is exactly why the table is absent for a class
-   * whose methods capture: such a closure is not one constant per class.
+   * The entries are file-scope constants, except in the heap copy `jsrt_class_bind` makes of a
+   * class whose evaluation can repeat: there a method that captures is that evaluation's closure.
    *
    * Since dynamic dispatch through Unknown (plan.md §8 step 45), the table is emitted for every
    * class with methods -- not only overridden families -- so that `jsrt_get_prop` can resolve a
    * method NAME at run time. `method_names` is parallel to `methods`: `method_names[i]` is the
-   * name `methods[i]` implements. A capturing method's entry is NULL (it has no one constant
-   * form); the dynamic get skips NULL entries and falls back to the instance's hidden
-   * `#method:` slot, which carries the construction-site closure. */
+   * name `methods[i]` implements. A capturing method's entry is NULL in a file-scope table (it
+   * has no one constant form); for an object literal the dynamic get skips NULL entries and falls
+   * back to the instance's hidden `#method:` slot, which carries the construction-site closure. */
   uint32_t method_count;
   const struct JSRTClosure *const *methods;
   const char *const *method_names;
@@ -1670,6 +1670,8 @@ typedef struct JSRTClosure {
   /* `F.prototype` once something read or wrote it: an ordinary function's prototype is created on
    * first observation (`jsrt_function_prototype`), so a function never constructed pays nothing. */
   bool has_prototype;
+  /* `klass` is a heap descriptor `jsrt_class_bind` made, which this closure keeps alive. */
+  bool bound;
   jsrt_value prototype;
   /* The function's own enumerable properties (`f.count = 0`, `assert.sameValue = ...`), as a
    * dynamic object; NULL until the first write. A class object never has one: its statics are
@@ -1701,6 +1703,27 @@ jsrt_value jsrt_class_object_new(const struct JSRTClass *klass,
                                  jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv,
                                                   JSRTEnv *env),
                                  uint32_t arity, const char *name);
+
+/* A class whose evaluation can repeat makes one class object per evaluation, over a heap copy of
+ * the file-scope descriptor `origin` (docs/VALUE.md §4.26): its methods close over `env`, its
+ * statics rows point at that evaluation's bindings, and its parent is the evaluated `base` (a
+ * class object, or `undefined` for a base with one descriptor). `captured` is parallel to
+ * `origin->methods`: the template of each own method that reads an environment, NULL elsewhere. */
+jsrt_value jsrt_class_bind(const struct JSRTClass *origin, jsrt_value base,
+                           const struct JSRTClosure *const *captured,
+                           jsrt_value (*fn)(uint32_t argc, const jsrt_value *argv, JSRTEnv *env),
+                           uint32_t arity, JSRTEnv *env, const struct JSRTStaticEntry *statics);
+
+/* An instance of a class `jsrt_class_bind` made; the instance keeps that class alive. */
+jsrt_value jsrt_bound_object_new(const struct JSRTClass *cls);
+
+/* The evaluation of `origin` that `receiver` -- an instance, or a class object -- was built from:
+ * the link of its class chain that is `origin` or a copy of it, NULL when there is none. A copy
+ * keeps its origin's field-name table, and that address is what names the origin. */
+const struct JSRTClass *jsrt_class_evaluated(jsrt_value receiver, const struct JSRTClass *origin);
+
+/* The environment the members of `origin` read when `receiver` is their `this`. */
+JSRTEnv *jsrt_class_env(jsrt_value receiver, const struct JSRTClass *origin);
 
 /* Marks a fresh heap closure as a `function` that captures -- one `new` can build through
  * (`constructible`) -- and answers it. Nothing allocates between the two calls. */

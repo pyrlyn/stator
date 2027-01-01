@@ -12,6 +12,7 @@ const literals = @import("literals.zig");
 const tables = @import("tables.zig");
 const slotOperands = @import("runtime_calls.zig").slotList;
 const slot_refs = @import("slots.zig");
+const classes = @import("classes.zig");
 
 const Emitter = emitter.Emitter;
 const Error = emitter.Error;
@@ -142,22 +143,6 @@ fn readReceiverMethod(e: *Emitter, x: anytype, kind: []const u8) Error!ReceiverC
     _ = try e.sequenceArgs(&call.parts, x.args, x.span, call.base, 1);
     try e.flushParts(&call.parts, x.span);
     return .{ .base = call.base, .receiver = call.head, .method = method };
-}
-
-pub fn freshClassObjectExpr(e: *Emitter, class_name: []const u8) Error![]const u8 {
-    const cls = try e.classAt(class_name);
-    const id = e.class_ids.get(class_name).?;
-    const fn_name: []const u8 = if (cls.ctor) |ctor|
-        try e.fmt("_jsrt_fn_{d}", .{try e.functionId(ctor.@"fn")})
-    else
-        "NULL";
-    const arity: []const u8 = if (cls.ctor) |ctor| blk: {
-        if (ctor.implicit == true) break :blk "0";
-        break :blk try e.fmt("{d}", .{helpers.closureMeta(ctor.@"fn").arity});
-    } else "0";
-    const name = try literals.cNameLiteral(e.arena, literals.descriptorName(class_name));
-    _ = try classDescriptor(e, class_name);
-    return e.fmt("jsrt_class_object_new(&_jsrt_class_{d}, {s}, {s}, {s})", .{ id, fn_name, arity, name });
 }
 
 pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
@@ -304,6 +289,12 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             const class = try e.classAt(x.class_name);
             const object = try e.slotAt(base);
             var parts: Parts = .empty;
+            if (try classes.evaluatedClass(e, x.class_name)) |evaluated| {
+                _ = try e.sequenceArgs(&parts, x.args, x.span, base, 1);
+                const argv = if (x.args.len == 0) "NULL" else try e.fmt("&{s}", .{try e.slotAt(base + 1)});
+                const made = try e.fmt("{s} = jsrt_construct({s}, {d}, {s})", .{ object, evaluated, x.args.len, argv });
+                return e.finishStatement(&parts, made, object, x.span);
+            }
             try parts.append(e.arena, try e.fmt("{s} = jsrt_object_new(&_jsrt_class_{d})", .{ object, e.class_ids.get(x.class_name).? }));
             _ = try e.sequenceArgs(&parts, x.args, x.span, base, 1);
             const ctor = class.ctor orelse {
@@ -317,11 +308,13 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
             if (x.dispatch == .virtual) {
                 return e.fmt("jsrt_method({s}, {d})", .{ try e.emitExpression(x.target), x.slot });
             }
-            const callee = try e.closureValue((try findClassMethod(e, x.class_name, x.method)).@"fn");
+            const method = (try findClassMethod(e, x.class_name, x.method)).@"fn";
             const captured = try e.captureExpression(x.target);
-            if (captured.lines.len == 0) return e.fmt("({s}, {s})", .{ captured.value, callee });
+            // A closure over the receiver's environment reads the receiver itself.
+            const callee = try classes.memberClosure(e, x.class_name, method, captured.value);
             try e.pushLines(captured.lines);
-            return callee;
+            if (captured.lines.len > 0 or std.mem.indexOf(u8, callee, "jsrt_class_env(") != null) return callee;
+            return e.fmt("({s}, {s})", .{ captured.value, callee });
         },
         .method_call => |x| {
             var call = try beginSlotCall(e, x, x.target, x.args, "method call");
@@ -521,8 +514,10 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
                 const target = try e.emitExpression(x.target);
                 return e.fmt("jsrt_bool(jsrt_instanceof_builtin({s}, {s}))", .{ target, try literals.cNameLiteral(e.arena, x.class_name) });
             }
-            const descriptor = try classDescriptor(e, x.class_name);
-            return e.fmt("jsrt_bool(jsrt_instanceof({s}, {s}))", .{ try e.emitExpression(x.target), descriptor });
+            const evaluated = try classes.evaluatedClass(e, x.class_name);
+            const target = try e.emitExpression(x.target);
+            if (evaluated) |class| return e.fmt("jsrt_bool(jsrt_instanceof_ctor({s}, {s}))", .{ target, class });
+            return e.fmt("jsrt_bool(jsrt_instanceof({s}, {s}))", .{ target, try classDescriptor(e, x.class_name) });
         },
         .new_value => |x| {
             var call = try beginSlotCall(e, x, x.target, x.args, "new-value");
@@ -536,16 +531,15 @@ pub fn emitExpression(e: *Emitter, expr: Expression) Error![]const u8 {
         },
         .class_value => |x| {
             _ = try e.classAt(x.class_name);
-            if (x.fresh == true) return freshClassObjectExpr(e, x.class_name);
+            if (x.fresh == true) return classes.freshClassObjectExpr(e, x.class_name);
             return e.fmt("jsrt_closure(&_jsrt_class_object_{d})", .{e.class_ids.get(x.class_name).?});
         },
         .class_spawn => |x| {
             const base = try e.slotOf(&e.call_slots, x, "class-spawn was not registered during counting");
-            _ = try e.classAt(x.declaration.name);
-            for (x.declaration.statics) |decl| try e.emitStatement(.{ .declaration = decl });
+            try e.emitStatement(.{ .class_declaration = x.declaration });
             for (x.tail) |stmt| try e.emitStatement(stmt);
-            const created = try freshClassObjectExpr(e, x.declaration.name);
-            return e.fmt("{s} = {s}", .{ try e.slotAt(base), created });
+            const made = try classes.evaluatedClass(e, x.declaration.name);
+            return e.fmt("{s} = {s}", .{ try e.slotAt(base), made orelse try classes.freshClassObjectExpr(e, x.declaration.name) });
         },
         .interpret_global => |x| return e.fmt("jsrt_interp_global(\"{s}\")", .{@tagName(x.name)}),
         .direct_eval => |x| {
@@ -936,14 +930,14 @@ pub fn methodCallee(e: *Emitter, expr: *const nodes.MethodCall, receiver: []cons
             return e.fmt("jsrt_object_get_field({s}, {d}, {s})", .{ receiver, hidden, try literals.cNameLiteral(e.arena, expr.method) });
         }
     }
-    return e.closureValue((try e.methodOf(expr)).@"fn");
+    return classes.memberClosure(e, expr.class_name, (try e.methodOf(expr)).@"fn", receiver);
 }
 
-fn accessorCallee(e: *Emitter, place: *const nodes.AccessorPlace, half: []const u8) Error![]const u8 {
+fn accessorCallee(e: *Emitter, place: *const nodes.AccessorPlace, receiver: []const u8, half: []const u8) Error![]const u8 {
     const method = try e.fmt("{s} {s}", .{ half, place.property });
     const found = findMethodIn(try e.classAt(place.owner), method) orelse
         return e.fail("class {s} has no method {s}", .{ place.owner, method });
-    return e.closureValue(found.@"fn");
+    return classes.memberClosure(e, place.owner, found.@"fn", receiver);
 }
 
 pub fn methodIdOrNull(e: *Emitter, entry: nodes.VtableEntry) Error!?usize {
@@ -1184,7 +1178,7 @@ fn updateTargetSlot(e: *Emitter, expr: *const nodes.UpdateExpr, target: Expressi
 
 fn accessorHalf(e: *Emitter, place: *const nodes.AccessorPlace, receiver: []const u8, slot: anytype, half: []const u8) Error![]const u8 {
     if (place.dispatch == .virtual) return e.fmt("jsrt_method({s}, {d})", .{ receiver, slot });
-    return accessorCallee(e, place, half);
+    return accessorCallee(e, place, receiver, half);
 }
 
 fn updateAccess(e: *Emitter, expr: *const nodes.UpdateExpr) Error!UpdateAccess {

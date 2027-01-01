@@ -610,7 +610,8 @@ past its end. A method that captures nothing stores the
 shared constant, so identity (`o.m === o.m`) is unchanged; a method that captures stores a fresh
 closure per evaluation, so two `counter()` calls read two different `n`s. The call loads the
 instance's closure and still passes the receiver as argument zero. Class instances keep the
-shared layout above: their methods never capture per-evaluation state.
+shared layout above: the methods of a class that captures live in the class made by its evaluation
+(§4.26), not in the instance.
 
 ### Two orders, and why the descriptor carries both
 
@@ -1773,13 +1774,35 @@ two fields that make it a class:
 
 **Identity.** `C === D` is a pointer comparison on the two closures — one constant per class at
 module scope, so two spellings of one declaration are one object. A class whose evaluation can
-repeat (a declaration or expression inside a function or loop, including `return class …`) is a
-fresh class object each time: lowering emits `jsrt_class_object_new` at the spawn site, pairing the
-evaluation's descriptor with the constructor closure. Each call that returns or reads the class as
-a value gets its own closure, so `new (make())(1)` and `new (makeBox())(3)` match Node (issue #378;
-golden `tests/golden/js/class_in_function.js`). `ts` mode still refuses repeat-eval class values
-(`STA1214`). A generic class (one descriptor per type tuple) and an ambient class have no one
-constant and stay `not-yet(STA1214)`.
+repeat (a declaration or expression inside a function or loop, including `return class …`) is one
+class object per evaluation (next paragraph), so `new (make())(1)` and `new (makeBox())(3)` match
+Node (issue #378; golden `tests/golden/js/class_in_function.js`). `ts` mode still refuses
+repeat-eval class values (`STA1214`). A generic class (one descriptor per type tuple) and an ambient
+class have no one constant and stay `not-yet(STA1214)`.
+
+**A class is a closure.** Each evaluation of such a class runs `jsrt_class_bind`, in `ts` mode too,
+and stores the result in the class's own binding (`ClassDeclaration.valueBinding`), which a nested
+function captures like a `let`. The class object's `klass` is a heap copy of the file-scope
+descriptor:
+
+- Its method table holds that evaluation's closures. An own method that reads an environment is
+  closed over the evaluating scope; an inherited entry is copied from the evaluated base, at the
+  same index.
+- Its `parent` is the descriptor of the evaluated base, and its statics rows point at the
+  evaluation's own storage, an environment slot or a module global. Never a frame slot: the class
+  can outlive the frame.
+- It keeps the environment, the base and the methods alive. An instance keeps its class alive
+  (`jsrt_bound_object_new`), and so does the class object (`JSRTClosure.bound`).
+
+`new`, `instanceof` and value reads go through the binding. A direct call of a method, an accessor or
+a base constructor takes the environment from the receiver's own class (`jsrt_class_env`), because the
+class in scope may come from another evaluation than the receiver. A copy keeps the `fields` pointer
+of its file-scope descriptor, and that address is how the runtime finds the link of a receiver's class
+chain that came from a given declaration.
+
+A nested generic class that reads an enclosing variable gets one such binding per type tuple. The
+binding is not captured, so a use outside the scope that evaluates the class is `not-yet(STA1214)`.
+Proved by `tests/golden/{ts,js}/class_captures`.
 
 **Statics hang off the descriptor.** A static stays an ordinary binding wherever the compiler can
 name it (`C.count` reads the declaring class's unspellable binding directly, §4.5 / SUBSET.md).
@@ -1823,7 +1846,7 @@ depends on the program's class graph, which `noteSubclassedClasses` records once
 | `typeof C`, `typeof K` | `"function"` | Folds to a string-literal at the lowering; `jsrt_typeof` answers the same for a materialized value. |
 | `k.length` | The constructor's arity (0 for an implicit constructor, as in Node) | Statics-table read of the closure's `arity`. |
 | `C.static`, `k.static` | The static's value | Erasure to the declaring class's binding for a named class; the statics table for a value. A static METHOD through a value is admitted only as a callee (`k.m()`). |
-| `f(C)`, `const k: typeof C = D`, `console.log(K)`, returning the class, `C === D` | The class object | `ClassValue` loads `_jsrt_class_object_N` when `fresh` is false; when `fresh`, codegen calls `jsrt_class_object_new`. Printing goes through `inspect_class` (`[class D extends C]`, as in Node). |
+| `f(C)`, `const k: typeof C = D`, `console.log(K)`, returning the class, `C === D` | The class object | `ClassValue` loads `_jsrt_class_object_N`; a class whose evaluation can repeat is read from its binding. Printing goes through `inspect_class` (`[class D extends C]`, as in Node). |
 | `new k(…)`, `x instanceof k` | A new instance / the instance test | `NewValue` → `jsrt_construct`, `InstanceOfValue` → `jsrt_instanceof_ctor`, so a value holding a subclass builds and tests the subclass. |
 | A class where an UNRELATED class is expected (`let K = C; K = E` with E not a subclass of C) | — | `not-yet(STA1214)`. TypeScript checks `typeof C` structurally, but `new K()` would build E's layout where later reads assume C's. |
 | `C.prototype`, `k.prototype` | — | `not-yet(STA1214)`, "the prototype surface", Phase 8. |

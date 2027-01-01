@@ -309,8 +309,7 @@ pub fn countExpression(e: *Emitter, expr: Expression) Error!void {
         .class_value => {},
         .class_spawn => |x| {
             try claimSlots(e, &e.call_slots, x, 1);
-            try countClassDescriptor(e, x.declaration);
-            for (x.declaration.statics) |decl| try e.countBindings(&.{.{ .declaration = decl }});
+            try e.countBindings(&.{.{ .class_declaration = x.declaration }});
             try e.countBindings(x.tail);
         },
         .interpret_global => e.interprets = true,

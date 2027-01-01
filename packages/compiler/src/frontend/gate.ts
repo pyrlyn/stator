@@ -4524,6 +4524,17 @@ function gateClass(
     if (!nestedGenericIsScoped(declaration, classNameCounts)) {
       return notYet('a nested generic class is not yet supported', 5);
     }
+    // Each tuple's class object sits in a binding of the scope that evaluates the class, which no
+    // environment holds: only code of that same scope can construct or test it.
+    if (
+      frontendTypes.readsEnclosingVariable(declaration, checker) &&
+      genericClassLeavesItsScope(declaration, checker)
+    ) {
+      return notYet(
+        'a nested generic class that reads an enclosing variable and is used outside its own scope is not yet supported',
+        5,
+      );
+    }
   }
   if (
     declaration.typeParameters !== undefined &&
@@ -4625,20 +4636,13 @@ function gateClass(
       // An accessor re-declaring an inherited name is overriding: each half joins the method
       // table under its mangled name (`get x`, `set x`) exactly like a method -- one slot, one
       // entry per class, virtual dispatch wherever the family declares the half twice (plan.md
-      // §8 step 12(d)). The pair must stay WHOLE across the override, and the family needs one
-      // table per class, which is the method rule's module-scope limit.
+      // §8 step 12(d)). The pair must stay WHOLE across the override.
       {
         const overrideName = frontendTypes.memberStaticName(member, checker);
         if (overrideName !== undefined && inheritedInstance.has(overrideName)) {
           if (!accessorOverrideKeepsPair(overrideName, declaration, checker)) {
             return notYet(
               `overriding the inherited member '${overrideName}' is not yet supported`,
-              5,
-            );
-          }
-          if (!isClassAtModuleScope(declaration)) {
-            return notYet(
-              'overriding a method in a class declared inside a function is not yet supported',
               5,
             );
           }
@@ -4767,15 +4771,6 @@ function gateClass(
         if (!overridesMethod) {
           return notYet(
             `overriding the inherited member '${inheritedName}' is not yet supported`,
-            5,
-          );
-        }
-        // A method table is one file-scope constant per class, so no method in an overriding family
-        // may capture. A class at module scope has nothing to capture; a class inside a function may,
-        // and there is no per-instantiation table to hold what it captured.
-        if (!isClassAtModuleScope(declaration)) {
-          return notYet(
-            'overriding a method in a class declared inside a function is not yet supported',
             5,
           );
         }
@@ -5018,6 +5013,35 @@ function nestedGenericIsScoped(
     return false;
   }
   return (classNameCounts.get(name)?.length ?? 0) === 1;
+}
+
+/** Whether some use of a nested generic class sits in another function, or reads it as a value. */
+function genericClassLeavesItsScope(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  const scope = enclosingFunction(declaration);
+  const symbol = declaration.name && checker.getSymbolAtLocation(declaration.name);
+  return frontendTypes.someNode(scope ?? declaration.getSourceFile(), (node) => {
+    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) {
+      return false;
+    }
+    if (
+      !ts.isIdentifier(node) ||
+      node === declaration.name ||
+      node.text !== declaration.name?.text ||
+      checker.getSymbolAtLocation(node) !== symbol
+    ) {
+      return undefined;
+    }
+    const { parent } = node;
+    const inPlace =
+      (ts.isNewExpression(parent) && parent.expression === node) ||
+      (ts.isPropertyAccessExpression(parent) && parent.expression === node) ||
+      (ts.isBinaryExpression(parent) &&
+        parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword);
+    return !inPlace || enclosingFunction(node) !== scope;
+  });
 }
 
 /** Whether no OTHER module declares a class under a generic class's name. Every module keeps its

@@ -6,6 +6,8 @@ const types = @import("gate_types.zig");
 const fn_ = @import("gate_function.zig");
 const literal = @import("gate_literal.zig");
 const member_ = @import("gate_member.zig");
+const captures = @import("../lower/captures.zig");
+const ast_walk = @import("../support/ast_walk.zig");
 
 const Gate = api.Gate;
 const Node = api.Node;
@@ -414,6 +416,35 @@ fn nestedGenericIsScoped(g: *Gate, declaration: *Node) bool {
     return files.items.len == 1;
 }
 
+const GenericUse = struct { g: *Gate, class: *Node, name: []const u8, symbol: ?*api.Symbol, scope: ?*Node };
+
+fn leavingUseStep(s: GenericUse, n: *Node) ast_walk.Step {
+    if (api.isTypeNode(n) and n.data != .expr_with_type_args) return .skip;
+    if (n.data != .identifier or n == classOf(s.class).name or !api.eql(n.data.identifier, s.name) or s.g.symbolAt(n) != s.symbol) return .descend;
+    const parent = n.parent orelse return .descend;
+    const in_place = switch (parent.data) {
+        .new_expr => |x| x.callee == n,
+        .prop_access => |x| x.expr == n,
+        .binary => |x| x.op == .kw_instanceof,
+        else => false,
+    };
+    return if (!in_place or captures.enclosingFunction(n) != s.scope) .match else .descend;
+}
+
+/// Whether some use of a nested generic class sits in another function, or reads it as a value.
+fn genericClassLeavesItsScope(g: *Gate, declaration: *Node) bool {
+    const name = classOf(declaration).name orelse return false;
+    const file = g.fileOf(declaration) orelse return false;
+    const use: GenericUse = .{
+        .g = g,
+        .class = declaration,
+        .name = api.text(name) orelse return false,
+        .symbol = g.symbolAt(name),
+        .scope = captures.enclosingFunction(declaration),
+    };
+    return ast_walk.contains(use.scope orelse file.root, use, leavingUseStep);
+}
+
 fn genericNameIsModuleLocal(g: *Gate, declaration: *Node) bool {
     const name_node = classOf(declaration).name orelse return true;
     const name = api.text(name_node) orelse return true;
@@ -456,9 +487,6 @@ fn gateAccessorMember(g: *Gate, m: *Node, ctx: *const Context) ?Result {
         if (ctx.inherited_instance.contains(override_name)) {
             if (!accessorOverrideKeepsPair(g, override_name, declaration)) {
                 return g.notYet(g.fmt("overriding the inherited member '{s}' is not yet supported", .{override_name}), 5);
-            }
-            if (!isClassAtModuleScope(declaration)) {
-                return g.notYet("overriding a method in a class declared inside a function is not yet supported", 5);
             }
         }
     }
@@ -521,9 +549,6 @@ fn gateOneMember(g: *Gate, m: *Node, ctx: *const Context, constructors: *u32) ?R
             const base = types.baseClassOf(g, declaration);
             const overrides_method = !static and api.isMethodDeclaration(m) and base != null and types.methodDeclaringClass(g, base.?, inherited_name.?) != null;
             if (!overrides_method) return g.notYet(g.fmt("overriding the inherited member '{s}' is not yet supported", .{inherited_name.?}), 5);
-            if (!isClassAtModuleScope(declaration)) {
-                return g.notYet("overriding a method in a class declared inside a function is not yet supported", 5);
-            }
         }
     }
     if (api.isMethodDeclaration(m)) return gateMethodMember(g, m, declaration);
@@ -546,6 +571,11 @@ pub fn gateClass(g: *Gate, declaration: *Node) Result {
     if (expression and generic) return g.notYet("a generic class expression is not yet supported", 5);
     if (generic and !isClassAtModuleScope(declaration) and !nestedGenericIsScoped(g, declaration)) {
         return g.notYet("a nested generic class is not yet supported", 5);
+    }
+    // Each tuple's class object sits in a binding of the scope that evaluates the class, which no
+    // environment holds: only code of that same scope can construct or test it.
+    if (generic and !isClassAtModuleScope(declaration) and types.readsEnclosingVariable(g, declaration) and genericClassLeavesItsScope(g, declaration)) {
+        return g.notYet("a nested generic class that reads an enclosing variable and is used outside its own scope is not yet supported", 5);
     }
     if (generic and !genericNameIsModuleLocal(g, declaration)) {
         return g.notYet("a generic class sharing its name with another module's class is not yet supported", 11);

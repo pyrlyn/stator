@@ -220,12 +220,15 @@ import {
 import type { Diagnostic } from '../support/diagnostics.ts';
 import { UNMAPPED_FILE, type PositionMapper } from '../support/sourcemap.ts';
 import { diagnosticFromNode, syntaxKindName } from '../support/diagnostics.ts';
-import type { CaptureMap, FunctionLike } from './captures.ts';
+import type { CaptureInfo, CaptureMap, FunctionLike } from './captures.ts';
 import {
   analyzeCaptures,
   enclosingFunction,
+  hasClassBinding,
   isFunctionLike,
+  isInstanceInitializer,
   isVarBinding,
+  ownsBoundStatics,
   RECEIVER_NAME,
   referencedDeclaration,
 } from './captures.ts';
@@ -247,6 +250,17 @@ const hirNameOfDeclaration = new WeakMap<ts.Declaration, string>();
  * (a class, an import, a name outside this subset) -- the caller keeps the source name then. */
 function hirNameOf(decl: ts.Declaration | undefined): string | undefined {
   return decl === undefined ? undefined : hirNameOfDeclaration.get(decl);
+}
+
+/** The binding that holds the class object of the evaluation in scope, for a class whose evaluation
+ * can repeat. Its `hirNameOfDeclaration` entry names the descriptor every evaluation shares. */
+const classBindingOfDeclaration = new WeakMap<ts.ClassLikeDeclaration, Identifier>();
+
+/** What a captured declaration is called in the HIR: a class is captured through its binding. */
+function capturedNameOf(decl: ts.Declaration | undefined): string | undefined {
+  return decl !== undefined && ts.isClassLike(decl)
+    ? classBindingOfDeclaration.get(decl)?.name
+    : hirNameOf(decl);
 }
 
 /** Token -> HIR operator. A table rather than a chain of `if`s so that the gate's accept set and
@@ -729,7 +743,7 @@ export function lowerProgram(
     // points one slot off (plan-notes 216).
     const envVars = files.flatMap((file) => {
       const info = capturesFor(file, checker).get(file);
-      return (info?.envVars ?? []).map((v, i) => hirNameOf(info?.envDecls[i]) ?? v);
+      return (info?.envVars ?? []).map((v, i) => capturedNameOf(info?.envDecls[i]) ?? v);
     });
 
     const module: Module = {
@@ -2574,6 +2588,16 @@ function classFormation(
     isClassFormationDeclarator(decl, checker) &&
     frontendTypes.expressionClassName(init) !== undefined
     ? init
+    : undefined;
+}
+
+/** The variable a class expression is bound to, when its declaration is a class formation. */
+function classFormationName(node: ts.ClassExpression, checker: ts.TypeChecker): string | undefined {
+  const { parent } = node;
+  return ts.isVariableDeclaration(parent) &&
+    ts.isIdentifier(parent.name) &&
+    classFormation(parent, checker) === node
+    ? parent.name.text
     : undefined;
 }
 
@@ -4512,6 +4536,10 @@ function loopNeedsPerIterationEnv(loop: ts.IterationStatement, checker: ts.TypeC
       ts.forEachChild(node, (child) => visit(child, true));
       return;
     }
+    if (ownsBoundStatics(node) && loopScopeOf(node) === loop) {
+      captured = true;
+      return;
+    }
     const perIteration = (decl: ts.Declaration | undefined): boolean =>
       decl !== undefined && loopScopeOf(decl) === loop && !isVarBinding(decl);
     if (nested && ts.isIdentifier(node)) {
@@ -4521,7 +4549,7 @@ function loopNeedsPerIterationEnv(loop: ts.IterationStatement, checker: ts.TypeC
     if (ts.isCallExpression(node) && frontendTypes.isDirectEval(node, checker)) {
       captured = frontendTypes.evalVisibleDeclarations(node, checker).some(perIteration);
     }
-    ts.forEachChild(node, (child) => visit(child, nested));
+    ts.forEachChild(node, (child) => visit(child, nested || isInstanceInitializer(node, child)));
   };
   visit(loop, false);
   return captured;
@@ -7234,6 +7262,11 @@ function lowerExpression(
     if (classOwner !== undefined && frontendTypes.hasOneClassObject(classOwner)) {
       return classValueNode(classOwner, node, sourceFile, checker);
     }
+    const evaluated =
+      classOwner === undefined ? undefined : classBindingOfDeclaration.get(classOwner);
+    if (evaluated !== undefined) {
+      return { ...evaluated, span: nodeSpan(node, sourceFile) };
+    }
     if (!binding) {
       // Two different failures wear the same shape here, and telling them apart is the whole point.
       // An unresolved name (including an expando-only namespace) is a catchable `ReferenceError`.
@@ -8796,13 +8829,20 @@ function nonFunctionCall(
  *
  * A declaration goes through `declare`, so a block-level `f` that shadows an outer `f` gets a name
  * of its own HERE, before any reference to it is lowered (plan.md §8 step 14). Two declarations of
- * one name in ONE list keep one home, which is the spec's last-one-wins. */
+ * one name in ONE list keep one home, which is the spec's last-one-wins.
+ *
+ * A class whose evaluation can repeat is named here too: a hoisted function that constructs it is
+ * lowered first. */
 function hoistFunctionDeclarations(
   statements: readonly ts.Statement[],
   checker: ts.TypeChecker,
   bindings: Scope,
 ): void {
   for (const statement of statements) {
+    if (ts.isClassDeclaration(statement) && hasClassBinding(statement)) {
+      declareEvaluatedClass(statement, checker, bindings);
+      continue;
+    }
     if (!ts.isFunctionDeclaration(statement)) {
       continue;
     }
@@ -8814,6 +8854,27 @@ function hoistFunctionDeclarations(
       );
     }
   }
+}
+
+/** Names the descriptor and the binding of a class that every evaluation makes anew. */
+function declareEvaluatedClass(
+  node: ts.ClassDeclaration,
+  checker: ts.TypeChecker,
+  bindings: Scope,
+): void {
+  const displayName = classDisplayName(node);
+  const bindingName = declaredBindingName(node) ?? displayName;
+  if (displayName === undefined || bindingName === undefined) {
+    return;
+  }
+  const type = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
+  hirNameOfDeclaration.set(node, freshClassDescriptorName(displayName));
+  classBindingOfDeclaration.set(node, {
+    kind: 'identifier',
+    type,
+    span: nodeSpan(node, node.getSourceFile()),
+    name: bindings.declare(bindingName, type),
+  });
 }
 
 /** Every `var` in `root` that belongs to this function/module, as hoisted `let`s.
@@ -9291,14 +9352,18 @@ function hasExplicitThisParam(node: FunctionLike): boolean {
   return first !== undefined && ts.isIdentifier(first.name) && first.name.text === 'this';
 }
 
-/** The class object of `owner` where `at` evaluates it (docs/VALUE.md §4.26): one per class, so
- * the node names the class and the emitter points at its file-scope object. */
+/** The class object of `owner` where `at` evaluates it (docs/VALUE.md §4.26): its one file-scope
+ * object, or the binding that holds this evaluation's. */
 function classValueNode(
   owner: ts.ClassDeclaration | ts.ClassExpression,
   at: ts.Expression,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
-): ClassValue {
+): ClassValue | Identifier {
+  const evaluated = classBindingOfDeclaration.get(owner);
+  if (evaluated !== undefined) {
+    return { ...evaluated, span: nodeSpan(at, sourceFile) };
+  }
   const fresh = frontendTypes.hasOneClassObject(owner) ? undefined : (true as const);
   return {
     kind: 'class-value',
@@ -9511,12 +9576,8 @@ function lowerFunction(
       // SOURCE wrote; the HIR may have renamed the declaration it points at. Both lists are
       // spelled in HIR names here, which is the only form the emitter's environment layout and
       // its `slotRef` lookup understand (plan.md §8 step 14).
-      envVars: (info?.envVars ?? []).map((v, i) => hirNameOf(info?.envDecls[i]) ?? v),
-      captures: (info?.captures ?? []).map((c) => ({
-        name: hirNameOf(c.decl) ?? c.name,
-        levels: c.levels,
-        index: c.index,
-      })),
+      envVars: (info?.envVars ?? []).map((v, i) => capturedNameOf(info?.envDecls[i]) ?? v),
+      captures: hirCaptures(info),
       needsEnv: info?.needsEnv ?? false,
       provenance: provenanceOf(node, params, type),
     };
@@ -9524,6 +9585,14 @@ function lowerFunction(
   } finally {
     functionNesting--;
   }
+}
+
+function hirCaptures(info: CaptureInfo | undefined): FunctionExpr['captures'] {
+  return (info?.captures ?? []).map((c) => ({
+    name: capturedNameOf(c.decl) ?? c.name,
+    levels: c.levels,
+    index: c.index,
+  }));
 }
 
 /** Where a function's signature types came from (docs/HIR.md, plan.md §8 step 1).
@@ -10556,22 +10625,46 @@ function lowerClass(
   // declaration node whose HIR name belongs to the carrier.
   let valueBinding: string | undefined;
   let constructorType: HType | undefined;
+  // What the class body sees: the scope around it, plus the name an expression gives itself.
+  let body = bindings;
   if (spec === undefined) {
     const repeatEval = !frontendTypes.hasOneClassObject(node);
     if (ts.isClassDeclaration(node)) {
-      const bindingName = declaredBindingName(node) ?? displayName;
-      constructorType = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
       if (repeatEval) {
-        hirNameOfDeclaration.set(node, freshClassDescriptorName(displayName));
-        valueBinding = bindings.declare(bindingName, constructorType);
+        // Named by the statement list that holds it (hoistFunctionDeclarations).
+        const evaluated = classBindingOfDeclaration.get(node);
+        valueBinding = evaluated?.name;
+        constructorType = evaluated?.type;
       } else {
+        const bindingName = declaredBindingName(node) ?? displayName;
         hirNameOfDeclaration.set(node, bindings.declare(bindingName, type));
       }
     } else if (repeatEval) {
       hirNameOfDeclaration.set(node, freshClassDescriptorName(displayName));
+      constructorType = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
+      body = bindings.child();
+      const bound = classFormationName(node, checker);
+      valueBinding =
+        bound === undefined
+          ? body.declare(displayName, constructorType)
+          : bindings.declare(bound, constructorType);
+      if (bound !== undefined && node.name !== undefined) {
+        body.alias(node.name.text, valueBinding, constructorType);
+      }
+      classBindingOfDeclaration.set(node, {
+        kind: 'identifier',
+        type: constructorType,
+        span,
+        name: valueBinding,
+      });
     } else {
       hirNameOfDeclaration.set(node, bindings.declare(displayName, type));
     }
+  } else if (!spec.staticsOnly && frontendTypes.readsEnclosingVariable(node, checker)) {
+    // A tuple of a nested generic class is evaluated where the class sits, so it has a class object
+    // per evaluation too. The gate keeps every use in the scope that owns this binding.
+    constructorType = frontendTypes.tsTypeToHType(checker.getTypeAtLocation(node), checker);
+    valueBinding = bindings.declare(` class ${spec.name}`, constructorType);
   }
   // The HIR identity of this declaration: the mangled tuple for a specialization, the renamed
   // binding for a shadowing class, the source name otherwise. Every use site resolves to the
@@ -10763,10 +10856,9 @@ function lowerClass(
     staticBlocks.length = 0;
   }
   for (const member of staticNodes) {
-    bindings.set(
-      staticName(selfName, declaredMemberName(member, sourceFile, checker)),
-      typeAt(member, checker, bindings),
-    );
+    const name = staticName(selfName, declaredMemberName(member, sourceFile, checker));
+    bindings.set(name, typeAt(member, checker, bindings));
+    hirNameOfDeclaration.set(member, name);
   }
   // The mangled names the static accessors' getter/setter functions are emitted under. Registered
   // with the other statics so a body -- static or instance -- may read them. The placeholder is a
@@ -10778,8 +10870,13 @@ function lowerClass(
   // signature -- which takes exactly the property type, the setter's one parameter.
   for (const member of staticAccessors) {
     const half = ts.isGetAccessorDeclaration(member) ? 'get' : 'set';
+    const name = staticName(
+      selfName,
+      accessorName(half, declaredMemberName(member, sourceFile, checker)),
+    );
+    hirNameOfDeclaration.set(member, name);
     bindings.set(
-      staticName(selfName, accessorName(half, declaredMemberName(member, sourceFile, checker))),
+      name,
       half === 'get'
         ? hFunction([], H_UNDEFINED)
         : hFunction([typeAt(member, checker, bindings)], H_UNDEFINED),
@@ -10801,7 +10898,7 @@ function lowerClass(
         member,
         sourceFile,
         checker,
-        bindings,
+        body,
         diagnostics,
         staticMethodTakesReceiver(member, checker) ? hUnknown(false) : undefined,
       );
@@ -10811,7 +10908,7 @@ function lowerClass(
       // the tail's assignment after its block runs (plan.md §8 step 12(d)).
       value = { kind: 'undefined-literal', type: H_UNDEFINED, span: at };
     } else {
-      value = lowerExpression(member.initializer, sourceFile, checker, bindings, diagnostics);
+      value = lowerExpression(member.initializer, sourceFile, checker, body, diagnostics);
     }
     if (value === null) {
       return null;
@@ -10850,7 +10947,7 @@ function lowerClass(
       accessorName(half, declaredMemberName(member, sourceFile, checker)),
     );
     const at = nodeSpan(member, sourceFile);
-    const value = lowerFunction(member, sourceFile, checker, bindings, diagnostics);
+    const value = lowerFunction(member, sourceFile, checker, body, diagnostics);
     if (value === null) {
       return null;
     }
@@ -10875,7 +10972,7 @@ function lowerClass(
 
   const methods: ClassMethod[] = [];
   for (const method of methodNodes) {
-    const fn = lowerFunction(method, sourceFile, checker, bindings, diagnostics, receiverType);
+    const fn = lowerFunction(method, sourceFile, checker, body, diagnostics, receiverType);
     if (fn === null) {
       return null;
     }
@@ -10884,7 +10981,7 @@ function lowerClass(
   for (const member of abstractStubs) {
     methods.push({
       name: memberFunctionName(member, sourceFile, checker, displayName),
-      fn: abstractMemberStub(member, layout, sourceFile, checker, bindings),
+      fn: abstractMemberStub(member, layout, sourceFile, checker, body),
     });
   }
 
@@ -10940,12 +11037,11 @@ function lowerClass(
     // A field-initializer arrow reads the constructor's receiver through the class's capture
     // entry (see `enclosingThisOwner`): an explicit constructor already carries it in its own
     // environment, and a synthesized one is built with it here.
-    const receiverNeeded =
-      capturesFor(sourceFile, checker).get(node)?.envVars.includes(RECEIVER) ?? false;
+    const captured = capturesFor(sourceFile, checker).get(node);
     const fn =
       ctorNode === undefined
-        ? synthesizedConstructor(node, sourceFile, checker, layout, superBase, receiverNeeded)
-        : lowerFunction(ctorNode, sourceFile, checker, bindings, diagnostics, layout);
+        ? synthesizedConstructor(node, sourceFile, checker, layout, superBase, captured)
+        : lowerFunction(ctorNode, sourceFile, checker, body, diagnostics, layout);
     if (fn === null) {
       return null;
     }
@@ -10954,7 +11050,7 @@ function lowerClass(
       layout,
       sourceFile,
       checker,
-      bindings,
+      body,
       diagnostics,
       displayName,
     );
@@ -11007,8 +11103,8 @@ function lowerClass(
   // so virtual slots resolved against the static type keep indexing the right entry on every
   // descendant; an always-emitted table is a superset of the old conditional one, never a
   // reordering. `#private` methods never join it (lexical dispatch, see `declaresMethod`).
-  // Capturing methods join by NAME with a NULL entry at emission (no one constant form);
-  // the dynamic get skips NULLs for the hidden slot. The carrier has no methods to tabulate.
+  // Capturing methods join by NAME with a NULL entry at emission (no one constant form), which
+  // `jsrt_class_bind` fills per evaluation. The carrier has no methods to tabulate.
   const declaredName = displayName;
   const vtableMethods = layout.methods.filter((m) => !frontendTypes.isPrivateMemberName(m.name));
   const vtable =
@@ -11062,7 +11158,7 @@ function lowerClass(
   // sees the ordinary statements it already knows.
   const statements: Statement[] = [classDecl];
   for (const [index, block] of staticBlocks.entries()) {
-    const lowered = lowerBlock(block.body, sourceFile, checker, bindings.child(), diagnostics);
+    const lowered = lowerBlock(block.body, sourceFile, checker, body.child(), diagnostics);
     if (lowered === null) {
       return null;
     }
@@ -11208,23 +11304,28 @@ function lowerFieldInitializers(
  * in exactly the same way; that keeps the synthesized arity equal to the arity every caller and
  * the checker already agree on.
  *
- * `withReceiver` holds the receiver in the heap environment rather than the frame: a field
- * initializer behind an arrow reads it as a capture (plan.md §8 step 25), and the arrows the
- * caller prepends resolve that capture against this environment. */
+ * `captured` is what the field initializers the caller prepends read. Behind an arrow they read the
+ * receiver as a capture (plan.md §8 step 25), so it then lives in the heap environment rather than
+ * the frame. An enclosing binding they read directly is this constructor's own capture. */
 function synthesizedConstructor(
   node: ts.ClassDeclaration | ts.ClassExpression,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   self: HObject,
   superBase: string | undefined,
-  withReceiver: boolean,
+  captured: CaptureInfo | undefined,
 ): FunctionExpr {
   const span = nodeSpan(node, sourceFile);
+  const captures = hirCaptures(captured);
   const forwarded =
     superBase === undefined
       ? []
       : (nearestConstructor(node, checker)?.parameters ?? []).map((p, index) => ({
-          name: ts.isIdentifier(p.name) ? p.name.text : `_arg${index}`,
+          // A parameter nobody wrote must not hide a binding an initializer reads.
+          name:
+            ts.isIdentifier(p.name) && !captures.some((c) => c.name === p.name.getText())
+              ? p.name.text
+              : `_arg${index}`,
           type: frontendTypes.tsTypeToHType(checker.getTypeAtLocation(p), checker),
           span,
         }));
@@ -11260,9 +11361,9 @@ function synthesizedConstructor(
     body: { kind: 'block', type: H_UNDEFINED, span, statements },
     isAsync: false,
     isGenerator: false,
-    envVars: withReceiver ? [RECEIVER] : [],
-    captures: [],
-    needsEnv: false,
+    envVars: captured?.envVars.includes(RECEIVER) === true ? [RECEIVER] : [],
+    captures,
+    needsEnv: captured?.needsEnv ?? false,
     // Nothing here was written, so nothing here was inferred either: every type was copied from a
     // declaration that already had one, and the synthesized constructor is exactly as typed as the
     // ancestor whose parameters it forwards.
@@ -12210,7 +12311,7 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
   const binding = ts.isIdentifier(node) ? bindings.get(node.text) : undefined;
   const narrowed = binding?.kind === 'unknown' && !isCheckable(type) ? binding : type;
   const normalized = normalizeClassInstance(node, narrowed, checker, bindings);
-  return renameShadowedClass(node, normalized, checker);
+  return renameShadowedClass(checker.getTypeAtLocation(node), normalized, checker);
 }
 
 /** A class instance whose declaration was alpha-renamed takes the HIR name.
@@ -12220,14 +12321,20 @@ function typeAt(node: ts.Node, checker: ts.TypeChecker, bindings: Scope): HType 
  * which declaration this use came from, so the declaration -- not the spelling, and not the
  * scope visible here, which a value may have crossed -- decides the rename. Bases follow their
  * own declarations the same way. Anything but a renamed class passes through untouched, which
- * is why no accepted program without one can observe this function at all. */
-function renameShadowedClass(node: ts.Node, type: HType, checker: ts.TypeChecker): HType {
+ * is why no accepted program without one can observe this function at all. An array renames its
+ * element: a `for-of` over it types its binding from the array, never from the checker. */
+function renameShadowedClass(at: ts.Type, type: HType, checker: ts.TypeChecker): HType {
+  if (type.kind === 'array' && checker.isArrayType(at)) {
+    const [from] = checker.getTypeArguments(at as ts.TypeReference);
+    const element = from && renameShadowedClass(from, type.element, checker);
+    return element === undefined || element === type.element ? type : { kind: 'array', element };
+  }
   if (type.kind !== 'object') {
     return type;
   }
   // Declarations and bound expressions alike: a shadowed `const C = class …` owns a
   // descriptor per spelling exactly like a shadowed declaration (plan.md §8 step 23).
-  const declaration = frontendTypes.classLikeOf(checker.getTypeAtLocation(node));
+  const declaration = frontendTypes.classLikeOf(at);
   if (declaration === undefined) {
     return type;
   }

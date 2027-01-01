@@ -352,6 +352,10 @@ pub fn currentEnv(e: *const Emitter) []const u8 {
 /// A function that captures nothing stays a file-static constant with no allocation; one that does
 /// is built per evaluation, so two evaluations close over different variables.
 pub fn closureValue(e: *Emitter, function: *const FunctionExpr) Error![]const u8 {
+    return closureValueIn(e, function, currentEnv(e));
+}
+
+pub fn closureValueIn(e: *Emitter, function: *const FunctionExpr, env: []const u8) Error![]const u8 {
     const id = try e.functionId(function);
     if (!function.needs_env) return e.fmt("jsrt_closure(&_jsrt_closure_{d})", .{id});
     const name = try literals.cNameLiteral(e.arena, function.name orelse "");
@@ -360,7 +364,7 @@ pub fn closureValue(e: *Emitter, function: *const FunctionExpr) Error![]const u8
         id,
         meta.arity,
         name,
-        e.currentEnv(),
+        env,
         if (meta.has_receiver) "true" else "false",
     });
     return if (function.constructible == true) e.fmt("jsrt_closure_constructible({s})", .{closure}) else closure;

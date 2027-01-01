@@ -1,9 +1,8 @@
 // @mode: ts
-// @verdict: not-yet
-// @code: STA1214
+// @verdict: static
 // SUBSET.md: Method overriding and super.method()
-// A method table is one file-scope constant per class; a class declared inside a function may have
-// methods that capture, and a captured environment is per evaluation of the declaration.
+// A class declared inside a function builds its method table per evaluation, because its methods may
+// capture (docs/VALUE.md §4.26).
 
 export function f(k: number): number {
   class Base {

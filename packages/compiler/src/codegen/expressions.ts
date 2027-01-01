@@ -68,8 +68,8 @@ import {
   iteratorBoxCall,
   collectionCall,
   receiverCall,
-  freshClassObjectExpr,
 } from './helpers.ts';
+import { evaluatedClass, freshClassObjectExpr, memberClosure } from './classes.ts';
 
 /** Rooted slot pair for an index-shaped node, claimed at counting time. */
 function requireIndexBase(
@@ -548,6 +548,18 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       }
       const cls = emitter.classAt(expr.className);
       const object = emitter.slotAt(base);
+      const evaluated = evaluatedClass(emitter, expr.className);
+      if (evaluated !== undefined) {
+        const parts: string[] = [];
+        emitter.sequenceArgs(parts, expr.args, expr.span, base, 1);
+        const argv = expr.args.length === 0 ? 'NULL' : `&${emitter.slotAt(base + 1)}`;
+        return emitter.finishStatement(
+          parts,
+          `${object} = jsrt_construct(${evaluated}, ${String(expr.args.length)}, ${argv})`,
+          object,
+          expr.span,
+        );
+      }
       // The object is created first and lands in the slot the constructor will receive as
       // argument zero, so it is rooted before any argument -- which may allocate -- is
       // evaluated. The whole expression yields that slot, not the constructor's return value:
@@ -576,13 +588,14 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       if (expr.dispatch === 'virtual') {
         return `jsrt_method(${emitter.emitExpression(expr.target)}, ${expr.slot})`;
       }
-      const callee = emitter.closureValue(emitter.methodOf(expr).fn);
+      const { fn } = emitter.methodOf(expr);
       const captured = emitter.capture(() => emitter.emitExpression(expr.target));
-      if (captured.lines.length === 0) {
-        return `(${captured.value}, ${callee})`;
-      }
+      // A closure over the receiver's environment reads the receiver itself.
+      const callee = memberClosure(emitter, expr.className, fn, captured.value);
       emitter.lines.push(...captured.lines);
-      return callee;
+      return captured.lines.length > 0 || callee.includes('jsrt_class_env(')
+        ? callee
+        : `(${captured.value}, ${callee})`;
     }
 
     case 'method-call': {
@@ -1423,7 +1436,11 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       if (expr.builtin === true) {
         return `jsrt_bool(jsrt_instanceof_builtin(${emitter.emitExpression(expr.target)}, ${cNameLiteral(expr.className)}))`;
       }
-      return `jsrt_bool(jsrt_instanceof(${emitter.emitExpression(expr.target)}, ${classDescriptor(emitter, expr.className)}))`;
+      const evaluated = evaluatedClass(emitter, expr.className);
+      const target = emitter.emitExpression(expr.target);
+      return evaluated === undefined
+        ? `jsrt_bool(jsrt_instanceof(${target}, ${classDescriptor(emitter, expr.className)}))`
+        : `jsrt_bool(jsrt_instanceof_ctor(${target}, ${evaluated}))`;
     }
 
     // `new v(...)` where `v` is a class object or a constructible function: allocation and the
@@ -1510,14 +1527,12 @@ export function emitExpression(emitter: Emitter, expr: Expression): string {
       if (base === undefined) {
         throw new Error('class-spawn was not registered during counting');
       }
-      emitter.classAt(expr.declaration.name);
-      for (const decl of expr.declaration.statics) {
-        emitter.emitStatement(decl);
-      }
+      emitter.emitStatement(expr.declaration);
       for (const stmt of expr.tail) {
         emitter.emitStatement(stmt);
       }
-      return `${emitter.slotAt(base)} = ${freshClassObjectExpr(emitter, expr.declaration.name)}`;
+      const made = evaluatedClass(emitter, expr.declaration.name);
+      return `${emitter.slotAt(base)} = ${made ?? freshClassObjectExpr(emitter, expr.declaration.name)}`;
     }
 
     default: {
@@ -1602,8 +1617,8 @@ export function methodOf(emitter: Emitter, expr: MethodCall | MethodValue): Clas
 }
 
 /** The callee a direct method call invokes. Usually the method's own closure -- a shared constant
- * when it captures nothing, a fresh closure over the CALLER's environment otherwise. But a method
- * on an object literal was bound at CONSTRUCTION into a hidden instance slot (plan.md §8 step 36),
+ * when it captures nothing, a fresh closure over the environment of the receiver's class otherwise
+ * (`memberClosure`). But a method on an object literal was bound at CONSTRUCTION into a hidden instance slot (plan.md §8 step 36),
  * so rebuilding it here would close over the wrong environment: `counter().get()` read NULL and
  * segfaulted exactly this way. The slot holds the definition-site closure (or the shared constant
  * for a method that captures nothing), and the receiver below is still passed as argument zero.
@@ -1617,7 +1632,7 @@ export function methodCallee(emitter: Emitter, expr: MethodCall, receiver: strin
   if (hidden !== undefined) {
     return `jsrt_object_get_field(${receiver}, ${String(hidden)}, ${cNameLiteral(expr.method)})`;
   }
-  return emitter.closureValue(emitter.methodOf(expr).fn);
+  return memberClosure(emitter, expr.className, emitter.methodOf(expr).fn, receiver);
 }
 
 /** The callee a DIRECT accessor half invokes: the class's own `get x` / `set x` closure.
@@ -1626,22 +1641,22 @@ function accessorCallee(
   emitter: Emitter,
   place: Extract<UpdatePlace, { kind: 'accessor-place' }>,
   half: 'get' | 'set',
+  receiver: string,
 ): string {
   const method = half === 'get' ? `get ${place.property}` : `set ${place.property}`;
   const found = emitter.classAt(place.owner).methods.find((m) => m.name === method);
   if (found === undefined) {
     throw new Error(`class ${place.owner} has no method ${method}`);
   }
-  return emitter.closureValue(found.fn);
+  return memberClosure(emitter, place.owner, found.fn, receiver);
 }
 
 /** The closure constant a method-table entry names: the implementing class's own function.
  *
  * A table entry must be a file-scope constant to name one, so a method that captures has none:
- * the entry is NULL and the dynamic get skips it, leaving the instance's hidden `#method:`
- * slot -- which carries the construction-site environment -- as the hit. The gate guarantees
- * a virtual family never captures (overriding outside module scope is refused), so a NULL
- * entry is never loaded through `jsrt_method`; it is only skipped by name lookup. A missing
+ * the entry is NULL. For an object literal the dynamic get skips it, leaving the instance's hidden
+ * `#method:` slot -- which carries the construction-site environment -- as the hit. For a class,
+ * `jsrt_class_bind` fills the entry in the copy of the table its instances use. A missing
  * method still throws: the lowering proved it exists, so absence is a compiler bug. */
 
 export function methodIdOrNull(emitter: Emitter, entry: VtableEntry): number | null {
@@ -2015,13 +2030,13 @@ export function emitUpdate(emitter: Emitter, expr: UpdateExpr): string {
         place.hasGet && place.getSlot >= 0
           ? place.dispatch === 'virtual'
             ? `jsrt_method(${receiver}, ${place.getSlot})`
-            : accessorCallee(emitter, place, 'get')
+            : accessorCallee(emitter, place, 'get', receiver)
           : undefined;
       const setCallee =
         place.setSlot >= 0
           ? place.dispatch === 'virtual'
             ? `jsrt_method(${receiver}, ${place.setSlot})`
-            : accessorCallee(emitter, place, 'set')
+            : accessorCallee(emitter, place, 'set', receiver)
           : undefined;
       read = getCallee === undefined ? 'JSRT_UNDEFINED' : receiverCall(getCallee, receiver, 0);
       write = (value: string) =>

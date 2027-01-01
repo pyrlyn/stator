@@ -404,7 +404,12 @@ fn closureStep(s: LoopCapture, node: *Node) ast_walk.Step {
             if (c.captures.loopScopeOf(row.decl) == s.loop and !c.captures.isVarBinding(row.decl)) return .match;
         }
     }
+    if (c.captures.ownsBoundStatics(node) and c.captures.loopScopeOf(node) == s.loop) return .match;
     if (c.isFunctionLike(node) and ast_walk.contains(node, s, loopBindingStep)) return .match;
+    // An instance field initializer runs in the constructor.
+    if (node.data == .property_decl) if (node.data.property_decl.init) |init| {
+        if (c.captures.isInstanceInitializer(node, init) and (loopBindingStep(s, init) == .match or ast_walk.contains(init, s, loopBindingStep))) return .match;
+    };
     return .descend;
 }
 

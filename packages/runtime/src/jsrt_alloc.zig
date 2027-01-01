@@ -22,6 +22,32 @@ fn traceObject(o: *c.JSRTObject, visit: c.jsrt_gc_visit_fn) void {
     visit.?(o.extras);
 }
 
+/// One evaluation of a class whose evaluation can repeat (docs/VALUE.md §4.26): a copy of the
+/// file-scope descriptor with the method closures, statics and base of that evaluation. The method
+/// table follows the header in the same block, the statics table follows the method table.
+const BoundClass = extern struct {
+    cls: c.JSRTClass,
+    env: ?*c.JSRTEnv,
+
+    fn methods(self: *BoundClass) [*]?*const c.JSRTClosure {
+        return @ptrFromInt(@intFromPtr(self) + @sizeOf(BoundClass));
+    }
+};
+
+/// The statics rows point into environments the class's own environment chain keeps alive.
+fn traceBoundClass(bound: *BoundClass, visit: c.jsrt_gc_visit_fn) void {
+    visit.?(@constCast(bound.cls.parent));
+    for (bound.methods()[0..bound.cls.method_count]) |method| visit.?(@constCast(method));
+    visit.?(bound.env);
+}
+
+/// Releasing the instance may release its class, so nothing reads `cls` after that visit.
+fn traceBoundObject(o: *c.JSRTObject, visit: c.jsrt_gc_visit_fn) void {
+    const cls = o.cls;
+    traceObject(o, visit);
+    visit.?(@constCast(cls));
+}
+
 fn traceArray(a: *c.JSRTArray, visit: c.jsrt_gc_visit_fn) void {
     // NULL while jsrt_array_new allocates the first buffer, which may collect.
     if (a.elements != null) gc.visitValues(a.elements[0..a.capacity], visit);
@@ -42,6 +68,7 @@ fn traceClosure(closure: *c.JSRTClosure, visit: c.jsrt_gc_visit_fn) void {
     visit.?(closure.env);
     gc.visitValue(closure.prototype, visit);
     visit.?(closure.props);
+    if (closure.bound) visit.?(@constCast(closure.klass));
 }
 
 fn traceDynobj(o: *c.JSRTDynObject, visit: c.jsrt_gc_visit_fn) void {
@@ -60,6 +87,8 @@ fn finalizeDynobj(o: *c.JSRTDynObject) void {
 }
 
 const object_kind = gc.kind(c.JSRTObject, "object", traceObject, null, .{});
+const bound_object_kind = gc.kind(c.JSRTObject, "bound class instance", traceBoundObject, null, .{});
+const bound_class_kind = gc.kind(BoundClass, "bound class", traceBoundClass, null, .{});
 const array_kind = gc.kind(c.JSRTArray, "array", traceArray, finalizeArray, .{});
 // Generated code stores captured variables straight into the slots (JSRT_ENV_AT).
 const env_kind = gc.kind(c.JSRTEnv, "closure environment", traceEnv, null, .{ .always_dirty = true });
@@ -76,8 +105,17 @@ fn elements(owner: ?*const c.JSRTArray, capacity: u32) [*]Value {
 /// One allocation, header and slots together: the flexible member is safe because an object's slot
 /// count never changes (see the comment on JSRTObject).
 export fn jsrt_object_new(cls: *const c.JSRTClass) Value {
+    return objectNew(cls, &object_kind);
+}
+
+/// An instance of a class `jsrt_class_bind` made, which keeps that class alive.
+export fn jsrt_bound_object_new(cls: *const c.JSRTClass) Value {
+    return objectNew(cls, &bound_object_kind);
+}
+
+inline fn objectNew(cls: *const c.JSRTClass, kind: *const gc.Kind) Value {
     const bytes = @sizeOf(c.JSRTObject) + @as(usize, cls.field_count) * @sizeOf(Value);
-    const object = create(c.JSRTObject, bytes, &object_kind);
+    const object = create(c.JSRTObject, bytes, kind);
     object.cls = cls;
     object.frozen = false;
     object.extras = null;
@@ -176,6 +214,7 @@ fn heapClosure(
         .klass = klass,
         .constructible = false,
         .has_prototype = false,
+        .bound = false,
         .prototype = 0,
         .props = null,
     };
@@ -204,10 +243,71 @@ pub export fn jsrt_class_object_new(
 }
 // jscpd:ignore-end
 
+/// The value one evaluation of a class makes: a class object over a descriptor of its own.
+/// `captured[i]` is the template of the class's own method `i` when it reads an environment, and
+/// NULL otherwise; `captured` itself is NULL when no method does. `base` is the class object of an
+/// evaluated base, or `undefined` when the base has one descriptor for the whole program.
+export fn jsrt_class_bind(
+    origin: *const c.JSRTClass,
+    base: Value,
+    captured: ?[*]const ?*const c.JSRTClosure,
+    func: @FieldType(c.JSRTClosure, "fn"),
+    arity: u32,
+    env: ?*c.JSRTEnv,
+    statics: [*c]const c.JSRTStaticEntry,
+) Value {
+    var rows: usize = 0;
+    if (statics != null) {
+        while (statics[rows].name != null) rows += 1;
+        rows += 1;
+    }
+    const count: usize = origin.method_count;
+    const table = @sizeOf(BoundClass) + count * @sizeOf(?*const c.JSRTClosure);
+    const bytes = table + rows * @sizeOf(c.JSRTStaticEntry);
+    const bound = create(BoundClass, bytes, &bound_class_kind);
+    bound.cls = origin.*;
+    bound.env = env;
+    const methods = bound.methods();
+    bound.cls.methods = @ptrCast(methods);
+    if (c.jsrt_is(base, c.JSRT_TAG_CLOSURE)) bound.cls.parent = c.jsrt_as_closure(base).*.klass;
+    if (rows > 0) {
+        const own: [*]c.JSRTStaticEntry = @ptrFromInt(@intFromPtr(bound) + table);
+        @memcpy(own[0..rows], statics[0..rows]);
+        bound.cls.statics = own;
+    }
+    // A closure allocation may collect, and the block is a root only through this frame: until the
+    // loop has filled an entry the trace reads the NULL the allocator left.
+    for (methods[0..count], 0..) |*method, i| {
+        if (origin.methods[i]) |constant| {
+            method.* = constant;
+        } else if (if (captured) |own| own[i] else null) |template| {
+            const value = jsrt_closure_new(template.@"fn", template.arity, template.name, env, template.has_receiver);
+            gc.write(bound);
+            method.* = c.jsrt_as_closure(value);
+        } else {
+            // Inherited, at the base's own index: a table begins with its base's.
+            method.* = bound.cls.parent.*.methods[i];
+        }
+    }
+    const class_object = heapClosure(func, arity, origin.name, env, false, &bound.cls);
+    closureAt(class_object).bound = true;
+    return class_object;
+}
+
+export fn jsrt_class_env(receiver: Value, origin: *const c.JSRTClass) ?*c.JSRTEnv {
+    const cls = c.jsrt_class_evaluated(receiver, origin);
+    if (cls == null or cls == origin) c.jsrt_panic("a method was called on a value its class did not construct");
+    const bound: *const BoundClass = @ptrCast(@alignCast(cls));
+    return bound.env;
+}
+
+fn closureAt(value: Value) *c.JSRTClosure {
+    return @ptrCast(@alignCast(c.jsrt_ptr(value)));
+}
+
 /// Marks a fresh heap closure as a capturing `function`, one `new` builds through (plan-notes 310).
 pub export fn jsrt_closure_constructible(value: Value) Value {
-    const closure: *c.JSRTClosure = @ptrCast(@alignCast(c.jsrt_ptr(value)));
-    closure.constructible = true;
+    closureAt(value).constructible = true;
     return value;
 }
 

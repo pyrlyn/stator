@@ -15574,3 +15574,40 @@ loop clone and the code generator are unchanged. The Zig compiler mirrors it.
 
 **Left as it is.** An array rest over an untyped value (`function f([a, ...rest])`) is still the
 internal error `STA4082`, with or without a closure.
+
+## 447. A class declared inside a function captures like a closure (#378) (2027-01-01)
+
+Capture analysis treated a class as no binding, and code generation built a method's closure over
+the environment of the CALLER. That is right only when the call sits in the scope that evaluated the
+class:
+
+```
+function make(v) { class Box { get() { return v; } } return new Box(); }
+function use(w) { const b = make('mine'); const f = () => w; console.log(b.get(), f()); }
+use('theirs');      stator: theirs theirs      node: mine theirs
+```
+
+Called from module level, which has no environment, the same method crashed. Overriding in such a
+class was refused, because the method table held constants.
+
+**Decision.** A class whose evaluation can repeat is a binding that holds its class object, captured
+like a `let`, and its statics are captured the same way. One evaluation is one `jsrt_class_bind`: a
+heap copy of the descriptor with that evaluation's method closures, statics rows and base. Instances
+keep their class alive. A direct member call reads the environment from the receiver's class, never
+from the caller. The rule is the same whether a member captures or not, so there is one path to
+test. Overriding then needs no refusal: the table is per evaluation.
+
+Two alternatives were dropped. A closure per instance, as object literals have, costs a slot for
+each method in each instance and leaves statics and `instanceof` wrong. Refusing every class that
+captures is simple, but it turns away the ordinary factory.
+
+An instance field initializer runs in the constructor, so the analysis now resolves its references
+from there (`runningScope`), not from the function around the class.
+
+A nested generic class has a descriptor per type tuple, and its bindings are made by the
+specialization pass, which the analysis does not see. Used in its own scope it works. Used from
+another function it is refused, where it used to crash.
+
+**Left as it is.** Anonymous class expressions, mixins (`class extends Base` over a parameter), `new`
+on an untyped value that is not a class, the prototype surface, and class values in `ts` mode for a
+class whose evaluation can repeat are all still `not-yet(STA1214)`.
