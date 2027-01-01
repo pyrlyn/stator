@@ -145,15 +145,8 @@ const Compiler = struct {
     unpublished: std.ArrayList(*Template) = .empty,
 
     fn failed(comp: *Compiler, e: Error) Error!Compiled {
-        const p = comp.perm;
-        for (comp.unpublished.items) |t| {
-            for (t.strings) |str| p.free(str);
-            // Interned names belong to the shape table. Children have their own list entries.
-            inline for (.{ "strings", "code", "numbers", "keys", "funcs", "ics", "global_ics", "transitions", "handlers" }) |field| {
-                p.free(@field(t, field));
-            }
-            p.destroy(t);
-        }
+        // Children have their own list entries.
+        for (comp.unpublished.items) |t| t.destroy(comp.perm);
         return switch (e) {
             error.Unsupported => if (comp.early) |msg|
                 .{ .syntax_error = .{ .offset = comp.bad_offset, .message = msg } }

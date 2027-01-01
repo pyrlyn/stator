@@ -13,6 +13,7 @@ through pyrlyn/zjit. Until T67 this package was `packages/interpreter`.
 | `src/compile.zig` | Stator Transpiler's tree to bytecode, with scope analysis. A construct it does not take yet is reported as unsupported, and nothing runs. |
 | `src/vm.zig` | The machine. Values are the runtime's `jsrt_value`, and every operation is a runtime helper. A generator or async function suspends by copying its window into a heap environment and resumes through the runtime's generator and promise machinery. |
 | `src/builtins.zig` | The global object an interpreted script runs against, plus the generator and async-generator prototypes. |
+| `src/lifetime.zig` | Who owns a published template and its native code, when they are released, and the counters of both (`docs/ENGINE.md` §3.1). |
 | `src/interp.zig` | `runScript` and `evalScript`: parse, compile and run a script against the global object. |
 | `src/engine.zig` | `run`: a `.js` or `.ts` source (TypeScript erased by Stator Transpiler's `erase.zig`) in `interp` or `jit` mode (`docs/ENGINE.md`). |
 | `src/cli.zig` | `stator-engine run [--mode=interp\|jit] [--lang=js\|ts\|wasm] <file>` (`docs/ENGINE.md` §5). |

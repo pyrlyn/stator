@@ -13,6 +13,7 @@ const lower = @import("lower.zig");
 const helpers = @import("helpers.zig");
 const Timing = @import("timing.zig").Timing;
 const layout = @import("layout.zig");
+const lifetime = @import("../lifetime.zig");
 const Value = rt.Value;
 const Template = bc.Template;
 
@@ -45,15 +46,32 @@ pub fn codeFor(t: *Template) ?Native {
         .rejected => return null,
         .untried => {},
     }
-    const native = compile(t) catch |e| blk: {
+    const fun = (compile(t) catch |e| blk: {
         trace(t, "rejected: {s}", .{@errorName(e)});
         break :blk null;
+    }) orelse {
+        t.jit.state = .rejected;
+        return null;
     };
-    if (native) |n| {
-        t.jit = .{ .state = .compiled, .code = @ptrCast(n), .direct = !t.kind.ctor() and !t.is_async and !t.generator };
-        compiled += 1;
-    } else t.jit.state = .rejected;
+    const native = fun.ptr(Native);
+    t.jit = .{
+        .state = .compiled,
+        .code = @ptrCast(native),
+        .region = fun.mem,
+        .code_len = fun.code_len,
+        .direct = !t.kind.ctor() and !t.is_async and !t.generator,
+    };
+    lifetime.addCode(fun.mem.len);
+    compiled += 1;
     return native;
+}
+
+/// Unmaps `t`'s native code, which must not be running, and answers the bytes of its mapping.
+pub fn release(t: *Template) usize {
+    const n = t.jit.region.len;
+    if (n != 0) (pj.JitRuntime.Function{ .mem = t.jit.region, .code_len = t.jit.code_len }).release();
+    t.jit = .{};
+    return n;
 }
 
 /// Native code entered from the interpreter, for the tests: a call between compiled functions
@@ -67,7 +85,7 @@ pub fn enter(native: Native, t: *Template, fe: ?*c.JSRTEnv, w: [*]Value, argv: [
     return native(&cx);
 }
 
-fn compile(t: *Template) !?Native {
+fn compile(t: *Template) !?pj.JitRuntime.Function {
     if (host == void) return null;
     var timing = Timing.start(traceEnabled());
     var success = false;
@@ -96,12 +114,12 @@ fn compile(t: *Template) !?Native {
     defer cb.deinit();
     _ = try host.compile(gpa, &f, &cb, .{});
     timing.mark(2);
-    // Templates are immortal, so their code is never released.
+    // The template owns the mapping (`release`).
     const fun = try pj.JitRuntime.add(&cb);
     timing.mark(3);
     success = true;
     trace(t, "compiled: {d} instructions, {d} bytes", .{ plan.insns.len, cb.code().len });
-    return fun.ptr(Native);
+    return fun;
 }
 
 var trace_on: ?bool = null;
@@ -112,7 +130,7 @@ fn trace(t: *const Template, comptime fmt: []const u8, args: anytype) void {
     std.debug.print("jit: {s}: " ++ fmt ++ "\n", .{std.mem.span(t.name)} ++ args);
 }
 
-fn traceEnabled() bool {
+pub fn traceEnabled() bool {
     return trace_on orelse blk: {
         const v = std.c.getenv("STATOR_JIT_TRACE");
         const b = v != null and v.?[0] != 0 and v.?[0] != '0';

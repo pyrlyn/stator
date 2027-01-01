@@ -303,6 +303,9 @@ pub const Op = enum(u8) {
 pub const Native = struct {
     state: enum(u8) { untried, rejected, compiled } = .untried,
     code: ?*const anyopaque = null,
+    /// The executable mapping `code` starts in, owned by the template (jit/jit.zig `release`).
+    region: []align(4096) u8 = &.{},
+    code_len: usize = 0,
     /// A plain function: its [[Call]] runs this code with nothing before it, so compiled code may
     /// call it directly (vm.zig `callCompiled`).
     direct: bool = false,
@@ -349,8 +352,9 @@ pub const Kind = enum(u8) {
     }
 };
 
-/// One compiled function. Immortal once published: the closures made from it hold it by a raw pointer
-/// the collector does not follow, and it holds no collected value itself — string constants are
+/// One compiled function. Its owner is lifetime.zig once published. The closures made from it hold it
+/// by a raw pointer the collector does not follow, so a template that can have closures is never
+/// released. It holds no collected value itself — string constants are
 /// bytes, made into strings lazily in each activation, and keys are interned by the shape table.
 pub const Template = struct {
     // A failed compile can unwind a template after any subset of its tables was filled.
@@ -385,12 +389,32 @@ pub const Template = struct {
     /// Byte offset of the function in the source, for messages.
     start: u32,
     /// The baseline JIT's native code for this template (src/jit/), made on its first call in `jit`
-    /// mode. Immortal like the template.
+    /// mode. It lives as long as the template.
     jit: Native = .{},
 
     /// [[Construct]]: generators and async functions have none (§15.5, §15.8).
     pub fn constructible(t: *const Template) bool {
         return t.kind.constructible() and !t.generator and !t.is_async;
+    }
+
+    /// Every table the template owns. Interned names belong to the shape table, and the children
+    /// in `funcs` are templates of their own.
+    const tables = .{ "strings", "code", "numbers", "keys", "funcs", "ics", "global_ics", "transitions", "handlers" };
+
+    /// Frees the template and its tables, which may be partly filled. Its native code is the
+    /// JIT's to release first.
+    pub fn destroy(t: *Template, gpa: std.mem.Allocator) void {
+        for (t.strings) |str| gpa.free(str);
+        inline for (tables) |field| gpa.free(@field(t, field));
+        gpa.destroy(t);
+    }
+
+    /// The bytes `destroy` gives back.
+    pub fn footprint(t: *const Template) usize {
+        var n: usize = @sizeOf(Template);
+        for (t.strings) |str| n += str.len;
+        inline for (tables) |field| n += std.mem.sliceAsBytes(@field(t, field)).len;
+        return n;
     }
 };
 
