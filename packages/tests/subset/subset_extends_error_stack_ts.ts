@@ -4,4 +4,4 @@
 // SUBSET.md: Class inheritance -- there is no stack trace, so ts mode has no `stack` to read
 
 class AppError extends Error {}
-console.log(new AppError('x').stack === 1);
+console.log(new AppError('x').stack === undefined);
