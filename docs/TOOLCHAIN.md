@@ -159,15 +159,21 @@ later push has no checks and cannot merge, auto-merge included.
 | Runtime corpus, goldens, selfhost, builtins, leak | yes | yes | conditional | — |
 | Separate ASan/UBSan goldens, intl and FFI | yes | yes | conditional | — |
 | Test262, eight shards and aggregate | yes | — | — | — |
-| `zig-core:test`, `interp:test`, compiler build and `test:zigdiff` | yes | — | — | — |
+| `zig-core:test`, `interp:test`, compiler build, `test:zigdiff` and the Stator Transpiler suites | yes | — | — | — |
 | Compile jobs smoke including `test:pack`, gcc goldens | yes | — | — | — |
 
 The **correctness gate** reads job-level `needs` for the first six rows. Missing,
-cancelled, skipped or failed required jobs fail it. With `MACOS_CI_DISABLED=true`
-the frontend matrix excludes macOS and the four macOS twins are optional. A green
-matrix result cannot establish individual step counts or certify an omitted platform.
-Smoke, gcc and impact jobs are outside this gate. Typecheck builds the transpiler.
-Its own emit fixtures and TS7 differential suite are separate checks.
+cancelled, skipped or failed required jobs fail it. It then lists the run's own jobs through
+the GitHub API and fails when a test step inside one of them is missing, skipped or
+unsuccessful, because a job whose test steps were all skipped is green too
+(`REQUIRED_CORRECTNESS_STEPS` in `packages/tests/support/ci-correctness-gate.ts`). Its summary
+lists every test step with its result, the tested commit and the head commit. With
+`MACOS_CI_DISABLED=true` the frontend matrix excludes macOS and the four macOS twins are
+optional. The summary then says **partial** instead of full, and the job prints a warning. The
+gate does not read test counts: those are in each step's log. Smoke, gcc and impact jobs are
+outside this gate. Typecheck builds the transpiler, and `zig suites` runs its unit tests and its
+emit, CLI and CommonJS fixtures. Its comparison with the real tsc and the TS7 suite are separate
+checks.
 
 **Observed main rules** at the 2026-12-19 audit (base `161535b0`) required static analysis,
 frontend on Linux x64 and both Windows architectures, all eight Test262 shards,

@@ -9,6 +9,9 @@ import {
   evaluateCorrectnessGate,
   MACOS_CORRECTNESS_JOB_IDS,
   REQUIRED_CORRECTNESS_JOB_IDS,
+  REQUIRED_CORRECTNESS_STEPS,
+  stepEvidence,
+  type JobRun,
 } from '../support/ci-correctness-gate.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -141,4 +144,87 @@ test('a missing, cancelled or skipped required job cannot pass the gate', () => 
       problems: [`test262-report: ${result}`],
     });
   }
+});
+
+/** A run in which every required step succeeded, as the jobs API returns it. */
+function completeRun(): JobRun[] {
+  return REQUIRED_CORRECTNESS_STEPS.map(({ job, steps }) => ({
+    name: job,
+    conclusion: 'success',
+    steps: ['Set up job', ...steps].map((name) => ({ name, conclusion: 'success' })),
+  }));
+}
+
+function notSuccessful(jobs: readonly JobRun[], macosCiDisabled = false): string[] {
+  return stepEvidence(jobs, macosCiDisabled)
+    .filter(({ result }) => result !== 'success')
+    .map(({ job, step, result }) => `${job}: ${step}: ${result}`);
+}
+
+test('every step the correctness gate asks for exists in ci.yml under that job', () => {
+  const workflow = workflowText();
+  const blocks = REQUIRED_CORRECTNESS_JOB_IDS.map((id) => jobBlock(workflow, id));
+  for (const { job, steps } of REQUIRED_CORRECTNESS_STEPS) {
+    const [, base = job, leg] = /^(.*?) \((.*)\)$/.exec(job) ?? [];
+    const [platform, arch] = leg?.split('/') ?? [];
+    const block = blocks.find((text) => {
+      const name = /^    name: (.*)$/m.exec(text)?.[1] ?? '';
+      if (name === job) return true;
+      if (leg === undefined || !name.startsWith(`${base} (`) || !name.includes('matrix.')) {
+        return false;
+      }
+      return leg.startsWith('shard')
+        ? new RegExp(`^          - ${String(leg.split(/[ /]/)[1])}$`, 'm').test(text)
+        : // One leg per line pair, or the JSON list of the legs that depend on MACOS_CI_DISABLED.
+          text.includes(`- platform: ${String(platform)}\n            arch: ${String(arch)}\n`) ||
+            text.includes(`{"platform": "${String(platform)}", "arch": "${String(arch)}"`);
+    });
+    assert.ok(block !== undefined, `ci.yml has no job "${job}"`);
+    for (const step of steps) {
+      const line = step.startsWith('Run pnpm') ? `- run: ${step.slice(4)}` : `- name: ${step}`;
+      assert.ok(block.split('\n').includes(`      ${line}`), `${job} has no step "${step}"`);
+    }
+  }
+});
+
+test('a green job whose test step was skipped cannot pass the gate (#358)', () => {
+  const jobs = completeRun();
+  assert.deepEqual(notSuccessful(jobs), []);
+  const zig = jobs.findIndex(({ name }) => name === 'zig suites');
+  jobs[zig] = {
+    name: 'zig suites',
+    conclusion: 'success',
+    steps: [
+      { name: 'tests skipped (SKIP_CI_TESTS)', conclusion: 'success' },
+      { name: 'Run pnpm run zig-core:test', conclusion: 'skipped' },
+      { name: 'Run pnpm run interp:test', conclusion: 'success' },
+      { name: 'Stator Transpiler suites', conclusion: 'success' },
+    ],
+  };
+  jobs.splice(
+    jobs.findIndex(({ name }) => name === 'asan (linux/x64)'),
+    1,
+  );
+  assert.deepEqual(notSuccessful(jobs), [
+    'asan (linux/x64): Run pnpm run test:asan: missing job',
+    'zig suites: Run pnpm run zig-core:test: skipped',
+    'zig suites: Run pnpm run test:zigdiff: missing step',
+  ]);
+});
+
+test('step evidence reads a called workflow and drops only macOS when it is disabled', () => {
+  const called = completeRun().map((job) => ({ ...job, name: `ci / ${job.name}` }));
+  assert.deepEqual(notSuccessful(called), []);
+  const withoutMacos = called.filter(({ name }) => !name.includes('macos'));
+  assert.deepEqual(notSuccessful(withoutMacos, true), []);
+  assert.equal(
+    notSuccessful(withoutMacos).every((line) => line.includes('(macos/arm64)')),
+    true,
+  );
+});
+
+test('the correctness gate job may list the jobs of its own run', () => {
+  const block = jobBlock(workflowText(), 'correctness-gate');
+  assert.match(block, /^      actions: read$/m);
+  assert.match(block, /^          GITHUB_TOKEN: \$\{\{ github\.token \}\}$/m);
 });

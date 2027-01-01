@@ -184,6 +184,7 @@ jobs:
             packages/engine/.zig-cache
             packages/runtime/.zig-cache
             packages/std/.zig-cache
+            packages/transpiler/.zig-cache
           key: zig-${{ runner.os }}-${{ hashFiles('**/build.zig.zon', 'mise.toml') }}
           restore-keys: |
             zig-${{ runner.os }}-
@@ -196,6 +197,15 @@ jobs:
       - name: Build statorc-zig
         run: zig build --build-file packages/compiler-zig/build.zig
       - run: pnpm run test:zigdiff
+      - name: Stator Transpiler suites
+        run: |
+          cd packages/transpiler
+          zig build test install --summary all
+          npm ci --ignore-scripts --prefix tests
+          export STATOR_TRANSPILER="$PWD/zig-out/bin/stator-transpiler"
+          bash tests/emit/run.sh
+          bash tests/cli/run.sh
+          bash tests/emit/commonjs.sh
       - if: failure() && github.event_name != 'push'
         uses: pyrlyn/ci/.github/actions/stop-run@6ef9d2e4bb1b1e1bcd3b33fad962d0de7e29d106
   frontend:
@@ -851,12 +861,16 @@ jobs:
       - ffi-macos
       - zig
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Require executed correctness suites
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           NEEDS_JSON: ${{ toJSON(needs) }}
           MACOS_CI_DISABLED: ${{ vars.MACOS_CI_DISABLED }}
           GITHUB_SHA: ${{ github.sha }}
