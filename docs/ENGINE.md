@@ -44,7 +44,7 @@ are `build` targets the CLI names and rejects until those cards land.
 ## 3. The baseline JIT
 
 The JIT takes a function on its first call in `jit` mode, compiles it once and keeps the code on
-its template (`Template.jit`); published templates retain the native mapping for the life of the process.
+its template (`Template.jit`), for as long as the template lives (§3.1).
 Before publication, failed compilations discard their bytecode and caches
 (see [GC roots](INTERPRETER.md)). A template
 it rejects stays rejected and runs in the interpreter. `STATOR_JIT_TRACE=1` prints what happened
@@ -249,6 +249,38 @@ index; an array's address, length and elements are read again at each element, a
 read loaded is guarded again where a copy of it is used. Integers in registers, what a loop
 does not change kept across its iterations, and the optimizing tier (plan/T67.1:
 type feedback, call inline caches, deoptimization) are the next steps.
+
+### 3.1. How long bytecode and native code live
+
+A template holds a function's bytecode, its constants and caches, and its native code. None of it
+is in the collector's heap. `src/lifetime.zig` owns templates from the moment the compiler
+publishes them:
+
+| What | Owner | Released |
+| --- | --- | --- |
+| A template the compiler has not published | the bytecode compiler | when the compilation fails |
+| A script with no function in it: a program's, an `eval`'s | `lifetime.zig` | when its only activation returns or throws, with its native code |
+| A script with a function in it, its functions, and `new Function`'s | `lifetime.zig` | never |
+| A template's native code | the template | with the template, through `JitRuntime.Function.release` of pyrlyn/zjit |
+| Property names, shapes | the runtime's shape table | never |
+
+A script's template runs once and nothing else can name it. Only a closure outlives an activation,
+and a closure is made from a function template, so a script without one leaves no reference behind:
+no frame, no environment that is read again, no native code that could call into it. Its caches
+point at shapes, which live as long as the process, and nothing points at the caches. The release
+happens after `vm.run` has returned, so native code is never unmapped while it runs.
+
+With a function in the script, a closure may hold the function's template by a raw pointer the
+collector does not follow, in compiled code it may be called without the interpreter, and a
+suspended generator or async call finds its template through its closure. Nothing counts those
+references, so such a script and its functions stay. A program that makes new functions from
+strings in a loop still grows. Reclaiming them needs a reference from the closure's environment
+to its template that the collector reports when the environment dies, and a count per script;
+inline caches and direct calls take no references of their own.
+
+`lifetime.live()` and `lifetime.released()` count templates, the bytes of their tables and the
+bytes of executable mappings (whole pages), apart from the collector's own counters. With
+`STATOR_JIT_TRACE=1`, `stator-engine run` prints both as `code-memory:` lines when it ends.
 
 ## 4. Tests and benchmark
 

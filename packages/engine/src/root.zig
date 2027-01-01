@@ -7,6 +7,7 @@ pub const vm = @import("vm.zig");
 pub const builtins = @import("builtins.zig");
 pub const jit = @import("jit/jit.zig");
 pub const engine = @import("engine.zig");
+pub const lifetime = @import("lifetime.zig");
 
 test {
     _ = parse;

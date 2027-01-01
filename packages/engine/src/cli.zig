@@ -56,6 +56,10 @@ pub fn main(init: std.process.Init) !u8 {
         eprint(io, "stator-engine: cannot read '{s}': {s}\n", .{ path, @errorName(err) });
         return 1;
     };
+    defer if (interp.jit.traceEnabled()) {
+        inline for (.{ "live", "released" }, .{ interp.lifetime.live(), interp.lifetime.released() }) |what, use|
+            eprint(io, "code-memory: {s} templates {d} bytecode {d} native {d}\n", .{ what, use.templates, use.bytecode_bytes, use.code_bytes });
+    };
     switch (engine.run(a, path, src, language, mode)) {
         .ok => return 0,
         .uncaught => {

@@ -259,10 +259,11 @@ sloppy code: a CommonJS file outside every "use strict" prologue and class body 
   The bytecode compiler owns every template until the root is returned. A failed
   compilation releases all its templates, including completed children, bytecode, literal
   bytes and IC tables. Interned names remain with the shape table. No native code has
-  been generated at this point. Published templates and their tables live as long as
-  the process. A compiled `eval`
-  string's template is never freed (T14.3): a closure the eval code made may still point at it,
-  and nothing tracks which ones do. A program that evaluates new strings in a loop grows.
+  been generated at this point. A published script that has no function in it, such as most
+  `eval` strings, is released when it ends, native code included. One that has a function stays
+  for the life of the process: a closure the code made may still point at it, and nothing tracks
+  which ones do. A program that makes functions from new strings in a loop grows
+  ([[ENGINE#3.1. How long bytecode and native code live]]).
 - **`this`, `new.target`, `arguments`.** `this` is the receiver slot of the call convention
   (`has_receiver`), `undefined` in strict code without one. `new.target` is passed by the construct
   path (`jsrt_construct` → the trampoline's construct entry) and is `undefined` on a plain call.

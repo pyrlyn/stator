@@ -9,6 +9,7 @@ const vm = @import("vm.zig");
 const jit = @import("jit/jit.zig");
 const helpers = @import("jit/helpers.zig");
 const lower = @import("jit/lower.zig");
+const lifetime = @import("lifetime.zig");
 const Value = rt.Value;
 const c = rt.c;
 
@@ -20,7 +21,8 @@ pub const Outcome = union(enum) {
 };
 
 /// ScriptEvaluation (§16.1.6). A syntax error is a pending SyntaxError, as an indirect `eval`
-/// reports one; the tree is gone once the script is compiled, the templates stay for good.
+/// reports one; the tree is gone once the script has run, and its templates with it when it has no
+/// function (lifetime.zig).
 pub fn runScript(src: []const u8, strict: bool) Outcome {
     return runCode(src, .script, .{ .strict = strict });
 }
@@ -53,9 +55,12 @@ pub fn newFunction(params: []const u8, body: []const u8) Value {
         .function => |f| f,
         .syntax_error => |e| return syntaxError(a, e.message),
     };
-    const compiled = compile.compileDynamicFunction(a, std.heap.c_allocator, f.file, f.node) catch return outOfMemory();
+    const compiled = compile.compileDynamicFunction(a, lifetime.gpa, f.file, f.node) catch return outOfMemory();
     return switch (compiled) {
-        .template => |t| vm.globalClosure(t),
+        .template => |t| blk: {
+            lifetime.publish(t);
+            break :blk vm.globalClosure(t);
+        },
         .unsupported => |u| unsupported(u.what),
         .syntax_error => |e| syntaxError(a, e.message),
     };
@@ -69,7 +74,7 @@ const Context = struct {
 };
 
 /// The global object made, and an arena for one parse and compile: the tree dies with it, the
-/// templates it produced are allocated elsewhere and stay.
+/// templates it produced are allocated elsewhere (lifetime.zig).
 fn scratch() std.heap.ArenaAllocator {
     builtins.init();
     return .init(std.heap.c_allocator);
@@ -84,14 +89,18 @@ fn runCode(src: []const u8, goal: Goal, cx: Context) Outcome {
         .syntax_error => |e| return .{ .value = syntaxError(a, e.message) },
     };
     const compiled = switch (goal) {
-        .script => compile.compileScript(a, std.heap.c_allocator, file, cx.strict),
+        .script => compile.compileScript(a, lifetime.gpa, file, cx.strict),
         .direct_eval => compileEval(a, file, cx.bindings),
     } catch return .{ .value = outOfMemory() };
     return switch (compiled) {
-        .template => |t| .{ .value = switch (goal) {
-            .script => vm.run(t, null, rt.undefined_value, builtins.global(), &.{}, rt.undefined_value),
-            .direct_eval => vm.runEval(t, cellsOf(a, cx.bindings) catch return .{ .value = outOfMemory() }, cx.this),
-        } },
+        .template => |t| blk: {
+            lifetime.publish(t);
+            defer lifetime.scriptDone(t);
+            break :blk .{ .value = switch (goal) {
+                .script => vm.run(t, null, rt.undefined_value, builtins.global(), &.{}, rt.undefined_value),
+                .direct_eval => vm.runEval(t, cellsOf(a, cx.bindings) catch return .{ .value = outOfMemory() }, cx.this),
+            } };
+        },
         .unsupported => |u| .{ .unsupported = .{ .offset = u.offset, .what = u.what } },
         .syntax_error => |e| .{ .value = syntaxError(a, e.message) },
     };
@@ -100,7 +109,7 @@ fn runCode(src: []const u8, goal: Goal, cx: Context) Outcome {
 fn compileEval(a: std.mem.Allocator, file: *parse.File, bindings: []const Binding) compile.Error!compile.Compiled {
     const outer = try a.alloc(compile.Outer, bindings.len);
     for (outer, bindings) |*o, b| o.* = .{ .name = std.mem.span(b.name), .constant = b.constant };
-    return compile.compileEval(a, std.heap.c_allocator, file, outer);
+    return compile.compileEval(a, lifetime.gpa, file, outer);
 }
 
 fn cellsOf(a: std.mem.Allocator, bindings: []const Binding) ![]const *Value {
@@ -151,17 +160,21 @@ fn runOk(src: []const u8) !Value {
 
 /// Runs `src` in both of the engine's modes: the JIT must answer what the interpreter answers.
 fn expectRuns(src: []const u8, want: []const u8) !void {
-    inline for (.{ jit.Mode.interp, jit.Mode.jit }) |m| {
-        jit.mode = m;
-        defer jit.mode = .interp;
-        const v = try runOk(src);
-        const p = rt.c.jsrt_shape_key_ephemeral(rt.c.jsrt_to_string(v));
-        defer std.c.free(p);
-        std.testing.expectEqualStrings(want, std.mem.span(p)) catch |e| {
-            std.debug.print("mode {s}: {s}\n", .{ @tagName(m), src });
-            return e;
-        };
-    }
+    inline for (modes) |m| try expectRunsIn(m, src, want);
+}
+
+const modes = [_]jit.Mode{ .interp, .jit };
+
+fn expectRunsIn(m: jit.Mode, src: []const u8, want: []const u8) !void {
+    jit.mode = m;
+    defer jit.mode = .interp;
+    const v = try runOk(src);
+    const p = rt.c.jsrt_shape_key_ephemeral(rt.c.jsrt_to_string(v));
+    defer std.c.free(p);
+    std.testing.expectEqualStrings(want, std.mem.span(p)) catch |e| {
+        std.debug.print("mode {s}: {s}\n", .{ @tagName(m), src });
+        return e;
+    };
 }
 
 test "late rejection releases nested templates and preserves published code" {
@@ -190,6 +203,59 @@ test "late rejection releases nested templates and preserves published code" {
         try std.testing.expectEqual(perm.allocated_bytes, perm.freed_bytes);
     }
     try expectRuns("retained85()", "live");
+}
+
+/// What `f`, run in mode `m`, changed in the memory published templates hold, and what it gave back.
+fn codeMemory(m: jit.Mode, comptime f: fn () anyerror!void) ![2]lifetime.Usage {
+    jit.mode = m;
+    defer jit.mode = .interp;
+    const live = lifetime.live();
+    const released = lifetime.released();
+    try f();
+    var out = [2]lifetime.Usage{ lifetime.live(), lifetime.released() };
+    inline for (.{ live, released }, 0..) |before, i| {
+        inline for (@typeInfo(lifetime.Usage).@"struct".field_names) |name| @field(out[i], name) -= @field(before, name);
+    }
+    return out;
+}
+
+test "scripts without functions release their bytecode and native code" {
+    try expectRuns("globalThis.n365 = 0", "0");
+    inline for (modes) |m| {
+        const grown, const given = try codeMemory(m, struct {
+            fn run() !void {
+                // Loops, a literal per call, caches of every kind, and an exception that escapes.
+                for (0..500) |i| {
+                    var buf: [160]u8 = undefined;
+                    const src = try std.fmt.bufPrint(&buf, "{{ let s = {d}; for (let i = 0; i < 3; i += 1) s += i; const o = {{ a: s, b: 'x{d}' }}; n365 = o.a; o.b; }}", .{ i, i });
+                    try std.testing.expect(rt.is(try runOk(src), c.JSRT_TAG_STRING));
+                }
+                _ = runScript("null.x", false);
+                try std.testing.expect(rt.pending());
+                _ = c.jsrt_take_exception();
+            }
+        }.run);
+        try std.testing.expectEqual(lifetime.Usage{ .templates = 0, .bytecode_bytes = 0, .code_bytes = 0 }, grown);
+        try std.testing.expectEqual(501, given.templates);
+        try std.testing.expect(given.bytecode_bytes > 501 * @sizeOf(@TypeOf(given)));
+        try std.testing.expectEqual(m == .jit and jit.available, given.code_bytes > 0);
+    }
+    try expectRuns("n365", "502");
+}
+
+test "a script with a function keeps its templates while others are released around it" {
+    inline for (modes) |m| {
+        const grown, const given = try codeMemory(m, struct {
+            fn run() !void {
+                _ = try runOk("globalThis.kept365 = []; for (let i = 0; i < 4; i += 1) kept365.push(() => 'k' + i); globalThis.made365 = new Function('a', 'return a + 1');");
+                for (0..50) |_| _ = try runOk("kept365[1]() + made365(1)");
+            }
+        }.run);
+        // The script, its arrow and `new Function`'s.
+        try std.testing.expectEqual(3, grown.templates);
+        try std.testing.expectEqual(50, given.templates);
+        try expectRunsIn(m, "kept365.map((f) => f()).join() + made365(2)", "k0,k1,k2,k33");
+    }
 }
 
 test "the JIT compiles numeric functions and calls them" {
