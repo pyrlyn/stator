@@ -495,6 +495,58 @@ fn checkUseBeforeDecl(c: *Checker, n: *Node, s: *Symbol) void {
     }
 }
 
+/// An initializer or a pattern of a parameter runs before the parameters after it and the function's
+/// block have values, and before the parameter itself has one.
+fn checkParameterOrder(c: *Checker, n: *Node, s: *Symbol) void {
+    const decl = s.value_decl orelse return;
+    // The innermost parameter or pattern element whose initializer or pattern holds the reference.
+    var inside: ?*Node = null;
+    var last = n;
+    var cur = n.parent;
+    while (cur) |x| : ({
+        last = x;
+        cur = x.parent;
+    }) switch (x.data) {
+        .param => |p| if (p.init == last or p.name == last) {
+            inside = inside orelse x;
+        },
+        .binding_elem => |e| if ((e.init == last or e.name == last) and isInParameter(x)) {
+            inside = inside orelse x;
+        },
+        .property_decl => |p| if (!x.mods.static and p.name != last) return,
+        .func => |f| {
+            if (inside) |from| return reportParameterOrder(c, n, s, decl, from, x);
+            // Of what an initializer holds, only a function called where it stands runs with it.
+            if (f.name != last and (f.asterisk or x.mods.async or !binder.calledOnTheSpot(x))) return;
+        },
+        else => {},
+    };
+}
+
+fn isInParameter(elem: *Node) bool {
+    var cur = elem.parent;
+    while (cur) |x| : (cur = x.parent) switch (x.data) {
+        .object_pattern, .array_pattern, .binding_elem => {},
+        else => return x.data == .param,
+    };
+    return false;
+}
+
+fn reportParameterOrder(c: *Checker, n: *Node, s: *Symbol, decl: *Node, from: *Node, fnode: *Node) void {
+    const locals = d.localsOf(c, fnode) orelse return;
+    const own = locals.get(s.name) orelse return;
+    if (own.resolve() != s or decl.start < from.start) return;
+    // tsc compares with the symbol of the property such a parameter declares, which is another one.
+    if (decl == from and isParamProperty(from)) return;
+    const pattern = if (from.data == .param) from.data.param.name else from.data.binding_elem.name;
+    const name = (d.fileOf(c, from) orelse return).src[pattern.start..pattern.end];
+    if (decl == from) {
+        err(c, n, 2372, c.fmt("Parameter '{s}' cannot reference itself.", .{name}));
+    } else {
+        err(c, n, 2373, c.fmt("Parameter '{s}' cannot reference identifier '{s}' declared after it.", .{ name, s.name }));
+    }
+}
+
 /// A namespace body has a flow of its own, so nothing assigned around it can be seen from inside.
 fn moduleBlockOf(n: *Node) ?*Node {
     var cur = n.parent;
@@ -561,6 +613,7 @@ fn checkIdentifier(c: *Checker, n: *Node) *Type {
         err(c, n, 1361, c.fmt("'{s}' cannot be used as a value because it was imported using 'import type'.", .{name}));
     }
     checkUseBeforeDecl(c, n, s);
+    checkParameterOrder(c, n, s);
     const bound = narrowedBinding(c, s, n, d.typeOfSymbol(c, s));
     if (s.flags & F.variable == 0) return bound;
     if (isAssignTarget(n) and !isCompound(n)) return bound;
@@ -3276,7 +3329,7 @@ pub fn useDefineForClassFields(c: *Checker) bool {
 }
 
 /// Fields are emitted as class fields, so a parameter property is assigned after them.
-fn emitStandardClassFields(c: *Checker) bool {
+pub fn emitStandardClassFields(c: *Checker) bool {
     return useDefineForClassFields(c) and d.targetYear(c.prog.cfg.options.target orelse "esnext") >= 2022;
 }
 

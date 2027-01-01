@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"target":"es2016","module":"esnext","moduleResolution":"bundler","lib":["es2022","dom"],"noEmit":true,"types":[]},"files":["a.ts"]}
