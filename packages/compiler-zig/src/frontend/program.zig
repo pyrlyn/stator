@@ -213,9 +213,10 @@ const both_modes_runtime_codes = [_]u32{2407};
 /// Refusals js mode answers with exact run-time semantics. A code enters this list with its answer
 /// and a test: an unlisted one reaching the lowering is a miscompile at worst.
 const js_mode_runtime_codes = [_]u32{
-    1016, 2554, 2556, 2322, 2345,  2769,  2339,  2551, 2353, 2349, 2367, 2362, 2363, 18050, 2403, 2695,
-    8024, 8029, 2304, 2552, 2540,  2704,  2790,  2375, 2379, 2412, 2464, 2538, 1117, 2783,  2531, 2532,
-    2533, 2721, 2722, 2723, 18047, 18048, 18049, 18046, 2454, 2488, 2630, 2698, 2350, 2565, 2308,
+    1016, 2554, 2556, 2322, 2345,  2769,  2339,  2551,  2353, 2349, 2367, 2362, 2363, 18050, 2403, 2695,
+    8024, 8029, 2304, 2552, 2540,  2704,  2790,  2375,  2379, 2412, 2464, 2538, 1117, 2783,  2531, 2532,
+    2533, 2721, 2722, 2723, 18047, 18048, 18049, 18046, 2454, 2488, 2630, 2698, 2350, 2565,  2308, 2550,
+    1313, 2580, 2591, 2581, 2592,  2582,  2593,  2583,  2584, 2867, 2868, 2662, 2663, 18004,
 };
 
 /// The deepest `extends` chain followed. tsc's checker has refused a cycle by now, but that refusal
@@ -237,6 +238,13 @@ fn innermostAt(file: *File, position: u32, comptime kind: std.meta.Tag(@FieldTyp
     var search: Search = .{ .position = position };
     _ = support.ast_walk.contains(file.root, &search, Search.step);
     return search.found;
+}
+
+/// Whether the diagnostic is at a module specifier rather than a name: TS2591 is the wording for
+/// both, and a module that does not resolve has no run-time answer.
+fn isUnresolvedSpecifier(d: Printed) bool {
+    if (!isOneOf(d.code, &unresolved_module_codes) or d.start >= d.file.src.len) return false;
+    return d.file.src[d.start] == '"' or d.file.src[d.start] == '\'';
 }
 
 fn isNodePathGlobalRead(d: Printed) bool {
@@ -529,7 +537,7 @@ const Classify = struct {
             }
         }
         const runs = override_widened or isOneOf(d.code, &both_modes_runtime_codes) or (is_js and isOneOf(d.code, &js_mode_runtime_codes));
-        if (!keep_proto and !keep_function_name and runs) {
+        if (!keep_proto and !keep_function_name and !isUnresolvedSpecifier(d) and runs) {
             k.widenFor(d);
             return;
         }
