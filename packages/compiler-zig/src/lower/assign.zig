@@ -393,18 +393,15 @@ const LoopCapture = struct { l: *Lower, loop: *Node };
 /// A `let`/`const` of `loop` named inside a closure; a `var` is one binding for every iteration.
 fn loopBindingStep(s: LoopCapture, node: *Node) ast_walk.Step {
     if (node.data != .identifier) return .descend;
-    const symbol = s.l.g.symbolAt(node) orelse return .skip;
-    const decl = symbol.value_decl orelse return .skip;
-    const is_var = decl.data == .var_decl and decl.parent != null and decl.parent.?.data == .var_list and decl.parent.?.data.var_list.kind == .@"var";
-    return if (c.captures.loopScopeOf(decl) == s.loop and !is_var) .match else .skip;
+    const decl = c.captures.referencedDeclaration(s.l.g, node) orelse return .skip;
+    return if (c.captures.loopScopeOf(decl) == s.loop and !c.captures.isVarBinding(decl)) .match else .skip;
 }
 
 fn closureStep(s: LoopCapture, node: *Node) ast_walk.Step {
     // A direct `eval` can close over any binding it sees, the same as a nested function naming it.
     if (node.data == .call and gate_globals.isGlobalNamed(s.l.g, node.data.call.callee, "eval")) {
         for (c.captures.visibleEvalDecls(s.l.a, s.l.g, node)) |row| {
-            const is_var = row.decl.data == .var_decl and row.decl.parent != null and row.decl.parent.?.data == .var_list and row.decl.parent.?.data.var_list.kind == .@"var";
-            if (c.captures.loopScopeOf(row.decl) == s.loop and !is_var) return .match;
+            if (c.captures.loopScopeOf(row.decl) == s.loop and !c.captures.isVarBinding(row.decl)) return .match;
         }
     }
     if (c.isFunctionLike(node) and ast_walk.contains(node, s, loopBindingStep)) return .match;
@@ -477,13 +474,17 @@ fn accessorUpdateTarget(l: *Lower, node: *Node, b: *Scope) E!?*const N.AccessorP
 }
 
 pub fn bindPatternNames(l: *Lower, name: *Node, b: *Scope) void {
-    switch (name.data) {
-        .identifier => |x| _ = b.declare(x, typeAt(l, name, b)),
-        .object_pattern => |x| for (x.elems) |el| bindPatternNames(l, el.data.binding_elem.name, b),
-        .array_pattern => |x| for (x.elems) |el| {
-            if (el.data != .omitted_expr) bindPatternNames(l, el.data.binding_elem.name, b);
-        },
-        else => {},
+    const elems = switch (name.data) {
+        inline .object_pattern, .array_pattern => |x| x.elems,
+        else => return,
+    };
+    for (elems) |el| {
+        if (el.data == .omitted_expr) continue;
+        const inner = el.data.binding_elem.name;
+        // A closure lowered before the pattern itself is must already find a renamed binding.
+        if (inner.data == .identifier) {
+            l.setHirName(el, b.declare(inner.data.identifier, typeAt(l, inner, b)));
+        } else bindPatternNames(l, inner, b);
     }
 }
 

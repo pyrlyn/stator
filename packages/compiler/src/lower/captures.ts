@@ -16,6 +16,7 @@
  * exactly where the intermediate function sits. */
 
 import * as ts from 'typescript';
+import { isVarDeclarationList } from '../frontend/gate.ts';
 import { syntaxKindSet } from '../frontend/syntax-kinds.ts';
 import {
   evalVisibleDeclarations,
@@ -170,19 +171,52 @@ function enclosingScope(node: ts.Node): FunctionLike | ts.ClassLikeDeclaration |
   return undefined;
 }
 
+/** The variable or parameter a declaration belongs to: a name in a pattern is declared by the
+ * element that holds it, at any depth, and lives exactly as long as a plain name there would. */
+function patternRootOf(decl: ts.Declaration): ts.Declaration {
+  let root = decl;
+  while (ts.isBindingElement(root)) {
+    root = root.parent.parent;
+  }
+  return root;
+}
+
+/** The declaration an identifier reads or writes. In the shorthand `{ a }` the checker's symbol is the
+ * property, so the variable has to be asked for by name. */
+export function referencedDeclaration(
+  node: ts.Identifier,
+  checker: ts.TypeChecker,
+): ts.Declaration | undefined {
+  const symbol = ts.isShorthandPropertyAssignment(node.parent)
+    ? checker.getShorthandAssignmentValueSymbol(node.parent)
+    : checker.getSymbolAtLocation(node);
+  return symbol?.valueDeclaration;
+}
+
+/** Whether `decl` is a `var` binding, plain or in a pattern: one binding for the whole function. */
+export function isVarBinding(decl: ts.Declaration): boolean {
+  const { parent } = patternRootOf(decl);
+  return ts.isVariableDeclarationList(parent) && isVarDeclarationList(parent);
+}
+
 /** A declaration whose storage a capture can move into an environment. Anything else — a class, an
  * import, a property — is either not a binding or not yet in the subset, and is left alone. */
 function isCapturableDeclaration(decl: ts.Declaration): boolean {
-  return ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isFunctionDeclaration(decl);
+  return (
+    ts.isVariableDeclaration(decl) ||
+    ts.isParameter(decl) ||
+    ts.isBindingElement(decl) ||
+    ts.isFunctionDeclaration(decl)
+  );
 }
 
-/** The binding name a capturable declaration introduces, or undefined when it is destructured
- * (which the gate rejects before this runs). */
+/** The binding name a capturable declaration introduces, or undefined when it is a pattern, whose
+ * elements declare the names. */
 function declarationName(decl: ts.Declaration): string | undefined {
   if (ts.isFunctionDeclaration(decl)) {
     return decl.name?.text;
   }
-  if (ts.isVariableDeclaration(decl) || ts.isParameter(decl)) {
+  if (ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isBindingElement(decl)) {
     return ts.isIdentifier(decl.name) ? decl.name.text : undefined;
   }
   return undefined;
@@ -193,21 +227,23 @@ function declarationName(decl: ts.Declaration): string | undefined {
  *
  * The globals array gives a name one slot for the life of the program, which is exactly right for
  * a module-level binding — every function can reach it and there is only ever one of it. A
- * `let`/`const` declared inside a loop breaks that assumption: JavaScript gives each iteration its
- * own binding, so three closures made in three iterations must see three values. One global slot
- * holds the last one, and every closure reads it (`0 10 20` printed as `20 20 20`). Those bindings
- * therefore move into a module environment, where the loop's existing per-iteration clone/commit
+ * `let`/`const` or a `catch` variable declared inside a loop breaks that assumption: JavaScript
+ * gives each iteration its own binding, so three closures made in three iterations must see three
+ * values. One global slot holds the last one, and every closure reads it (`0 10 20` printed as
+ * `20 20 20`). Those bindings therefore move into a module environment, where the loop's existing per-iteration clone/commit
  * (docs/VALUE.md §4.3) gives each iteration its own copy — the same machinery, and the same
  * layout rules, a function scope has always used.
  *
  * `var` is excluded because it is function-scoped even when spelled inside a loop: one binding
  * shared by every iteration IS its semantics, and the globals array already implements that. */
 function isPerIterationBinding(decl: ts.Declaration): boolean {
-  if (!ts.isVariableDeclaration(decl) || !ts.isVariableDeclarationList(decl.parent)) {
-    return false;
-  }
-  const blockScoped = (decl.parent.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const)) !== 0;
-  return blockScoped && loopScopeOf(decl) !== undefined;
+  const root = patternRootOf(decl);
+  return (
+    ts.isVariableDeclaration(root) &&
+    (ts.isVariableDeclarationList(root.parent) || ts.isCatchClause(root.parent)) &&
+    !isVarBinding(root) &&
+    loopScopeOf(root) !== undefined
+  );
 }
 
 /** The loop that gives `decl` a fresh binding each iteration, searched no further out than the
@@ -328,7 +364,7 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
       if (isClassAliasUse(node, checker)) {
         return;
       }
-      const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
+      const decl = referencedDeclaration(node, checker);
       if (decl !== undefined && isCapturableDeclaration(decl) && !isDeclarationNameOf(node, decl)) {
         reference(node, decl, false);
       }

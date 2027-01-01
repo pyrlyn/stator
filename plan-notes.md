@@ -15549,3 +15549,28 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 440. Closures capture destructured and `catch` bindings (#385) (2027-01-01)
+
+Capture analysis knew two kinds of variables, a plain `let`/`const` and a plain parameter. Entry 193
+gave a top-level loop body its own copy of those per iteration. A name in a pattern was missed:
+
+```
+const fns = [];
+for (const [a, b] of [[1, 1], [6, 6], [11, 12]]) fns.push(() => a + b);
+fns.map((f) => f());      stator: 23 23 23      node: 2 12 23
+```
+
+Inside a function the same closure was `STA4072`, because nothing moved the name into the
+environment. So was `const a = 1; return () => ({ a })`, where the checker's symbol for `a` is the
+property and not the variable. A top-level `catch (e)` in a loop shared one `e`, and one that shadows
+an outer name lost its rename in a closure.
+
+**Decision.** A `BindingElement` is a capturable declaration and lives as long as the variable or
+parameter its pattern belongs to (`patternRootOf`). `referencedDeclaration` answers which variable an
+identifier means, shorthand included, for both the analysis and the loop rule. Names of a pattern
+record their HIR name before the pattern is lowered, as plain names do. The environment layout, the
+loop clone and the code generator are unchanged. The Zig compiler mirrors it.
+
+**Left as it is.** An array rest over an untyped value (`function f([a, ...rest])`) is still the
+internal error `STA4082`, with or without a closure.

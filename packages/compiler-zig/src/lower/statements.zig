@@ -127,7 +127,7 @@ fn lowerTry(l: *Lower, node: *Node, try_node: *Node, catch_clause: ?*Node, final
         if (declared) |name| {
             if (name.data == .identifier) {
                 catch_binding = scope.declare(name.data.identifier, c.hUnknown(false));
-                l.setHirName(name, catch_binding.?);
+                l.setHirName(clause.decl.?, catch_binding.?);
             } else {
                 catch_binding = CATCH_VALUE;
                 scope.set(CATCH_VALUE, c.hUnknown(false));
