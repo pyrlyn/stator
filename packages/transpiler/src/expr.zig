@@ -3742,6 +3742,34 @@ fn inferFromSite(c: *Checker, n: *Node, t: *Type) void {
     relate.inferTypes(c, ctx, t, rawContext(c, n) orelse return, 0);
 }
 
+/// tsc merges the declarations of a repeated name, and the first one answers for all of them.
+fn noteWritten(c: *Checker, written: *std.StringHashMapUnmanaged(*Node), name: []const u8, member: *Node) void {
+    // Symbols are told apart by name only, which is too little to be sure of a clash.
+    if (std.mem.startsWith(u8, name, "__@")) return;
+    const gop = written.getOrPut(c.a, name) catch oom();
+    if (!gop.found_existing) gop.value_ptr.* = member;
+}
+
+/// tsc's `checkSpreadPropOverrides`: a property the spread is sure to replace was written in vain.
+fn reportOverwritten(c: *Checker, written: *const std.StringHashMapUnmanaged(*Node), spread: *Type) void {
+    for (d.propsOf(c, d.getApparent(c, spread))) |p| {
+        const member = written.get(p.name) orelse continue;
+        if (!alwaysHolds(c, spread, p.name)) continue;
+        err(c, member, 2783, c.fmt("'{s}' is specified more than once, so this usage will be overwritten.", .{p.name}));
+    }
+}
+
+fn alwaysHolds(c: *Checker, t0: *Type, name: []const u8) bool {
+    const t = d.getApparent(c, t0);
+    if (t.data == .union_) {
+        for (t.data.union_) |m| if (!alwaysHolds(c, m, name)) return false;
+        return true;
+    }
+    if (t.data != .obj and t.data != .inter) return false;
+    const p = d.getProp(c, t, name) orelse return false;
+    return !p.optional;
+}
+
 fn checkObjectLit(c: *Checker, n: *Node) *Type {
     const items = n.data.object_lit.props;
     const is_const = isConstContext(c, n);
@@ -3757,6 +3785,8 @@ fn checkObjectLit(c: *Checker, n: *Node) *Type {
     var run_start: usize = 0;
     var computed: std.ArrayList(ComputedKey) = .empty;
     var split: ?SplitSpread = null;
+    // Every name written out so far, by the member that holds it, for what a later spread replaces.
+    var written: std.StringHashMapUnmanaged(*Node) = .empty;
     for (items, 0..) |p, i| {
         switch (p.data) {
             .property_assign => |x| {
@@ -3773,6 +3803,7 @@ fn checkObjectLit(c: *Checker, n: *Node) *Type {
                     } else open = true;
                     continue;
                 };
+                noteWritten(c, &written, name, p);
                 if (v.vars) vars = true;
                 if (isPending(c, v)) pending = true;
                 const defaulted = x.value.data == .binary and x.value.data.binary.op == .assign and isDestructuringTarget(n);
@@ -3783,6 +3814,7 @@ fn checkObjectLit(c: *Checker, n: *Node) *Type {
                 if (x.name.data != .identifier) continue;
                 const v = mutableLocation(c, x.name, checkIdentifier(c, x.name));
                 const name = x.name.data.identifier;
+                noteWritten(c, &written, name, p);
                 if (v.vars) vars = true;
                 const defaulted = x.init != null and isDestructuringTarget(n);
                 m.props.put(c.a, name, c.create(Prop, .{ .name = name, .ty = v, .readonly = is_const, .decl = p, .optional = defaulted })) catch oom();
@@ -3794,6 +3826,7 @@ fn checkObjectLit(c: *Checker, n: *Node) *Type {
                     spreads_any = true;
                     continue;
                 }
+                if (c.strict_null and written.count() > 0) reportOverwritten(c, &written, s);
                 closeRun(c, m, items[run_start..i], computed.items, is_const, has_spread);
                 run_start = i + 1;
                 computed.clearRetainingCapacity();
@@ -3848,6 +3881,7 @@ fn checkObjectLit(c: *Checker, n: *Node) *Type {
                     if (p.symbol()) |s| m.props.put(c.a, name, c.create(Prop, .{ .name = name, .sym = s, .readonly = f.kind == .getter and s.flags & F.setter == 0, .decl = p })) catch oom();
                     continue;
                 }
+                noteWritten(c, &written, name, p);
                 const v = checkFunctionExpr(c, p);
                 inferFromSite(c, p, v);
                 if (v.vars) vars = true;

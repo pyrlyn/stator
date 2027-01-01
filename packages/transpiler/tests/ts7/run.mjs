@@ -49,7 +49,7 @@ if (!existsSync(path.join(upstream, 'baselines.txt'))) {
 const optionNames = new Map([
     'allowArbitraryExtensions', 'allowImportingTsExtensions', 'allowJs', 'allowSyntheticDefaultImports', 'allowUmdGlobalAccess',
     'allowUnreachableCode', 'allowUnusedLabels', 'alwaysStrict', 'baseUrl', 'checkJs', 'customConditions', 'emitDecoratorMetadata',
-    'esModuleInterop', 'exactOptionalPropertyTypes', 'experimentalDecorators', 'forceConsistentCasingInFileNames', 'ignoreDeprecations',
+    'erasableSyntaxOnly', 'esModuleInterop', 'exactOptionalPropertyTypes', 'experimentalDecorators', 'forceConsistentCasingInFileNames', 'ignoreDeprecations',
     'importHelpers', 'isolatedDeclarations', 'isolatedModules', 'jsx', 'jsxFactory', 'jsxFragmentFactory', 'jsxImportSource', 'lib',
     'libReplacement', 'module', 'moduleDetection', 'moduleResolution', 'noCheck', 'noFallthroughCasesInSwitch', 'noImplicitAny',
     'noImplicitOverride', 'noImplicitReturns', 'noImplicitThis', 'noLib', 'noPropertyAccessFromIndexSignature', 'noResolve',

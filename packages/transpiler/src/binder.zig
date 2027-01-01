@@ -1579,6 +1579,8 @@ pub const Binder = struct {
             b.flow = b.finish(entry);
             b.bindList(stmts);
             fall = b.flow;
+            // Where a clause hands over to the next one, for `noFallthroughCasesInSwitch`.
+            if (stmts.len > 0 and i + 1 < clauses.len and fall != b.unreachable_flow) c.setFlow(b.a, fall);
         }
         b.addAnte(post, fall);
         if (!has_default) {

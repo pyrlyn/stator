@@ -57,6 +57,7 @@ pub const Options = struct {
     checkJs: ?bool = null,
     noCheck: ?bool = null,
     allowUnreachableCode: ?bool = null,
+    erasableSyntaxOnly: ?bool = null,
     preserveConstEnums: ?bool = null,
     isolatedModules: ?bool = null,
     useDefineForClassFields: ?bool = null,

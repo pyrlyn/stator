@@ -1741,6 +1741,7 @@ compiler/dottedSymbolResolution1
 compiler/doubleMixinConditionalTypeBaseClassWorks
 compiler/doubleUnderStringLiteralAssignability
 compiler/doubleUnderscoreEnumEmit
+compiler/doubleUnderscoreExportStarConflict
 compiler/doubleUnderscoreLabels
 compiler/doubleUnderscoreMappedTypes
 compiler/doubleUnderscoreReactNamespace
@@ -1789,6 +1790,9 @@ compiler/duplicateLocalVariable1
 compiler/duplicateLocalVariable2
 compiler/duplicateLocalVariable3
 compiler/duplicateLocalVariable4
+compiler/duplicateObjectLiteralProperty_computedName1
+compiler/duplicateObjectLiteralProperty_computedName2
+compiler/duplicateObjectLiteralProperty_computedName3
 compiler/duplicateObjectLiteralProperty_computedNameNegative1
 compiler/duplicateOverloadInTypeAugmentation1
 compiler/duplicatePackage
@@ -1799,6 +1803,7 @@ compiler/duplicatePackage_relativeImportWithinPackage
 compiler/duplicatePackage_relativeImportWithinPackage_scoped
 compiler/duplicatePackage_subModule
 compiler/duplicatePackage_withErrors
+compiler/duplicatePropertiesInStrictMode
 compiler/duplicateVarAndImport
 compiler/duplicateVariableDeclaration1
 compiler/duplicateVariablesByScope
@@ -1924,6 +1929,8 @@ compiler/enumWithQuotedElementName2
 compiler/enumWithUnicodeEscape1
 compiler/enumWithoutInitializerAfterComputedMember
 compiler/enumsWithMultipleDeclarations3
+compiler/erasableSyntaxOnly
+compiler/erasableSyntaxOnly2
 compiler/errorCause(target=es2022)
 compiler/errorCause(target=esnext)
 compiler/errorConstructorSubtypes
@@ -1994,6 +2001,7 @@ compiler/es5ModuleWithoutModuleGenTarget(target=es2015)
 compiler/es5SetterparameterDestructuringNotElided(target=es2015)
 compiler/es5andes6module(target=es2015)
 compiler/es6ClassSuperCodegenBug
+compiler/es6ClassTest
 compiler/es6ClassTest2
 compiler/es6ClassTest3
 compiler/es6ClassTest4
@@ -2261,6 +2269,7 @@ compiler/fakeInfinity1
 compiler/fakeInfinity2
 compiler/fakeInfinity3
 compiler/fallFromLastCase1
+compiler/fallFromLastCase2
 compiler/fatArrowSelf
 compiler/fatArrowfunctionAsType
 compiler/fatarrowfunctions
@@ -2269,6 +2278,7 @@ compiler/fatarrowfunctionsInFunctions
 compiler/fatarrowfunctionsOptionalArgs
 compiler/fatarrowfunctionsOptionalArgsErrors2
 compiler/fatarrowfunctionsOptionalArgsErrors3
+compiler/fatarrowfunctionsOptionalArgsErrors4
 compiler/fetchContextualRequestUrl
 compiler/fetchOverloadCallableCopy
 compiler/fetchReplacementInputCompatibility
@@ -3173,6 +3183,7 @@ compiler/jsEmitIntersectionProperty
 compiler/jsEnumFunctionLocalNoCrash
 compiler/jsEnumTagOnObjectFrozen
 compiler/jsExpandoAssignmentElementAccess
+compiler/jsExpandoObjectDefineProperty
 compiler/jsFileAlternativeUseOfOverloadTag
 compiler/jsFileClassPropertyInitalizationInObjectLiteral
 compiler/jsFileClassPropertyType
@@ -3345,6 +3356,7 @@ compiler/lambdaPropSelf
 compiler/largeDiscriminantUnionArrayPredicate
 compiler/largeStringLiteralUnionSuggestion
 compiler/largeTupleTypes
+compiler/lastPropertyInLiteralWins
 compiler/lateBoundAssignmentCandidateJS1
 compiler/lateBoundAssignmentCandidateJS2
 compiler/lateBoundAssignmentCandidateJS3
@@ -3456,6 +3468,7 @@ compiler/maxNodeModuleJsDepthDefaultsToZero
 compiler/maximum10SpellingSuggestions
 compiler/memberAccessMustUseModuleInstances
 compiler/memberAccessOnConstructorType
+compiler/memberOverride
 compiler/memberScope
 compiler/memberVariableDeclarations1
 compiler/mergeMultipleInterfacesReexported
@@ -3639,8 +3652,10 @@ compiler/moduleResolutionWithModule(module=nodenext,moduleresolution=node16)
 compiler/moduleResolutionWithModule(module=nodenext,moduleresolution=nodenext)
 compiler/moduleResolutionWithRequire
 compiler/moduleResolutionWithRequireAndImport
+compiler/moduleResolutionWithSymlinks
 compiler/moduleResolutionWithSymlinks_notInNodeModules
 compiler/moduleResolutionWithSymlinks_referenceTypes
+compiler/moduleResolutionWithSymlinks_withOutDir
 compiler/moduleResolution_automaticTypeDirectiveNames
 compiler/moduleResolution_explicitNodeModulesImport_implicitAny
 compiler/moduleResolution_noLeadingDot
@@ -3887,6 +3902,7 @@ compiler/noObjectKeysToKeyofT
 compiler/noParameterReassignmentIIFEAnnotated
 compiler/noParameterReassignmentJSIIFE
 compiler/noReachabilityErrorsOnEmptyStatement
+compiler/noRepeatedPropertyNames
 compiler/noSelfOnVars
 compiler/noSubstitutionTemplateStringLiteralTypes
 compiler/noSubtypeReduction
@@ -4039,6 +4055,7 @@ compiler/omitTypeTestErrors01
 compiler/omitTypeTests01
 compiler/operatorAddNullUndefined
 compiler/optionalAccessorsInInterface1
+compiler/optionalArgsWithDefaultValues
 compiler/optionalChainingArrowFunctionCommentEs2018
 compiler/optionalConstructorArgInSuper
 compiler/optionalFunctionArgAssignability
@@ -4312,6 +4329,7 @@ compiler/reachabilityChecks10_promoted
 compiler/reachabilityChecks11
 compiler/reachabilityChecks11_promoted
 compiler/reachabilityChecks2
+compiler/reachabilityChecks4
 compiler/reachabilityChecks8
 compiler/reachabilityChecks9
 compiler/reachabilityChecks9_promoted
@@ -4707,6 +4725,7 @@ compiler/spreadOfParamsFromGeneratorMakesRequiredParams
 compiler/spreadParameterTupleType
 compiler/spreadTupleAccessedByTypeParameter
 compiler/spreadTypeRemovesReadonly
+compiler/spreadUnionPropOverride
 compiler/spuriousCircularityOnTypeImport
 compiler/stableTypeMapperOrdering
 compiler/stableTypeOrdering(stabletypeordering=false)
@@ -4874,6 +4893,7 @@ compiler/targetTypeCalls
 compiler/targetTypeCastTest
 compiler/targetTypeObjectLiteral
 compiler/targetTypeObjectLiteralToAny
+compiler/targetTypeTest1
 compiler/targetTypeTest2
 compiler/targetTypeTest3
 compiler/targetTypeVoidFunc
@@ -6074,6 +6094,7 @@ conformance/callSignatureAssignabilityInInheritance3
 conformance/callSignatureAssignabilityInInheritance4
 conformance/callSignatureAssignabilityInInheritance5
 conformance/callSignatureAssignabilityInInheritance6
+conformance/callSignatureWithOptionalParameterAndInitializer
 conformance/callSignatureWithoutAnnotationsOrBody
 conformance/callSignatureWithoutReturnTypeAnnotationInference
 conformance/callSignaturesThatDifferOnlyByReturnType
@@ -6100,6 +6121,7 @@ conformance/callbackTag3
 conformance/callbackTag4
 conformance/callbackTagNamespace
 conformance/callbackTagNestedParameter
+conformance/checkJsdocOptionalParamOrder
 conformance/checkJsdocParamOnVariableDeclaredFunctionExpression
 conformance/checkJsdocParamTag1
 conformance/checkJsdocReturnTag1
@@ -7138,6 +7160,7 @@ conformance/exportNonInitializedVariablesInIfThenStatementNoCrash1(module=esnext
 conformance/exportNonVisibleType
 conformance/exportPropertyAssignmentNameResolution
 conformance/exportSpellingSuggestion
+conformance/exportStar(target=es2015)
 conformance/exportedAliasedEnumTag
 conformance/exportedEnumTypeAndValue
 conformance/exportsAndImports1
@@ -8745,6 +8768,8 @@ conformance/parserParameterList14
 conformance/parserParameterList15
 conformance/parserParameterList16
 conformance/parserParameterList17
+conformance/parserParameterList2
+conformance/parserParameterList3
 conformance/parserParameterList4
 conformance/parserParameterList5
 conformance/parserParameterList6
@@ -9169,10 +9194,14 @@ conformance/specializedSignatureIsSubtypeOfNonSpecializedSignature
 conformance/specializedSignatureWithOptional
 conformance/spellingUncheckedJS
 conformance/spreadContextualTypedBindingPattern
+conformance/spreadDuplicate
+conformance/spreadDuplicateExact
 conformance/spreadExcessProperty
 conformance/spreadMethods
 conformance/spreadNonObject1
 conformance/spreadNonPrimitive
+conformance/spreadOverwritesProperty
+conformance/spreadOverwritesPropertyStrict
 conformance/spreadTypeVariable
 conformance/spreadUnion
 conformance/spreadUnion2
@@ -9356,6 +9385,7 @@ conformance/symbolProperty29
 conformance/symbolProperty3
 conformance/symbolProperty31
 conformance/symbolProperty33
+conformance/symbolProperty36
 conformance/symbolProperty38
 conformance/symbolProperty4
 conformance/symbolProperty40
@@ -9794,6 +9824,7 @@ conformance/typeFromPropertyAssignment9
 conformance/typeFromPropertyAssignment9_1
 conformance/typeFromPropertyAssignmentOutOfOrder(target=es2015)
 conformance/typeFromPropertyAssignmentWithExport
+conformance/typeFromPrototypeAssignment4
 conformance/typeGuardEnums
 conformance/typeGuardFunction
 conformance/typeGuardFunctionGenerics
