@@ -18,6 +18,22 @@ try {
 } catch (e) {
   console.log(e.code, e.syscall, e.errno !== undefined);
 }
-fs.unlinkSync(file);
+// The members that change a tree (the whole set is in ts/node_fs_change.ts), untyped.
+fs.appendFileSync(file, '\ndelta');
+fs.renameSync(file, `${dir}/moved.txt`);
+fs.chmodSync(`${dir}/moved.txt`, '600');
+const bytes = new Uint8Array(5);
+const fd = fs.openSync(`${dir}/moved.txt`);
+console.log(fs.readSync(fd, bytes, { position: 17 }), bytes, fs.constants.R_OK);
+fs.closeSync(fd);
+try {
+  fs.renameSync(file, `${dir}/moved.txt`);
+} catch (e) {
+  console.log(e.code, e.syscall, e.path === file, e.dest === `${dir}/moved.txt`);
+}
+fs.rmSync(`${dir}/moved.txt`);
 rmdirSync(dir);
+console.log(existsSync(dir));
+fs.mkdirSync(`${dir}/deep/er`, { recursive: true });
+fs.rmSync(dir, { recursive: true });
 console.log(existsSync(dir));

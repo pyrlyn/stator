@@ -3,10 +3,21 @@ import { submit } from './internal/thread.ts';
 // operations to reusable OS workers so the main microtask drain stays responsive.
 
 import { jsrtStdResult, type CString } from './native/core.js';
+// Two lists: the calls that change a tree, and the calls that read one or move bytes.
+import {
+  jsrtStdFsAccess,
+  jsrtStdFsChmod,
+  jsrtStdFsMkdir,
+  jsrtStdFsRename,
+  jsrtStdFsRmdir,
+  jsrtStdFsSymlink,
+  jsrtStdFsUnlink,
+  jsrtStdFsUtimes,
+} from './native/fs.js';
 import {
   jsrtStdFsClose,
   jsrtStdFsExists,
-  jsrtStdFsMkdir,
+  jsrtStdFsLstat,
   jsrtStdFsOpen,
   jsrtStdFsRead,
   jsrtStdFsReadBytes,
@@ -16,13 +27,10 @@ import {
   jsrtStdFsReaddirName,
   jsrtStdFsReadText,
   jsrtStdFsRealpath,
-  jsrtStdFsRmdir,
   jsrtStdFsStat,
   jsrtStdFsStatKind,
   jsrtStdFsStatMtimeMs,
   jsrtStdFsStatSize,
-  jsrtStdFsUnlink,
-  jsrtStdFsUtimes,
   jsrtStdFsWrite,
   jsrtStdFsWriteText,
 } from './native/fs.js';
@@ -30,13 +38,16 @@ import { __stdError, __stdFailure, __stdQuote } from './internal/error.ts';
 import { __stdReadAnswer, __stdReadView } from './internal/read.ts';
 import { __stdStrings } from './internal/strings.ts';
 
-/** What `stat` reports about a path (symlinks followed). A class rather than an interface: a
- * class instance has a fixed layout and compiles static, where an object literal typed by an
- * interface is a dynamic object (docs/SUBSET.md). Programs get one from `stat`, never `new`. */
+/** What `stat` (symbolic links followed) and `lstat` (not followed) report about a path. A class
+ * rather than an interface: a class instance has a fixed layout and compiles static, where an
+ * object literal typed by an interface is a dynamic object (docs/SUBSET.md). Programs get one
+ * from `stat` or `lstat`, never `new`. */
 export class Stat {
   readonly size: number;
   readonly isFile: boolean;
   readonly isDirectory: boolean;
+  /** True only for an answer of `lstat`. */
+  readonly isSymbolicLink: boolean;
   /** Last modification, whole milliseconds since the Unix epoch. */
   readonly mtimeMs: number;
 
@@ -44,6 +55,7 @@ export class Stat {
     this.size = size;
     this.isFile = kind === 1;
     this.isDirectory = kind === 2;
+    this.isSymbolicLink = kind === 3;
     this.mtimeMs = mtimeMs;
   }
 }
@@ -79,6 +91,19 @@ export function stat(path: string): Stat {
   if (jsrtStdFsStat(__stdFsArg('stat', path, path)) !== 0) {
     throw __stdFailure('std/fs.stat', __stdQuote(path));
   }
+  return __stdStat();
+}
+
+/** `stat` of the path itself: a symbolic link is described, not followed. */
+export function lstat(path: string): Stat {
+  if (jsrtStdFsLstat(__stdFsArg('lstat', path, path)) !== 0) {
+    throw __stdFailure('std/fs.lstat', __stdQuote(path));
+  }
+  return __stdStat();
+}
+
+/** The fields the last successful `stat` or `lstat` of this thread parked. */
+function __stdStat(): Stat {
   return new Stat(jsrtStdFsStatSize(), jsrtStdFsStatKind(), jsrtStdFsStatMtimeMs());
 }
 
@@ -100,6 +125,37 @@ export function unlink(path: string): void {
 export function rmdir(path: string): void {
   if (jsrtStdFsRmdir(__stdFsArg('rmdir', path, path)) !== 0) {
     throw __stdFailure('std/fs.rmdir', __stdQuote(path));
+  }
+}
+
+/** Moves `from` to `to`, replacing a file already there. */
+export function rename(from: string, to: string): void {
+  if (jsrtStdFsRename(__stdFsArg('rename', from, from), __stdFsArg('rename', from, to)) !== 0) {
+    throw __stdFailure('std/fs.rename', __stdQuote(from));
+  }
+}
+
+/** Makes `path` a symbolic link to `target`, which need not exist. */
+export function symlink(target: string, path: string): void {
+  if (
+    jsrtStdFsSymlink(__stdFsArg('symlink', path, target), __stdFsArg('symlink', path, path)) !== 0
+  ) {
+    throw __stdFailure('std/fs.symlink', __stdQuote(path));
+  }
+}
+
+/** Sets the permission bits (`0o7777` at most, else EINVAL), symbolic links followed. */
+export function chmod(path: string, mode: number): void {
+  if (jsrtStdFsChmod(__stdFsArg('chmod', path, path), mode) !== 0) {
+    throw __stdFailure('std/fs.chmod', __stdQuote(path));
+  }
+}
+
+/** Returns when the process may use `path` as `mode` asks: 0 that it exists, 4 read, 2 write,
+ * 1 execute, or a sum of them. Otherwise throws the reason. */
+export function access(path: string, mode: number = 0): void {
+  if (jsrtStdFsAccess(__stdFsArg('access', path, path), mode) !== 0) {
+    throw __stdFailure('std/fs.access', __stdQuote(path));
   }
 }
 

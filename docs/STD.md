@@ -83,11 +83,12 @@ errno (`failErrno`), and once listed a code is never renamed:
 | `ENOMEM` | out of memory or system resources (`OutOfMemory`, `SystemResources`) |
 | `EINVAL` | an invalid argument: a bad path, an empty or `=`-holding variable name, an exit code outside `0..255`, a sleep outside `0..2^31-1` ms (`BadPathName`, or checked before the call) |
 | `EFBIG` | the file is too large (`FileTooBig`, `StreamTooLong`) |
+| `EXDEV` | the two paths are on different file systems (`rename`) |
 | `EBADF` | the descriptor names no open file, or is not an integer in `0..2^31-1` (`std/fs` descriptor calls, `std/io`) |
 | `ENOTTY` | the descriptor is not a terminal (`std/io.terminalSize`) |
 | `EAGAIN` | a non-blocking descriptor has nothing to give or no room to take (`std/io`) |
 | `EPIPE` | the reading end of the pipe is closed (`std/io` writes) |
-| `EPERM` | a synchronization operation requires the mutex owner or the main thread |
+| `EPERM` | a synchronization operation requires the mutex owner or the main thread; a path this user may not change (`std/fs` `rename`, `symlink`, `chmod`, `access`, `utimes`; elsewhere that reads as `EACCES`) |
 | `EDEADLK` | recursive lock of a non-recursive mutex |
 | `EIO` | any other failure — never a guess at a closer code |
 
@@ -109,7 +110,7 @@ differ, `std` answers one way and says so (§5).
 | `std/env` | `has(name): boolean`, `get(name): string \| undefined`, `set(name, value)`, `unset(name)`, `cwd(): string`, `names(): string[]` | `setenv`/`unsetenv` semantics: an empty name or one containing `=` is `EINVAL`; unsetting an unset name succeeds. `names` walks libc `environ` (names only — a value may be a secret). `args` moved to T11.3 as `std/process.argv` (plan-notes 294) |
 | `std/process` | `argv(): string[]`, `execPath()`, `platform()`, `arch()`, `pid()`, `ppid()`, `hrtimeNs()`, `memoryUsage(): MemoryUsage`, `exitCode()`, `setExitCode(code)`, `exit(code)`, `abort()` | `exit` takes an integer `0..255` (else `EINVAL`, and nothing exits) and runs libc `exit`, so buffered output is flushed. `abort` raises `SIGABRT`. No signals yet (see below) |
 | `std/path` | `isAbsolute`, `basename`, `dirname`, `join(a, b)` | pure TypeScript, no backing (see below) |
-| `std/fs` | `readText(path)`, `writeText(path, text)`, `readBytes(path): Uint8Array`, `stat(path): Stat`, `exists(path)`, `realpath(path)`, `utimes(path, atimeMs, mtimeMs)`, `readdir(path): string[]`, `mkdir(path)`, `unlink(path)`, `rmdir(path)`; on descriptors `open(path, flags)`, `read(fd, length, position)`, `write(fd, data, position)`, `close(fd)` | sync (see below); the `…Async` Promise twins offload to workers (§2) |
+| `std/fs` | `readText(path)`, `writeText(path, text)`, `readBytes(path): Uint8Array`, `stat(path): Stat`, `lstat(path): Stat`, `exists(path)`, `access(path, mode)`, `chmod(path, mode)`, `rename(from, to)`, `symlink(target, path)`, `realpath(path)`, `utimes(path, atimeMs, mtimeMs)`, `readdir(path): string[]`, `mkdir(path)`, `unlink(path)`, `rmdir(path)`; on descriptors `open(path, flags)`, `read(fd, length, position)`, `write(fd, data, position)`, `close(fd)` | sync (see below); the `…Async` Promise twins offload to workers (§2) |
 | `std/time` | `nowMs(): number`, `sleepMs(ms)` | `nowMs` is whole milliseconds since the Unix epoch (`Date.now()`); `sleepMs` blocks the calling thread on the monotonic clock, fractions truncated |
 | `std/os` | `platform()`, `arch()`, `kernelName()`, `release()`, `kernelVersion()`, `machine()`, `hostname()`, `homedir()`, `tmpdir()`, `cpuCount()`, `totalMemory()`, `eol` | the pinned Node's `node:os` answers (see below) |
 | `std/io` | `stdin`/`stdout`/`stderr` (`0`/`1`/`2`), `write(fd, text)`, `writeBytes(fd, bytes)`, `read(fd, max): Uint8Array`, `isatty(fd)`, `terminalSize(fd): TerminalSize` | raw descriptors through libc (see below) |
@@ -131,7 +132,8 @@ answers `false`), never cut at the NUL: the cut would name another file, so
 `unlink('a.txt\0.tmp')` must not remove `a.txt`. Node refuses the same arguments. Text is UTF-8 both ways: an invalid byte sequence read back
 becomes U+FFFD, and a NUL byte ends the text, because text crosses the C-string boundary
 (docs/FFI.md §3); `readBytes` carries every byte. `stat` follows symbolic links and
-answers a `Stat` with `size`, `isFile`, `isDirectory` and `mtimeMs` (whole milliseconds).
+answers a `Stat` with `size`, `isFile`, `isDirectory`, `isSymbolicLink` and `mtimeMs` (whole
+milliseconds); `lstat` describes a link itself, the only answer whose `isSymbolicLink` is true.
 `Stat` is a class rather than an interface because a class instance has a fixed layout and
 compiles static (an interface-typed object literal is a dynamic object); programs get one from
 `stat`, never from `new`. `mkdir` creates one directory (its parent must exist), `rmdir`
@@ -143,6 +145,12 @@ a test that creates files has to remove them. `exists` follows symbolic links an
 `realpath(3)`; the path must exist. `utimes` takes milliseconds since the Unix epoch (Node's
 `utimesSync` takes seconds), and a time outside a `Date`'s range is `EINVAL`. `readdir` answers
 the entry names without `.` and `..`, in byte order, as libuv sorts them for Node.
+
+`rename` replaces a file already at `to`; between two file systems it is `EXDEV`. `symlink` stores
+`target` as written, and nothing has to exist there. `chmod` takes the permission bits, at most
+`0o7777`, and `access` a sum of 4 (read), 2 (write) and 1 (execute), or 0 for "exists"; both follow
+symbolic links, and any other number is `EINVAL`. These four and `utimes` keep `EPERM` apart from
+`EACCES`, as Node does.
 
 **`std/fs` descriptors.** `open` answers a descriptor the program owns until it calls `close`:
 nothing closes one for it, and closing one twice is `EBADF` (§9.3). `flags` is one of Node's

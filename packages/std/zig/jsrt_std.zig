@@ -120,6 +120,7 @@ pub fn failErrno(err: std.c.E) f64 {
         .NOMEM => "ENOMEM",
         .INVAL => "EINVAL",
         .FBIG => "EFBIG",
+        .XDEV => "EXDEV",
         else => "EIO",
     });
 }

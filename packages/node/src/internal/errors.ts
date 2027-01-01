@@ -20,3 +20,17 @@ export class NodeError {
     return `${this.name} [${this.code}]: ${this.message}`;
   }
 }
+
+/** Node's `ERR_OUT_OF_RANGE` for the argument `name`, whose value `received` spells. */
+export function outOfRange(name: string, range: string, received: string): NodeError {
+  return new NodeError(
+    'RangeError',
+    'ERR_OUT_OF_RANGE',
+    `The value of "${name}" is out of range. It must be ${range}. Received ${received}`,
+  );
+}
+
+/** `Number.isInteger`, which is not-yet in Stator's subset. */
+export function isInteger(value: number): boolean {
+  return Math.abs(value) !== Infinity && Math.trunc(value) === value;
+}

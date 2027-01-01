@@ -15,7 +15,7 @@
 //   numeric accessors, `Blob`, `File`, …) has not landed.
 
 import { decodeBytes, encodeText, normalizeEncoding } from './encoding.ts';
-import { NodeError } from './errors.ts';
+import { isInteger, NodeError, outOfRange } from './errors.ts';
 
 /** Node's `ERR_UNKNOWN_ENCODING`, which `Buffer` throws where `fs` throws `ERR_INVALID_ARG_VALUE`. */
 function unknownEncoding(encoding: string): NodeError {
@@ -34,24 +34,15 @@ function withSeparators(value: string): string {
   return `${value.slice(0, i)}${out}`;
 }
 
-/** `Number.isInteger`, which is not-yet in Stator's subset. */
-function isInteger(value: number): boolean {
-  return Math.abs(value) !== Infinity && Math.trunc(value) === value;
-}
-
 /** `value` when it is an integer in `0..2^53-1`; otherwise Node's `ERR_OUT_OF_RANGE` for `name`. */
-function checkedInteger(value: number, name: string): number {
+export function checkedInteger(value: number, name: string): number {
   if (isInteger(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER) {
     return value;
   }
   const range = isInteger(value) ? `>= 0 && <= ${Number.MAX_SAFE_INTEGER}` : 'an integer';
   const received =
     isInteger(value) && Math.abs(value) > 2 ** 32 ? withSeparators(`${value}`) : `${value}`;
-  throw new NodeError(
-    'RangeError',
-    'ERR_OUT_OF_RANGE',
-    `The value of "${name}" is out of range. It must be ${range}. Received ${received}`,
-  );
+  throw outOfRange(name, range, received);
 }
 
 /** A relative offset into `length` bytes, as Node's `adjustOffset` reads one: negative counts from
