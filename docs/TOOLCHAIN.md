@@ -71,21 +71,25 @@ CI runs Linux (x64 `ubuntu-26.04`, arm64 `ubuntu-24.04-arm`), macOS (arm64, `mac
 ## Install surfaces (not registry-published)
 
 Build the host archives with `pnpm run runtime`, then run `pnpm run test:pack`.
-The smoke test builds the compiler and stages a host-specific npm package in a temporary
-directory. The staged manifest points `statorc/api` at `dist/api.js`. The workspace keeps
-its source export and the installed tarball is used unchanged. Packing the bare workspace
-directory omits the staged assets.
+The smoke test builds the compiler, stages host-specific npm packages for `statorc` and
+`vite-stator` in a temporary directory and installs both tarballs, with the pinned Vite, in a
+project outside the workspace. Only the staged manifests point at compiled JS and declarations. The
+workspace keeps its source exports and the installed tarballs are used unchanged. Packing a bare
+workspace directory does not give a working package: `statorc` lacks the staged assets, and
+`vite-stator` exports TypeScript, which Node refuses to load below `node_modules`.
 
 | Surface | Artifact and proof |
 | --- | --- |
-| AOT CLI and API | The tarball contains compiled JS, the runtime, std, node wrappers and `engine/build/lib/libjsrt_interp.a`. The external install uses the pinned Node and host clang. Its local CLI builds strict TS. The installed API links JS requiring the interpreter and mixed JS/TS. The executables run outside the workspace, with stdout and stderr checked against Node. A bad mixed boundary must abort with STA2001. |
-| TS→JS compiler | `zig build` in `packages/transpiler` builds `zig-out/bin/stator-transpiler`. Frontend typecheck exercises this local build. |
-| Engine | `pnpm run runtime` builds the interpreter archive. Build the standalone CLI separately with `zig build cli` in `packages/engine`. |
+| AOT CLI and API | The `statorc` tarball contains compiled JS, declarations, the runtime, std, node wrappers and `engine/build/lib/libjsrt_interp.a`. The external install uses the pinned Node and host clang. Its local CLI builds strict TS. The installed API links JS requiring the interpreter, mixed JS/TS, and mixed JS/TS with `node:path` under `node: true`. The executables run outside the workspace, with stdout and stderr checked against Node. A bad mixed boundary must abort with STA2001. With `libjsrt.a` gone the CLI must name it in STA0011, exit 1 and write no binary. |
+| Vite plugin | The `vite-stator` tarball contains compiled JS and declarations. `vite build` of `examples/vite` in the external install links a binary whose output matches Node's. |
+| Declarations | `tsc` from the external install checks a consumer of `statorc/api`, `vite-stator` and Vite's `Plugin`. A wrong argument must be an error, so an unresolved `any` cannot pass. |
+| TS→JS compiler | `zig build` in `packages/transpiler`, installed to a prefix outside the checkout. It writes a project there, and Node runs the result. The binary carries no TypeScript library: without `typescript` in the project, `--lib-dir` or `STATOR_TRANSPILER_LIB` it must say so and exit 1. |
+| Engine | `zig build cli` in `packages/engine`, installed to the same prefix. `stator-engine run` of a script must match Node. `pnpm run runtime` builds the interpreter archive separately. |
 
 `compile jobs smoke` schedules this install test on Linux x64 only. Windows frontend tests
-provide no native installation proof. The Zig CLIs have no separate package tested here.
-Local help text is inventory only. The ignored `packages/tests/pack/last-smoke.json` records
-the tarball location, host, SHA-256 digests, output and termination of each native run.
+provide no native installation proof. The Zig commands are two single binaries with no package of
+their own. The ignored `packages/tests/pack/last-smoke.json` records the tarball locations, host,
+SHA-256 digests, output and termination of each run.
 
 The smoke clears `STATOR_RUNTIME_ROOT`, `STATOR_STD_ROOT`, `STATOR_NODE_ROOT`,
 `STATOR_ENGINE_ROOT` and `NODE_PATH` so a local checkout cannot supply missing assets.
@@ -110,7 +114,7 @@ pnpm run test262                 # Test262 slice against the pin in tests/test26
 pnpm run test:node-suite         # Node's own test/parallel slice (tests/node-suite/pin.json) through vitest
 pnpm run differential            # fuzzer vs Node (failures land in packages/tests/differential/failures/)
 pnpm run bench:record            # time every bench program in both modes; fails a geomean or per-program regression; refresh packages/tests/bench/baseline.json (this machine only)
-pnpm run test:pack               # pack and smoke-install the statorc tarball outside the workspace (requires runtime build; see Install surfaces)
+pnpm run test:pack               # pack and smoke-install statorc and vite-stator outside the workspace, run the Zig commands (requires runtime build; see Install surfaces)
 just -f packages/runtime/justfile -d packages/runtime runtime          # packages/runtime/build/libjsrt.a          (clang -O2, -Werror; thin LTO where the linker allows)
 just -f packages/runtime/justfile -d packages/runtime runtime-asan     # packages/runtime/build-asan/libjsrt.a     (-fsanitize=address,undefined -O1 -g)
 just -f packages/runtime/justfile -d packages/runtime runtime-intl     # packages/runtime/build-intl/libjsrt.a     (ICU feature build)
