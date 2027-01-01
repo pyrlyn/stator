@@ -10,6 +10,7 @@ const parser = @import("parser.zig");
 const pool = @import("pool.zig");
 const Bump = @import("bump.zig").Bump;
 const emit = @import("emit.zig");
+const spelling = @import("spelling.zig");
 const Symbol = binder.Symbol;
 const SymbolTable = binder.SymbolTable;
 const F = binder.F;
@@ -71,6 +72,14 @@ pub const Options = struct {
     experimentalDecorators: ?bool = null,
     emitDecoratorMetadata: ?bool = null,
     reactNamespace: ?[]const u8 = null,
+    /// The emitter writes JavaScript only. `driver.zig` says so for each of these a build sets.
+    declaration: ?bool = null,
+    declarationMap: ?bool = null,
+    emitDeclarationOnly: ?bool = null,
+    sourceMap: ?bool = null,
+    inlineSourceMap: ?bool = null,
+    incremental: ?bool = null,
+    composite: ?bool = null,
     outDir: ?[]const u8 = null,
     rootDir: ?[]const u8 = null,
     baseUrl: ?[]const u8 = null,
@@ -162,6 +171,33 @@ const plain_js_errors = [_]u32{
     1097,  1030,  1089,  1044, 1090,  1031,  1042,  1029, 1156,  1155,  1172,  2480,  1368,  1341,  1308, 2852,
     1111,  2839,  1206,
 };
+
+/// What tsc 7 accepts in `compilerOptions` and `Options` has no field for.
+const unmodelled_options = [_][]const u8{
+    "all",                                     "allowArbitraryExtensions",  "allowUmdGlobalAccess",
+    "allowUnusedLabels",                       "alwaysStrict",              "assumeChangesOnlyAffectDirectDependencies",
+    "checkers",                                "customConditions",          "declarationDir",
+    "deduplicatePackages",                     "diagnostics",               "disableDynamicImportExtensionRewriting",
+    "disableReferencedProjectLoad",            "disableSizeLimit",          "disableSolutionSearching",
+    "disableSourceOfProjectReferenceRedirect", "downlevelIteration",        "emitBOM",
+    "erasableSyntaxOnly",                      "explainFiles",              "extendedDiagnostics",
+    "forceConsistentCasingInFileNames",        "generateCpuProfile",        "generateTrace",
+    "ignoreDeprecations",                      "init",                      "inlineSources",
+    "isolatedDeclarations",                    "libReplacement",            "listEmittedFiles",
+    "listFiles",                               "mapRoot",                   "maxNodeModuleJsDepth",
+    "moduleSuffixes",                          "newLine",                   "noEmitHelpers",
+    "noErrorTruncation",                       "noResolve",                 "outFile",
+    "paths",                                   "plugins",                   "pprofDir",
+    "preserveSymlinks",                        "preserveWatchOutput",       "pretty",
+    "project",                                 "quiet",                     "removeComments",
+    "resolvePackageJsonExports",               "resolvePackageJsonImports", "rootDirs",
+    "singleThreaded",                          "sourceRoot",                "stableTypeOrdering",
+    "stripInternal",                           "traceResolution",           "tsBuildInfoFile",
+    "version",
+};
+
+/// `compilerOptions` keys tsc 7 takes from the command line only.
+const command_line_options = [_][]const u8{ "help", "ignoreConfig", "listFilesOnly", "locale", "runExternalCode", "showConfig", "watch" };
 
 pub const PathMapping = struct { pattern: []const u8, targets: []const []const u8 };
 
@@ -295,24 +331,53 @@ fn stringList(a: Allocator, v: json.Value) ?[]const []const u8 {
     return out.items;
 }
 
+fn hasName(list: []const []const u8, name: []const u8) bool {
+    for (list) |x| if (std.mem.eql(u8, x, name)) return true;
+    return false;
+}
+
+/// Without this a misspelled `noEmitOnError` or `outDir` changes what is written and says nothing.
+pub fn unknownOption(a: Allocator, cfg: *Config, name: []const u8) void {
+    const known = comptime @typeInfo(Options).@"struct".field_names ++ unmodelled_options;
+    const close = spelling.best(a, name, known);
+    const msg = if (close) |x|
+        std.fmt.allocPrint(a, "Unknown compiler option '{s}'. Did you mean '{s}'?", .{ name, x }) catch oom()
+    else
+        std.fmt.allocPrint(a, "Unknown compiler option '{s}'.", .{name}) catch oom();
+    cfg.config_diags.append(a, .{ .code = if (close == null) 5023 else 5025, .option = name, .msg = msg }) catch oom();
+}
+
+fn wrongType(a: Allocator, cfg: *Config, name: []const u8, expected: []const u8) void {
+    const msg = std.fmt.allocPrint(a, "Compiler option '{s}' requires a value of type {s}.", .{ name, expected }) catch oom();
+    cfg.config_diags.append(a, .{ .code = 5024, .option = name, .msg = msg }) catch oom();
+}
+
 fn applyOptions(a: Allocator, cfg: *Config, base: []const u8, co: json.ObjectMap) void {
     const info = @typeInfo(Options).@"struct";
+    for (co.keys()) |key| {
+        if (hasName(&command_line_options, key)) {
+            const msg = std.fmt.allocPrint(a, "Option '{s}' can only be specified on command line.", .{key}) catch oom();
+            cfg.config_diags.append(a, .{ .code = 6266, .option = key, .msg = msg }) catch oom();
+        } else if (!hasName(info.field_names, key) and !hasName(&unmodelled_options, key)) unknownOption(a, cfg, key);
+    }
+    if (co.get("outFile")) |v| if (v != .null) {
+        const msg = "Option 'outFile' has been removed. Please remove it from your configuration.";
+        cfg.config_diags.append(a, .{ .code = 5102, .option = "outFile", .msg = msg }) catch oom();
+    };
     inline for (info.field_names, info.field_types) |name, T| {
         if (co.get(name)) |v| {
-            if (T == ?bool) {
-                if (v == .bool) {
-                    @field(cfg.options, name) = v.bool;
-                } else {
-                    const msg = std.fmt.allocPrint(a, "Compiler option '{s}' requires a value of type boolean.", .{name}) catch oom();
-                    cfg.config_diags.append(a, .{ .code = 5024, .option = name, .msg = msg }) catch oom();
-                }
+            if (v == .null) {
+                // As in tsc, `null` takes back what an extended config set.
+                @field(cfg.options, name) = null;
+            } else if (T == ?bool) {
+                if (v == .bool) @field(cfg.options, name) = v.bool else wrongType(a, cfg, name, "boolean");
             } else if (T == ?[]const u8) {
                 if (v == .string) {
                     const is_path = comptime (std.mem.eql(u8, name, "outDir") or std.mem.eql(u8, name, "rootDir") or std.mem.eql(u8, name, "baseUrl"));
                     @field(cfg.options, name) = if (is_path) fspath.resolve(a, &.{ base, v.string }) catch oom() else v.string;
-                }
+                } else wrongType(a, cfg, name, "string");
             } else {
-                if (stringList(a, v)) |l| @field(cfg.options, name) = l;
+                if (stringList(a, v)) |l| @field(cfg.options, name) = l else wrongType(a, cfg, name, "Array");
             }
         }
     }

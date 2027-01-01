@@ -172,6 +172,7 @@ fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
 
     // tsc reports a missing root as a config-level error and, like a syntax error, holds back
     // the semantic diagnostics while one exists.
+    const missing_roots = p.missing_roots.items.len > 0;
     count +%= @intCast(p.missing_roots.items.len);
 
     var all: std.ArrayList(Printed) = .empty;
@@ -179,7 +180,7 @@ fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
         if (sf.is_lib) continue;
         for (sf.file.diags) |d| all.append(a, .{ .file = sf.file, .start = d.start, .len = d.len, .code = d.code, .msg = d.msg, .syntax = true }) catch oom();
     }
-    const syntax_only = (all.items.len > 0 or count > 0) and !o.all_diagnostics;
+    const syntax_only = (all.items.len > 0 or missing_roots) and !o.all_diagnostics;
     if (!syntax_only) {
         const skip_lib = o.cfg.options.skipLibCheck orelse false;
         const opts = o.cfg.options;
@@ -210,7 +211,12 @@ fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
 
     const no_emit = o.cfg.options.noEmit orelse false;
     const no_emit_on_error = o.cfg.options.noEmitOnError orelse false;
+    if (o.emit and !no_emit and (o.cfg.options.emitDeclarationOnly orelse false)) {
+        try w.writeAll("error: compiler option 'emitDeclarationOnly' is not supported: build writes JavaScript only\n");
+        return 2;
+    }
     const want_emit = o.emit and !no_emit and o.cfg.config_diags.items.len == 0 and !(no_emit_on_error and count > 0);
+    if (o.emit and !no_emit) try warnUnwritten(o.cfg.options, w);
     if (want_emit) {
         // tsc writes every program file, including those only reached through imports.
         const files = emittable(a, p, false);
@@ -242,6 +248,13 @@ fn report(a: Allocator, io: Io, o: Options, p: *Program, w: *Io.Writer) !?u8 {
         }
     }
     return if (count > 0) 2 else 0;
+}
+
+/// A build that leaves out files the project asked for must not look complete.
+fn warnUnwritten(o: project.Options, w: *Io.Writer) !void {
+    inline for (.{ "declaration", "declarationMap", "sourceMap", "inlineSourceMap", "incremental", "composite" }) |name| {
+        if (@field(o, name) orelse false) try w.print("warning: compiler option '{s}' has no effect: build writes JavaScript only\n", .{name});
+    }
 }
 
 /// `@ts-ignore` silences the next line; `@ts-expect-error` does too.

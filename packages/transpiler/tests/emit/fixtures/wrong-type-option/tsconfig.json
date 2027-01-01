@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "types": [],
+    "rootDir": "src",
+    "outDir": ["dist"]
+  },
+  "files": ["src/a.ts"]
+}
