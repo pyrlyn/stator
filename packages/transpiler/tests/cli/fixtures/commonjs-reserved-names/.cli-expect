@@ -1,0 +1,12 @@
+functions.ts(2,17): error TS2441: Duplicate identifier 'exports'. Compiler reserves name 'exports' in top level scope of a module.
+functions.ts(3,17): error TS2441: Duplicate identifier 'exports'. Compiler reserves name 'exports' in top level scope of a module.
+functions.ts(4,6): error TS2441: Duplicate identifier 'require'. Compiler reserves name 'require' in top level scope of a module.
+functions.ts(5,7): error TS2725: Class name cannot be 'Object' when targeting ES5 and above with module CommonJS.
+imports.ts(1,8): error TS2441: Duplicate identifier 'require'. Compiler reserves name 'require' in top level scope of a module.
+imports.ts(1,24): error TS2441: Duplicate identifier 'exports'. Compiler reserves name 'exports' in top level scope of a module.
+marker.ts(1,14): error TS1216: Identifier expected. '__esModule' is reserved as an exported marker when transforming ECMAScript modules.
+marker.ts(3,37): error TS1216: Identifier expected. '__esModule' is reserved as an exported marker when transforming ECMAScript modules.
+namespaces.ts(2,11): error TS2441: Duplicate identifier 'require'. Compiler reserves name 'require' in top level scope of a module.
+namespaces.ts(5,45): error TS2725: Class name cannot be 'Object' when targeting ES5 and above with module CommonJS.
+variables.ts(1,23): error TS2441: Duplicate identifier 'exports'. Compiler reserves name 'exports' in top level scope of a module.
+variables.ts(2,12): error TS2441: Duplicate identifier 'require'. Compiler reserves name 'require' in top level scope of a module.

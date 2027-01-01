@@ -83,11 +83,13 @@ fn below(c: *Checker, year: u32) bool {
 const esnext = std.math.maxInt(u32);
 
 /// tsc's `GetEmitModuleFormatOfFile` is CommonJS.
-fn emitsCommonJs(c: *Checker, f: *ast.File) bool {
+pub fn emitsCommonJs(c: *Checker, f: *ast.File) bool {
+    for ([_][]const u8{ ".cts", ".cjs" }) |ext| if (std.mem.endsWith(u8, f.path, ext)) return true;
+    for ([_][]const u8{ ".mts", ".mjs" }) |ext| if (std.mem.endsWith(u8, f.path, ext)) return false;
     return switch (c.prog.cfg.options.moduleFormat()) {
         .cjs => true,
         .node => f.implied_cjs,
-        else => std.mem.endsWith(u8, f.path, ".cts") or std.mem.endsWith(u8, f.path, ".cjs"),
+        else => false,
     };
 }
 

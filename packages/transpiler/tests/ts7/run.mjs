@@ -51,7 +51,7 @@ const optionNames = new Map([
     'allowUnreachableCode', 'allowUnusedLabels', 'alwaysStrict', 'baseUrl', 'checkJs', 'customConditions', 'emitDecoratorMetadata',
     'esModuleInterop', 'exactOptionalPropertyTypes', 'experimentalDecorators', 'forceConsistentCasingInFileNames', 'ignoreDeprecations',
     'importHelpers', 'isolatedDeclarations', 'isolatedModules', 'jsx', 'jsxFactory', 'jsxFragmentFactory', 'jsxImportSource', 'lib',
-    'libReplacement', 'module', 'moduleDetection', 'moduleResolution', 'noCheck', 'noFallthroughCasesInSwitch', 'noImplicitAny',
+    'libReplacement', 'module', 'moduleDetection', 'moduleResolution', 'noCheck', 'noEmit', 'noFallthroughCasesInSwitch', 'noImplicitAny',
     'noImplicitOverride', 'noImplicitReturns', 'noImplicitThis', 'noLib', 'noPropertyAccessFromIndexSignature', 'noResolve',
     'noUncheckedIndexedAccess', 'noUncheckedSideEffectImports', 'noUnusedLocals', 'noUnusedParameters', 'outDir', 'paths', 'preserveConstEnums', 'preserveSymlinks',
     'reactNamespace', 'resolveJsonModule', 'resolvePackageJsonExports', 'resolvePackageJsonImports', 'rewriteRelativeImportExtensions',

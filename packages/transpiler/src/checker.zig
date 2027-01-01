@@ -1808,6 +1808,7 @@ fn preservesConstEnums(c: *Checker) bool {
 fn walkTypesIn(c: *Checker, n: *Node) void {
     if (isAsConst(n)) return;
     checkStrictMode(c, n);
+    checkCommonJsNames(c, n);
     if (isTypeNode(n)) {
         const t = d.typeFromNode(c, n);
         if (n.data == .type_literal) checkIndexConstraints(c, t, null, n, false);
@@ -1976,6 +1977,92 @@ fn checkParameter(c: *Checker, p: *Node) void {
         if (t.vars and t.data != .param) return;
         if (!relate.isAssignable(c, t, d.readonlyArrayOf(c, c.t_any))) err(c, p, 2370, "A rest parameter must be of an array type.");
     }
+}
+
+// ---- names CommonJS output needs for itself ----
+
+const reserved_by_commonjs = std.StaticStringMap(void).initComptime(.{ .{"require"}, .{"exports"}, .{"Object"}, .{"__esModule"} });
+
+fn checkCommonJsNames(c: *Checker, n: *Node) void {
+    const name = switch (n.data) {
+        .func => |x| if (x.kind == .decl) x.name else null,
+        .class => |x| x.name,
+        .enum_decl => |x| x.name,
+        .module_decl => |x| x.name,
+        .var_decl => |x| x.name,
+        .binding_elem => |x| x.name,
+        .import_clause => |x| if (x.type_only) null else x.name,
+        .import_spec => |x| if (x.type_only or n.parent.?.parent.?.data.import_clause.type_only) null else x.name,
+        // tsc takes the name in `import type * as exports` too.
+        .namespace_import => |x| x.name,
+        .import_equals => |x| if (x.type_only) null else x.name,
+        else => null,
+    } orelse return;
+    if (name.data != .identifier) return;
+    const text = name.data.identifier;
+    if (!reserved_by_commonjs.has(text)) return;
+    const f = d.fileOf(c, n) orelse return;
+    if (!helpers.emitsCommonJs(c, f) or isAmbient(c, n)) return;
+    if (n.data == .class and std.mem.eql(u8, text, "Object")) {
+        return err(c, name, 2725, c.fmt("Class name cannot be 'Object' when targeting ES5 and above with module {s}.", .{moduleOption(c)}));
+    }
+    // The others clash in the output alone, so tsc drops them when there is none.
+    if (c.prog.cfg.options.noEmit orelse false) return;
+    if (std.mem.eql(u8, text, "__esModule")) {
+        if (isExportedVariable(n)) err(c, name, 1216, "Identifier expected. '__esModule' is reserved as an exported marker when transforming ECMAScript modules.");
+        return;
+    }
+    if (!f.is_module and !f.is_commonjs) return;
+    if (n.data == .module_decl and (!binder.Binder.isInstantiatedDecl(n) or binder.Binder.isConstEnumOnly(n))) return;
+    if (declarationContainer(n).data != .source_file) return;
+    err(c, name, 2441, c.fmt("Duplicate identifier '{s}'. Compiler reserves name '{s}' in top level scope of a module.", .{ text, text }));
+}
+
+/// tsc's `checkESModuleMarker`, which looks no further than the first name of each pattern.
+fn isExportedVariable(n: *Node) bool {
+    var x = n;
+    while (x.data == .binding_elem) {
+        const pattern = x.parent.?;
+        const elems = switch (pattern.data) {
+            .object_pattern => |p| p.elems,
+            .array_pattern => |p| p.elems,
+            else => return false,
+        };
+        for (elems) |e| if (e.data == .binding_elem) {
+            if (e != x) return false;
+            break;
+        };
+        x = pattern.parent.?;
+    }
+    if (x.data != .var_decl) return false;
+    const stmt = x.parent.?.parent orelse return false;
+    return stmt.data == .var_stmt and stmt.mods.@"export";
+}
+
+/// tsc's `GetDeclarationContainer`: what holds the statement that declares a name.
+fn declarationContainer(n: *Node) *Node {
+    var x = n;
+    while (true) switch (x.data) {
+        .binding_elem, .object_pattern, .array_pattern, .var_decl, .var_list, .import_spec, .named_imports, .namespace_import, .import_clause => x = x.parent.?,
+        else => return x.parent.?,
+    };
+}
+
+/// The `module` option as tsc spells it, with the default that goes with the target.
+fn moduleOption(c: *Checker) []const u8 {
+    const o = c.prog.cfg.options;
+    if (o.module) |m| {
+        if (std.ascii.eqlIgnoreCase(m, "es6")) return "ES2015";
+        for ([_][]const u8{ "CommonJS", "ES2015", "ES2020", "ES2022", "ESNext", "Node16", "Node18", "Node20", "NodeNext", "Preserve" }) |known| {
+            if (std.ascii.eqlIgnoreCase(m, known)) return known;
+        }
+        return m;
+    }
+    if (o.moduleFormat() == .cjs) return "CommonJS";
+    const target = o.target orelse return "ES2022";
+    const year = d.targetYear(target);
+    if (year == std.math.maxInt(u32)) return "ESNext";
+    return if (year >= 2022) "ES2022" else if (year >= 2020) "ES2020" else "ES2015";
 }
 
 // ---- strict mode, which TypeScript 7 code is always in: tsc's binder checks ----
