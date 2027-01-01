@@ -23,5 +23,5 @@ async function main() {
 }
 
 // The work of a call is done by the time it returns a promise, but its callback waits its turn.
-main().then(() => console.log('done'));
+void main().then(() => console.log('done'));
 console.log('started');

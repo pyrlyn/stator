@@ -48,7 +48,7 @@ await writeFile(file, 'alpha\n');
 await appendFile(file, 'beta\n');
 await appendFile(file, new Uint8Array([51, 10]));
 await appendFile(file, 'NAo=', { encoding: 'base64' });
-console.log((await readFile(file, 'utf8')).split('\n').join(','));
+console.log((await readFile(file, 'utf8')) === 'alpha\nbeta\n3\n4\n');
 console.log((await readFile(file, { encoding: 'hex' })).length, (await readFile(file)).length);
 
 const found = await stat(file);
