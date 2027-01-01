@@ -365,11 +365,11 @@ test('inheritance, overriding and super.m() are accepted; a re-declared FIELD is
   );
 });
 
-test('a method table is a file-scope constant, so an override inside a function is not', () => {
-  // A class declared in a function may have methods that CAPTURE, and a captured environment is
-  // per evaluation of the declaration -- there is no one table for the class to point at.
+test('a class declared inside a function may override a method', () => {
+  // Its methods may CAPTURE, and a captured environment is per evaluation of the declaration, so
+  // each evaluation makes a method table of its own (docs/VALUE.md §4.26).
   const nested = `function f(): number {\n  class A {\n    m(): number {\n      return 1;\n    }\n  }\n  class B extends A {\n    override m(): number {\n      return 2;\n    }\n  }\n  return new B().m();\n}\nconsole.log(f());`;
-  assert.deepEqual(codesFor(nested), ['STA1214']);
+  assert.deepEqual(codesFor(nested), []);
 });
 
 test('super is a marker on two forms, not a value', () => {

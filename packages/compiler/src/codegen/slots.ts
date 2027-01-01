@@ -181,8 +181,8 @@ export function countBindings(emitter: Emitter, statements: readonly Statement[]
         }
         break;
       case 'class-declaration':
-        // A class occupies no frame slot: it is not a value in this subset. What counting does
-        // here is claim the descriptor's identity and register the member functions, which are
+        // A class at module scope occupies no slot, and one whose evaluation can repeat occupies the
+        // slot of its `valueBinding`. What counting does besides is claim the descriptor's identity and register the member functions, which are
         // emitted as ordinary units with the receiver as parameter zero.
         countClassDescriptor(emitter, stmt);
         // A static is a binding in the ENCLOSING scope, so it takes a slot there exactly as a
@@ -694,8 +694,7 @@ export function countExpression(emitter: Emitter, expr: Expression): void {
       emitter.callSlots.set(expr, emitter.slotCount);
       emitter.slotCount += 1;
       const decl = expr.declaration;
-      countClassDescriptor(emitter, decl);
-      emitter.countBindings(decl.statics);
+      emitter.countBindings([decl]);
       emitter.countBindings(expr.tail);
       break;
     }

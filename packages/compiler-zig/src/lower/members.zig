@@ -16,6 +16,7 @@ const api = c.api;
 const gt = c.gt;
 const gate = c.gate;
 const gate_ops = @import("../frontend/gate_ops.zig");
+const gate_core = @import("../frontend/gate.zig");
 const gate_globals = @import("../frontend/gate_globals.zig");
 const gate_member = @import("../frontend/gate_member.zig");
 const expressions = @import("expressions.zig");
@@ -51,7 +52,19 @@ pub fn hirClassName(l: *Lower, declaration: *Node) []const u8 {
 
 pub fn classObjectOwner(l: *Lower, receiver: *Node) ?*Node {
     if (receiver.data != .identifier) return null;
-    return gt.aliasedClassDeclaration(l.g, receiver) orelse gt.classExpressionTarget(l.g, receiver) orelse gt.innerClassExpression(l.g, receiver);
+    return c.captures.namedClass(l.g, receiver);
+}
+
+/// A class read as a value: its one object, or the binding that holds this evaluation's.
+pub fn classValue(l: *Lower, owner: *Node, at: *Node) c.Expression {
+    const span = l.span(at);
+    if (l.class_bindings.get(owner)) |binding| return l.ident(binding.type, span, binding.name);
+    return l.ex(.class_value, .{
+        .type = gt.tsTypeToHType(l.g, l.g.typeAt(at)),
+        .span = span,
+        .class_name = hirClassName(l, owner),
+        .fresh = if (gate_core.hasOneClassObject(owner)) null else true,
+    });
 }
 
 pub const PrivateUse = struct { owner: *Node, property: []const u8 };

@@ -416,18 +416,17 @@ export interface InstanceOfValue extends Node {
  * Node's `Class constructor K cannot be invoked without 'new'`. `className` is the HIR name (the
  * key `ClassDeclaration` registers under), never the source spelling a shadow rename displaced.
  *
- * The node has no subexpression and captures nothing: the value is a constant wherever the gate
- * admits one, which is why a class whose evaluation can repeat (a class inside a function or a
- * loop) is refused at the gate rather than lowered here -- one constant per program cannot carry
- * per-evaluation identity. In `js` mode a repeat-eval class uses `fresh` and
- * `jsrt_class_object_new` instead (docs/VALUE.md §4.26). */
+ * The node has no subexpression and captures nothing: the value is a constant. A class whose
+ * evaluation can repeat is read through its `valueBinding` instead, as a plain identifier. `fresh`
+ * marks a generic class, which has no one constant and uses `jsrt_class_object_new`
+ * (docs/VALUE.md §4.26). */
 export interface ClassValue extends Node {
   readonly kind: 'class-value';
   readonly className: string;
   readonly fresh?: true;
 }
 
-/** Evaluate a class expression: static initialization, then a fresh class object. */
+/** Evaluate a class expression: bind its class object, run static initialization, answer it. */
 export interface ClassSpawn extends Node {
   readonly kind: 'class-spawn';
   readonly declaration: ClassDeclaration;
@@ -2455,11 +2454,14 @@ export interface ClassDeclaration extends Node {
    * different implementor.
    *
    * Empty for a class that participates in no overriding: such a class needs no table, because
-   * every call to its methods is direct. That is not only an optimization -- a table is a
-   * file-scope constant, and a class declared inside a function may have methods that capture,
-   * which have no one constant form. Overriding is refused there for exactly that reason. */
+   * every call to its methods is direct. The table in the descriptor holds file-scope constants,
+   * so a method that captures is NULL there, and `jsrt_class_bind` fills it per evaluation. */
   readonly vtable: readonly VtableEntry[];
+  /** For a class whose evaluation can repeat: the binding that holds the class object of each
+   * evaluation. `new`, `instanceof` and value reads of this class go through it, and a function
+   * that names the class captures it like a `let` (docs/VALUE.md §4.26). */
   readonly valueBinding?: string;
+  /** The type of that binding. */
   readonly constructorType?: HType;
 }
 

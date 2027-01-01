@@ -64,18 +64,125 @@ fn nearestScope(node: *const Node, comptime or_class: bool) ?*Node {
     return null;
 }
 
-fn isCapturableDeclaration(decl: *const Node) bool {
-    return decl.data == .var_decl or decl.data == .param or api.isFunctionDeclaration(decl);
+/// The scope whose environment the code at `node` runs in. An instance field initializer runs in its
+/// class's constructor; the class itself stands for a constructor nobody wrote.
+fn runningScope(node: *const Node) ?*Node {
+    var child = node;
+    var current = node.parent;
+    while (current) |c| : (current = c.parent) {
+        if (isFunctionLike(c)) return c;
+        if (isInstanceInitializer(c, child)) {
+            const class = c.parent orelse return null;
+            return writtenConstructor(class) orelse class;
+        }
+        child = c;
+    }
+    return null;
 }
 
-fn declarationName(decl: *const Node) ?[]const u8 {
+/// Whether `child` is the initializer of the instance field `node` declares.
+pub fn isInstanceInitializer(node: *const Node, child: *const Node) bool {
+    return node.data == .property_decl and node.data.property_decl.init == child and !gate_types.isStaticMember(node);
+}
+
+fn writtenConstructor(class: *const Node) ?*Node {
+    for (class.data.class.members) |m| {
+        if (api.isConstructor(m) and m.data.func.body != null) return m;
+    }
+    return null;
+}
+
+/// The class an identifier names: by its declaration, a bound or inner expression name, or an alias.
+pub fn namedClass(g: *Gate, node: *Node) ?*Node {
+    return gate_types.aliasedClassDeclaration(g, node) orelse gate_types.classExpressionTarget(g, node) orelse gate_types.innerClassExpression(g, node);
+}
+
+/// Whether every evaluation of `class` makes a class object of its own, held in a binding. A generic
+/// class has one descriptor per type tuple instead.
+pub fn hasClassBinding(class: *Node) bool {
+    return !gate.hasOneClassObject(class) and class.data.class.type_params.items.len == 0;
+}
+
+/// Whether `node` names its class where no class object is needed: a type, its own declaration, an
+/// alias, `typeof C` and `C.name`, which are all answered at compile time.
+fn isInertClassUse(node: *const Node) bool {
+    const parent = node.parent orelse return false;
+    return switch (parent.data) {
+        .expr_with_type_args => {
+            const clause = parent.parent orelse return true;
+            return clause.data != .heritage_clause or clause.data.heritage_clause.tok != .kw_extends;
+        },
+        .qualified_name, .typeof_expr => true,
+        .class => |x| x.name == node,
+        .var_decl => |x| x.init == node and gate_types.isSingleConstDeclarator(parent),
+        .prop_access => |x| x.expr == node and api.identifierOrPrivateIs(x.name, "name"),
+        else => api.isTypeNode(parent),
+    };
+}
+
+/// A static with storage of its own: a field, or a method or accessor with a body.
+fn isBoundStatic(member: *const Node) bool {
+    if (!gate_types.isStaticMember(member)) return false;
+    return member.data == .property_decl or (isFunctionLike(member) and member.data.func.body != null);
+}
+
+/// Whether `node` is a class whose statics live in the environment of the scope that evaluates it.
+pub fn ownsBoundStatics(node: *Node) bool {
+    if (node.data != .class or !hasClassBinding(node)) return false;
+    for (node.data.class.members) |m| if (isBoundStatic(m)) return true;
+    return false;
+}
+
+/// The variable or parameter a declaration belongs to: a name in a pattern is declared by the
+/// element that holds it, at any depth, and lives exactly as long as a plain name there would.
+fn patternRootOf(decl: *const Node) *const Node {
+    var root = decl;
+    while (root.data == .binding_elem) {
+        const pattern = root.parent orelse return root;
+        root = pattern.parent orelse return root;
+    }
+    return root;
+}
+
+/// Whether `decl` is a `var` binding, plain or in a pattern: one binding for the whole function.
+pub fn isVarBinding(decl: *const Node) bool {
+    const root = patternRootOf(decl);
+    const list = root.parent orelse return false;
+    return root.data == .var_decl and list.data == .var_list and list.data.var_list.kind == .@"var";
+}
+
+/// The declaration an identifier reads or writes. In the shorthand `{ a }` the name's own symbol is
+/// the property, so the variable has to be asked for by name.
+pub fn referencedDeclaration(g: *Gate, node: *Node) ?*Node {
+    const parent = node.parent;
+    const shorthand = parent != null and parent.?.data == .shorthand_assign and parent.?.data.shorthand_assign.name == node;
+    const symbol = (if (shorthand) g.shorthandValueSymbol(node) else g.symbolAt(node)) orelse return null;
+    return symbol.value_decl;
+}
+
+fn isCapturableDeclaration(decl: *const Node) bool {
+    return switch (decl.data) {
+        .var_decl, .param, .binding_elem => true,
+        else => api.isFunctionDeclaration(decl),
+    };
+}
+
+fn declarationName(g: *const Gate, decl: *const Node) ?[]const u8 {
+    if (decl.data == .class) return gate_types.classDisplayName(decl);
+    if (isClassElement(decl)) return api.sourceText(g, api.declarationName(decl) orelse return null);
     const name = switch (decl.data) {
         .func => |x| x.name orelse return null,
         .var_decl => |x| x.name,
         .param => |x| x.name,
+        .binding_elem => |x| x.name,
         else => return null,
     };
     return if (name.data == .identifier) name.data.identifier else null;
+}
+
+fn isClassElement(decl: *const Node) bool {
+    const parent = decl.parent orelse return false;
+    return parent.data == .class and (decl.data == .property_decl or decl.data == .func);
 }
 
 pub fn loopScopeOf(decl: *const Node) ?*Node {
@@ -131,10 +238,11 @@ pub fn visibleEvalDecls(a: Allocator, g: *Gate, node: *Node) []const VisibleDecl
 }
 
 fn isPerIterationBinding(decl: *const Node) bool {
-    if (decl.data != .var_decl) return false;
-    const list = decl.parent orelse return false;
-    if (list.data != .var_list) return false;
-    return list.data.var_list.kind != .@"var" and loopScopeOf(decl) != null;
+    if (decl.data == .class or isClassElement(decl)) return loopScopeOf(decl) != null;
+    const root = patternRootOf(decl);
+    if (root.data != .var_decl or isVarBinding(root)) return false;
+    const parent = root.parent orelse return false;
+    return (parent.data == .var_list or parent.data == .catch_clause) and loopScopeOf(root) != null;
 }
 
 const Owned = std.AutoArrayHashMapUnmanaged(?*Node, []const u8);
@@ -159,28 +267,60 @@ const Walk = struct {
         return entry.value_ptr;
     }
 
+    fn referenceStatic(w: *Walk, ref: *Node, member: *Node) void {
+        // Both halves of an accessor share the name one use spells.
+        const name = declarationName(w.g, member) orelse return;
+        for (member.parent.?.data.class.members) |half| {
+            if (isBoundStatic(half) and std.mem.eql(u8, declarationName(w.g, half) orelse continue, name)) w.reference(ref, half, false);
+        }
+    }
+
+    /// Records what a use of a class reads, and whether `node` was one.
+    fn referenceClass(w: *Walk, node: *Node) bool {
+        const target = namedClass(w.g, node) orelse return false;
+        if (!hasClassBinding(target)) return false;
+        if (node.parent) |access| if (access.data == .prop_access and access.data.prop_access.expr == node) {
+            if (gate_types.staticMemberOf(w.g, access, null)) |found| {
+                if (hasClassBinding(found.owner)) w.referenceStatic(node, found.member);
+                if (!api.isMethodDeclaration(found.member)) return true;
+            }
+        };
+        if (!isInertClassUse(node)) w.reference(node, target, false);
+        return true;
+    }
+
+    fn visitClassUse(w: *Walk, node: *Node) void {
+        if (ownsBoundStatics(node)) {
+            for (node.data.class.members) |m| if (isBoundStatic(m)) w.reference(node, m, true);
+        }
+        if (node.data == .this_expr) if (gate_types.staticThisClass(node)) |self| {
+            if (hasClassBinding(self)) w.reference(node, self, false);
+        };
+        if (node.data == .prop_access and (node.data.prop_access.expr.data == .this_expr or node.data.prop_access.expr.data == .super_expr)) {
+            if (gate_types.staticMemberOf(w.g, node, null)) |found| {
+                if (hasClassBinding(found.owner)) w.referenceStatic(node, found.member);
+            }
+        }
+    }
+
     fn visit(w: *Walk, node: *Node) void {
+        w.visitClassUse(node);
         if (node.data == .this_expr or node.data == .super_expr) {
             if (enclosingThisOwner(node)) |owner| {
                 if (owner != enclosingFunction(node)) {
                     w.own(owner).put(w.a, null, RECEIVER_NAME) catch oom();
                     w.references.append(w.a, .{ .ref = node, .decl_fn = owner, .name = RECEIVER_NAME, .decl = null }) catch oom();
                     if (owner.data == .class) {
-                        for (owner.data.class.members) |m| {
-                            if (m.data == .func and m.data.func.kind == .ctor and m.data.func.body != null) {
-                                w.own(m).put(w.a, null, RECEIVER_NAME) catch oom();
-                                break;
-                            }
-                        }
+                        if (writtenConstructor(owner)) |m| w.own(m).put(w.a, null, RECEIVER_NAME) catch oom();
                     }
                 }
             }
         }
         if (node.data == .identifier) {
-            if (gate_types.isClassAliasUse(w.g, node)) return;
-            if (w.g.symbolAt(node)) |symbol| if (symbol.value_decl) |decl| {
+            if (w.referenceClass(node) or gate_types.isClassAliasUse(w.g, node)) return;
+            if (referencedDeclaration(w.g, node)) |decl| {
                 if (isCapturableDeclaration(decl) and api.declarationName(decl) != node) w.reference(node, decl, false);
-            };
+            }
         }
         // A direct eval reads every binding it can see through its address, including ones in its
         // own function: the evaluated code may close over them (docs/INTERPRETER.md §3).
@@ -191,16 +331,18 @@ const Walk = struct {
     }
 
     fn reference(w: *Walk, ref: *Node, decl: *Node, same_owner: bool) void {
-        const enclosing = enclosingFunction(decl);
-        const name = declarationName(decl) orelse return;
+        const enclosing = runningScope(decl);
+        const name = declarationName(w.g, decl) orelse return;
         const decl_fn = enclosing orelse (if (isPerIterationBinding(decl)) w.source else null);
         const owner = decl_fn orelse return;
-        const crosses = enclosingFunction(ref) != enclosing;
+        const crosses = runningScope(ref) != enclosing;
         if (!crosses and !same_owner) return;
         w.own(owner).put(w.a, decl, name) catch oom();
         if (crosses) w.references.append(w.a, .{ .ref = ref, .decl_fn = owner, .name = name, .decl = decl }) catch oom();
     }
 };
+
+const CapturesByDecl = std.AutoArrayHashMapUnmanaged(?*Node, EnvCapture);
 
 const Collect = struct {
     fn record(c: *@This(), n: *Node) void {
@@ -221,7 +363,7 @@ const Collect = struct {
     result: *CaptureMap,
     env_vars: *const std.AutoHashMapUnmanaged(*Node, []const []const u8),
     env_decls: *const std.AutoHashMapUnmanaged(*Node, []const ?*Node),
-    captures_of: *std.AutoHashMapUnmanaged(*Node, std.StringArrayHashMapUnmanaged(EnvCapture)),
+    captures_of: *std.AutoHashMapUnmanaged(*Node, CapturesByDecl),
     needs_env: *const std.AutoHashMapUnmanaged(*Node, void),
 };
 
@@ -262,9 +404,9 @@ pub fn analyzeCaptures(a: Allocator, g: *Gate, source: *Node) *CaptureMap {
         }
     }.call;
 
-    var captures_of: std.AutoHashMapUnmanaged(*Node, std.StringArrayHashMapUnmanaged(EnvCapture)) = .empty;
+    var captures_of: std.AutoHashMapUnmanaged(*Node, CapturesByDecl) = .empty;
     for (walk.references.items) |r| {
-        const ref_fn = enclosingFunction(r.ref) orelse continue;
+        const ref_fn = runningScope(r.ref) orelse continue;
         const env = env_decls_of.get(r.decl_fn) orelse continue;
         const index = std.mem.indexOfScalar(?*Node, env, r.decl) orelse continue;
         var levels: u32 = 0;
@@ -275,20 +417,20 @@ pub fn analyzeCaptures(a: Allocator, g: *Gate, source: *Node) *CaptureMap {
                 if (isFunctionLike(s) and hasEnv(&env_vars_of, s)) levels += 1;
             }
         } else {
-            var at = enclosingFunction(ref_fn);
-            while (at) |s| : (at = enclosingFunction(s)) {
+            var at = runningScope(ref_fn);
+            while (at) |s| : (at = runningScope(s)) {
                 if (s == r.decl_fn) break;
                 if (hasEnv(&env_vars_of, s)) levels += 1;
             }
         }
         const own = captures_of.getOrPut(a, ref_fn) catch oom();
         if (!own.found_existing) own.value_ptr.* = .empty;
-        own.value_ptr.put(a, r.name, .{ .name = r.name, .decl = r.decl, .levels = levels, .index = @intCast(index) }) catch oom();
+        own.value_ptr.put(a, r.decl, .{ .name = r.name, .decl = r.decl, .levels = levels, .index = @intCast(index) }) catch oom();
     }
 
     var needs_env: std.AutoHashMapUnmanaged(*Node, void) = .empty;
     for (walk.references.items) |r| {
-        const ref_fn = enclosingFunction(r.ref) orelse continue;
+        const ref_fn = runningScope(r.ref) orelse continue;
         var f: ?*Node = ref_fn;
         if (r.decl_fn.data == .class) {
             while (f) |x| : (f = enclosingScope(x)) {
@@ -297,7 +439,7 @@ pub fn analyzeCaptures(a: Allocator, g: *Gate, source: *Node) *CaptureMap {
             }
             continue;
         }
-        while (f) |x| : (f = enclosingFunction(x)) {
+        while (f) |x| : (f = runningScope(x)) {
             if (x == r.decl_fn) break;
             needs_env.put(a, x, {}) catch oom();
         }

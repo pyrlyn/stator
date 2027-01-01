@@ -49,7 +49,7 @@ neither side can build a cycle.
 
 ## Types
 
-Key `type`, and every type inside a type, is an index into `types`. An entry spells one `HType`
+Keys `type` and `constructorType`, and every type inside a type, are an index into `types`. An entry spells one `HType`
 (`kind`, then sorted keys) with its child types as indices.
 
 Entries are interned on that text, children first. An entry can therefore only name lower indices,

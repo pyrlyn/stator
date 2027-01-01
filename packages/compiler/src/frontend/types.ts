@@ -1443,9 +1443,7 @@ function isNeverWritten(declaration: ts.VariableDeclaration, checker: ts.TypeChe
   const cached = neverWritten.get(declaration);
   if (cached !== undefined) return cached;
   const symbol = checker.getSymbolAtLocation(declaration.name);
-  let written = symbol === undefined;
-  const visit = (node: ts.Node): void => {
-    if (written) return;
+  const writes = (node: ts.Node): boolean | undefined => {
     const targets: ts.Identifier[] = [];
     if (
       ts.isBinaryExpression(node) &&
@@ -1465,13 +1463,9 @@ function isNeverWritten(declaration: ts.VariableDeclaration, checker: ts.TypeChe
     ) {
       writtenIdentifiers(node.initializer, targets);
     }
-    if (targets.some((id) => checker.getSymbolAtLocation(id) === symbol)) {
-      written = true;
-      return;
-    }
-    ts.forEachChild(node, visit);
+    return targets.some((id) => checker.getSymbolAtLocation(id) === symbol) || undefined;
   };
-  visit(declaration.getSourceFile());
+  const written = symbol === undefined || someNode(declaration.getSourceFile(), writes);
   neverWritten.set(declaration, !written);
   return !written;
 }
@@ -1583,6 +1577,65 @@ export function hasOneClassObject(owner: ts.ClassDeclaration | ts.ClassExpressio
     ts.isVariableStatement(declaration.parent.parent) &&
     ts.isSourceFile(declaration.parent.parent.parent)
   );
+}
+
+/** Whether `step` answers `true` for `root` or a node under it. On `false` the walk skips the
+ * node's children; on `undefined` it goes into them. One shared `ts.forEachChild`: each one is an
+ * STA1214 in the self-compilation ratchet (see `readsOwnThis`). */
+export function someNode(root: ts.Node, step: (node: ts.Node) => boolean | undefined): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) {
+      return;
+    }
+    const answer = step(node);
+    found = answer === true;
+    if (answer === undefined) {
+      ts.forEachChild(node, visit);
+    }
+  };
+  visit(root);
+  return found;
+}
+
+/** Whether `declaration` reads a variable, function or class that an enclosing function or loop
+ * declares, so that two evaluations of it can differ. */
+export function readsEnclosingVariable(
+  declaration: ts.ClassDeclaration | ts.ClassExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  const isPerEvaluation = (of: ts.Declaration): boolean => {
+    let inside = false;
+    for (let n = of.parent as ts.Node | undefined; n !== undefined; n = n.parent) {
+      if (n === declaration) {
+        return false;
+      }
+      inside ||= ts.isFunctionLike(n) || ts.isIterationStatement(n, false);
+    }
+    return inside;
+  };
+  return someNode(declaration, (node) => {
+    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) {
+      return false;
+    }
+    if (!ts.isIdentifier(node)) {
+      return undefined;
+    }
+    const symbol = ts.isShorthandPropertyAssignment(node.parent)
+      ? checker.getShorthandAssignmentValueSymbol(node.parent)
+      : checker.getSymbolAtLocation(node);
+    const from = symbol?.valueDeclaration;
+    return (
+      from !== undefined &&
+      from !== declaration &&
+      (ts.isVariableDeclaration(from) ||
+        ts.isParameter(from) ||
+        ts.isBindingElement(from) ||
+        ts.isFunctionDeclaration(from) ||
+        ts.isClassLike(from)) &&
+      isPerEvaluation(from)
+    );
+  });
 }
 
 export function classExpressionTarget(

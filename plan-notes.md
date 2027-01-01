@@ -15549,3 +15549,65 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 440. Closures capture destructured and `catch` bindings (#385) (2027-01-01)
+
+Capture analysis knew two kinds of variables, a plain `let`/`const` and a plain parameter. Entry 193
+gave a top-level loop body its own copy of those per iteration. A name in a pattern was missed:
+
+```
+const fns = [];
+for (const [a, b] of [[1, 1], [6, 6], [11, 12]]) fns.push(() => a + b);
+fns.map((f) => f());      stator: 23 23 23      node: 2 12 23
+```
+
+Inside a function the same closure was `STA4072`, because nothing moved the name into the
+environment. So was `const a = 1; return () => ({ a })`, where the checker's symbol for `a` is the
+property and not the variable. A top-level `catch (e)` in a loop shared one `e`, and one that shadows
+an outer name lost its rename in a closure.
+
+**Decision.** A `BindingElement` is a capturable declaration and lives as long as the variable or
+parameter its pattern belongs to (`patternRootOf`). `referencedDeclaration` answers which variable an
+identifier means, shorthand included, for both the analysis and the loop rule. Names of a pattern
+record their HIR name before the pattern is lowered, as plain names do. The environment layout, the
+loop clone and the code generator are unchanged. The Zig compiler mirrors it.
+
+**Left as it is.** An array rest over an untyped value (`function f([a, ...rest])`) is still the
+internal error `STA4082`, with or without a closure.
+
+## 447. A class declared inside a function captures like a closure (#378) (2027-01-01)
+
+Capture analysis treated a class as no binding, and code generation built a method's closure over
+the environment of the CALLER. That is right only when the call sits in the scope that evaluated the
+class:
+
+```
+function make(v) { class Box { get() { return v; } } return new Box(); }
+function use(w) { const b = make('mine'); const f = () => w; console.log(b.get(), f()); }
+use('theirs');      stator: theirs theirs      node: mine theirs
+```
+
+Called from module level, which has no environment, the same method crashed. Overriding in such a
+class was refused, because the method table held constants.
+
+**Decision.** A class whose evaluation can repeat is a binding that holds its class object, captured
+like a `let`, and its statics are captured the same way. One evaluation is one `jsrt_class_bind`: a
+heap copy of the descriptor with that evaluation's method closures, statics rows and base. Instances
+keep their class alive. A direct member call reads the environment from the receiver's class, never
+from the caller. The rule is the same whether a member captures or not, so there is one path to
+test. Overriding then needs no refusal: the table is per evaluation.
+
+Two alternatives were dropped. A closure per instance, as object literals have, costs a slot for
+each method in each instance and leaves statics and `instanceof` wrong. Refusing every class that
+captures is simple, but it turns away the ordinary factory.
+
+An instance field initializer runs in the constructor, so the analysis now resolves its references
+from there (`runningScope`), not from the function around the class.
+
+A nested generic class has a descriptor per type tuple, and its bindings are made by the
+specialization pass, which the analysis does not see. Used in its own scope it works. Used from
+another function it is refused, where it used to crash.
+
+**Left as it is.** Anonymous class expressions, mixins (`class extends Base` over a parameter), `new`
+on an untyped value that is not a class, the prototype surface, and class values in `ts` mode for a
+class whose evaluation can repeat are all still `not-yet(STA1214)`.

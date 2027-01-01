@@ -3,6 +3,7 @@
 import type { Emitter } from './emitter.ts';
 import type { Module, Span, StaticProp } from '../hir/nodes.ts';
 import type { LibraryEmit } from './types.ts';
+import { boundMethods, staticRow, STATICS_END } from './classes.ts';
 import { cNameLiteral, closureMeta, descriptorName, INTERP_INCLUDE } from './helpers.ts';
 import type { ExportedFunction } from '../frontend/export.ts';
 import { exportInitName, exportLastErrorName } from '../frontend/export.ts';
@@ -134,6 +135,10 @@ export function emit(emitter: Emitter, module: Module, library?: LibraryEmit): s
         return id === null ? 'NULL' : `&_jsrt_closure_${id}`;
       });
       out.push(`static const JSRTClosure *const _jsrt_methods_${id}[] = {${entries.join(', ')}};`);
+      const bound = boundMethods(emitter, cls);
+      if (bound !== undefined) {
+        out.push(`static const JSRTClosure *const _jsrt_bound_${id}[] = {${bound}};`);
+      }
       const methodNames = cls.vtable.map((entry) => cNameLiteral(entry.name)).join(', ');
       out.push(`static const char *const _jsrt_method_names_${id}[] = {${methodNames}};`);
     }
@@ -209,13 +214,6 @@ export function emit(emitter: Emitter, module: Module, library?: LibraryEmit): s
  * the globals array does. Shared by `main` and the library init: the body they both run
  * reads the same bindings (plan.md §10 Task 7.2 step 3 reuses this path, never a second). */
 
-const STATIC_KINDS: Readonly<Record<StaticProp['kind'], string>> = {
-  field: 'JSRT_STATIC_FIELD',
-  method: 'JSRT_STATIC_METHOD',
-  get: 'JSRT_STATIC_GETTER',
-  set: 'JSRT_STATIC_SETTER',
-};
-
 /** The initializer of a class object's `JSRTStaticEntry` table (docs/VALUE.md §4.26), each row
  * pointing at its binding's module global so a write through the table IS a write of the
  * binding. `undefined` when there are no rows, or when a binding has no module global: only a
@@ -227,11 +225,9 @@ function staticsTable(emitter: Emitter, rows: readonly StaticProp[]): string | u
     if (slot === undefined) {
       return undefined;
     }
-    entries.push(
-      `{${cNameLiteral(row.name)}, &JSRT_GLOBAL(${String(slot)}), ${STATIC_KINDS[row.kind]}}`,
-    );
+    entries.push(staticRow(row, `JSRT_GLOBAL(${String(slot)})`));
   }
-  return entries.length === 0 ? undefined : `${entries.join(', ')}, {NULL, NULL, 0}`;
+  return entries.length === 0 ? undefined : `${entries.join(', ')}, ${STATICS_END}`;
 }
 
 export function emitModuleEnv(emitter: Emitter, module: Module): void {

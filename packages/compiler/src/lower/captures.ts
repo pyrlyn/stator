@@ -16,12 +16,21 @@
  * exactly where the intermediate function sits. */
 
 import * as ts from 'typescript';
+import { isVarDeclarationList } from '../frontend/gate.ts';
 import { syntaxKindSet } from '../frontend/syntax-kinds.ts';
 import {
+  aliasedClassDeclaration,
+  classDisplayName,
+  classExpressionTarget,
   evalVisibleDeclarations,
+  hasOneClassObject,
+  innerClassExpression,
   isClassAliasUse,
   isDirectEval,
+  isSingleConstDeclarator,
   isStaticMember,
+  staticMemberOf,
+  staticThisClass,
 } from '../frontend/types.ts';
 
 /** The receiver, as the lowering names it (`RECEIVER` in `src/lower/index.ts`): parameter zero of
@@ -77,6 +86,9 @@ export interface CaptureInfo {
  * the outer end of every environment chain, so a capture resolved against it needs no special
  * case in the `levels` walk — it is simply the last scope reached. */
 export type EnvOwner = FunctionLike | ts.ClassLikeDeclaration | ts.SourceFile;
+
+/** A scope code runs in: a function, or a class standing for its unwritten constructor. */
+type CaptureScope = FunctionLike | ts.ClassLikeDeclaration;
 
 export type CaptureMap = ReadonlyMap<EnvOwner, CaptureInfo>;
 
@@ -150,6 +162,93 @@ export function enclosingFunction(node: ts.Node): FunctionLike | undefined {
   return undefined;
 }
 
+/** The scope whose environment the code at `node` runs in, or undefined at module level. It is the
+ * enclosing function, except that an instance field initializer runs in its class's constructor. The
+ * class itself stands for a constructor nobody wrote, which `lowerClass` builds from its entry. */
+function runningScope(node: ts.Node): CaptureScope | undefined {
+  let child = node;
+  for (let current = node.parent as ts.Node | undefined; current !== undefined;) {
+    if (isFunctionLike(current)) {
+      return current;
+    }
+    if (isInstanceInitializer(current, child)) {
+      return writtenConstructor(current.parent) ?? current.parent;
+    }
+    child = current;
+    current = current.parent;
+  }
+  return undefined;
+}
+
+/** Whether `child` is the initializer of the instance field `node` declares. */
+export function isInstanceInitializer(
+  node: ts.Node,
+  child: ts.Node,
+): node is ts.PropertyDeclaration & { readonly parent: ts.ClassLikeDeclaration } {
+  return ts.isPropertyDeclaration(node) && node.initializer === child && !isStaticMember(node);
+}
+
+function writtenConstructor(node: ts.ClassLikeDeclaration): ts.ConstructorDeclaration | undefined {
+  return node.members.find(
+    (m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && m.body !== undefined,
+  );
+}
+
+/** The class an identifier names: by its declaration, a bound or inner expression name, or a
+ * `const K = C` alias. */
+function namedClass(
+  node: ts.Identifier,
+  checker: ts.TypeChecker,
+): ts.ClassLikeDeclaration | undefined {
+  return (
+    aliasedClassDeclaration(node, checker) ??
+    classExpressionTarget(node, checker) ??
+    innerClassExpression(node, checker)
+  );
+}
+
+/** Whether every evaluation of `node` makes a class object of its own, held in a binding. A generic
+ * class has one descriptor per type tuple instead. */
+export function hasClassBinding(node: ts.ClassLikeDeclaration): boolean {
+  return !hasOneClassObject(node) && (node.typeParameters?.length ?? 0) === 0;
+}
+
+/** Whether `node` names its class where no class object is needed: a type, its own declaration, an
+ * alias, `typeof C` and `C.name`, which are all answered at compile time. */
+function isInertClassUse(node: ts.Identifier): boolean {
+  const { parent } = node;
+  if (ts.isExpressionWithTypeArguments(parent)) {
+    const clause = parent.parent;
+    return !ts.isHeritageClause(clause) || clause.token !== ts.SyntaxKind.ExtendsKeyword;
+  }
+  return (
+    ts.isTypeNode(parent) ||
+    ts.isQualifiedName(parent) ||
+    ts.isTypeOfExpression(parent) ||
+    (ts.isClassLike(parent) && parent.name === node) ||
+    (ts.isVariableDeclaration(parent) &&
+      parent.initializer === node &&
+      isSingleConstDeclarator(parent)) ||
+    (ts.isPropertyAccessExpression(parent) &&
+      parent.expression === node &&
+      parent.name.text === 'name')
+  );
+}
+
+/** The statics with storage of their own: a field, or a method or accessor with a body. */
+function boundStatics(node: ts.ClassLikeDeclaration): readonly ts.ClassElement[] {
+  return node.members.filter(
+    (member) =>
+      isStaticMember(member) &&
+      (ts.isPropertyDeclaration(member) || (isFunctionLike(member) && member.body !== undefined)),
+  );
+}
+
+/** Whether `node` is a class whose statics live in the environment of the scope that evaluates it. */
+export function ownsBoundStatics(node: ts.Node): node is ts.ClassLikeDeclaration {
+  return ts.isClassLike(node) && hasClassBinding(node) && boundStatics(node).length > 0;
+}
+
 /** The nearest ancestor that can own an environment: a function or a class. The class half
  * exists for the field-initializer receiver (see `enclosingThisOwner`): a capture chain that
  * starts at a class passes through arrows only, so this and `enclosingFunction` agree on every
@@ -170,19 +269,58 @@ function enclosingScope(node: ts.Node): FunctionLike | ts.ClassLikeDeclaration |
   return undefined;
 }
 
-/** A declaration whose storage a capture can move into an environment. Anything else — a class, an
- * import, a property — is either not a binding or not yet in the subset, and is left alone. */
-function isCapturableDeclaration(decl: ts.Declaration): boolean {
-  return ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isFunctionDeclaration(decl);
+/** The variable or parameter a declaration belongs to: a name in a pattern is declared by the
+ * element that holds it, at any depth, and lives exactly as long as a plain name there would. */
+function patternRootOf(decl: ts.Declaration): ts.Declaration {
+  let root = decl;
+  while (ts.isBindingElement(root)) {
+    root = root.parent.parent;
+  }
+  return root;
 }
 
-/** The binding name a capturable declaration introduces, or undefined when it is destructured
- * (which the gate rejects before this runs). */
+/** The declaration an identifier reads or writes. In the shorthand `{ a }` the checker's symbol is the
+ * property, so the variable has to be asked for by name. */
+export function referencedDeclaration(
+  node: ts.Identifier,
+  checker: ts.TypeChecker,
+): ts.Declaration | undefined {
+  const symbol = ts.isShorthandPropertyAssignment(node.parent)
+    ? checker.getShorthandAssignmentValueSymbol(node.parent)
+    : checker.getSymbolAtLocation(node);
+  return symbol?.valueDeclaration;
+}
+
+/** Whether `decl` is a `var` binding, plain or in a pattern: one binding for the whole function. */
+export function isVarBinding(decl: ts.Declaration): boolean {
+  const { parent } = patternRootOf(decl);
+  return ts.isVariableDeclarationList(parent) && isVarDeclarationList(parent);
+}
+
+/** A declaration whose storage a capture can move into an environment. A class and its statics have
+ * rules of their own (`referenceClass`); anything else — an import, a property — is not a binding. */
+function isCapturableDeclaration(decl: ts.Declaration): boolean {
+  return (
+    ts.isVariableDeclaration(decl) ||
+    ts.isParameter(decl) ||
+    ts.isBindingElement(decl) ||
+    ts.isFunctionDeclaration(decl)
+  );
+}
+
+/** The binding name a capturable declaration introduces, or undefined when it is a pattern, whose
+ * elements declare the names. */
 function declarationName(decl: ts.Declaration): string | undefined {
+  if (ts.isClassLike(decl)) {
+    return classDisplayName(decl);
+  }
+  if (ts.isClassElement(decl)) {
+    return decl.name?.getText();
+  }
   if (ts.isFunctionDeclaration(decl)) {
     return decl.name?.text;
   }
-  if (ts.isVariableDeclaration(decl) || ts.isParameter(decl)) {
+  if (ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isBindingElement(decl)) {
     return ts.isIdentifier(decl.name) ? decl.name.text : undefined;
   }
   return undefined;
@@ -193,21 +331,26 @@ function declarationName(decl: ts.Declaration): string | undefined {
  *
  * The globals array gives a name one slot for the life of the program, which is exactly right for
  * a module-level binding — every function can reach it and there is only ever one of it. A
- * `let`/`const` declared inside a loop breaks that assumption: JavaScript gives each iteration its
- * own binding, so three closures made in three iterations must see three values. One global slot
- * holds the last one, and every closure reads it (`0 10 20` printed as `20 20 20`). Those bindings
- * therefore move into a module environment, where the loop's existing per-iteration clone/commit
+ * `let`/`const` or a `catch` variable declared inside a loop breaks that assumption: JavaScript
+ * gives each iteration its own binding, so three closures made in three iterations must see three
+ * values. One global slot holds the last one, and every closure reads it (`0 10 20` printed as
+ * `20 20 20`). Those bindings therefore move into a module environment, where the loop's existing per-iteration clone/commit
  * (docs/VALUE.md §4.3) gives each iteration its own copy — the same machinery, and the same
  * layout rules, a function scope has always used.
  *
  * `var` is excluded because it is function-scoped even when spelled inside a loop: one binding
  * shared by every iteration IS its semantics, and the globals array already implements that. */
 function isPerIterationBinding(decl: ts.Declaration): boolean {
-  if (!ts.isVariableDeclaration(decl) || !ts.isVariableDeclarationList(decl.parent)) {
-    return false;
+  if (ts.isClassLike(decl) || ts.isClassElement(decl)) {
+    return loopScopeOf(decl) !== undefined;
   }
-  const blockScoped = (decl.parent.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const)) !== 0;
-  return blockScoped && loopScopeOf(decl) !== undefined;
+  const root = patternRootOf(decl);
+  return (
+    ts.isVariableDeclaration(root) &&
+    (ts.isVariableDeclarationList(root.parent) || ts.isCatchClause(root.parent)) &&
+    !isVarBinding(root) &&
+    loopScopeOf(root) !== undefined
+  );
 }
 
 /** The loop that gives `decl` a fresh binding each iteration, searched no further out than the
@@ -255,14 +398,14 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
    * what owns it (`isPerIterationBinding`). `own` keeps a same-function reference's binding in the
    * environment too, which only a direct `eval` asks for. */
   const reference = (ref: ts.Node, decl: ts.Declaration, own: boolean): void => {
-    const enclosing = enclosingFunction(decl);
+    const enclosing = runningScope(decl);
     const name = declarationName(decl);
     const declFn: EnvOwner | undefined =
       enclosing ?? (isPerIterationBinding(decl) ? sourceFile : undefined);
     if (declFn === undefined || name === undefined) {
       return;
     }
-    const crosses = enclosingFunction(ref) !== enclosing;
+    const crosses = runningScope(ref) !== enclosing;
     if (!crosses && !own) {
       return;
     }
@@ -277,7 +420,62 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
     }
   };
 
+  const referenceStatic = (ref: ts.Node, member: ts.ClassElement): void => {
+    // Both halves of an accessor share the name one use spells.
+    const name = member.name?.getText();
+    for (const half of boundStatics(member.parent as ts.ClassLikeDeclaration)) {
+      if (half.name?.getText() === name) {
+        reference(ref, half, false);
+      }
+    }
+  };
+
+  /** Records what a use of a class reads, and whether `node` was one. */
+  const referenceClass = (node: ts.Identifier): boolean => {
+    const target = namedClass(node, checker);
+    if (target === undefined || !hasClassBinding(target)) {
+      return false;
+    }
+    const access = node.parent;
+    if (ts.isPropertyAccessExpression(access) && access.expression === node) {
+      const found = staticMemberOf(access, checker, undefined);
+      if (found !== undefined) {
+        if (hasClassBinding(found.owner)) {
+          referenceStatic(node, found.member);
+        }
+        if (!ts.isMethodDeclaration(found.member)) {
+          return true;
+        }
+      }
+    }
+    if (!isInertClassUse(node)) {
+      reference(node, target, false);
+    }
+    return true;
+  };
+
   const visit = (node: ts.Node): void => {
+    if (ownsBoundStatics(node)) {
+      for (const member of boundStatics(node)) {
+        reference(node, member, true);
+      }
+    }
+    if (node.kind === ts.SyntaxKind.ThisKeyword) {
+      const self = staticThisClass(node);
+      if (self !== undefined && hasClassBinding(self)) {
+        reference(node, self, false);
+      }
+    }
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ThisKeyword ||
+        node.expression.kind === ts.SyntaxKind.SuperKeyword)
+    ) {
+      const found = staticMemberOf(node, checker, undefined);
+      if (found !== undefined && hasClassBinding(found.owner)) {
+        referenceStatic(node, found.member);
+      }
+    }
     // `this` crossed by an ARROW. An arrow has no receiver of its own -- that is what makes it an
     // arrow -- so a `this` inside one is a read of the nearest enclosing non-arrow function's
     // receiver parameter, which is a cross-function reference exactly like a local variable's.
@@ -305,10 +503,7 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
         // A synthesized constructor has no node to record against; `lowerClass` merges the
         // class's receiver into it when it builds it.
         if (ts.isClassDeclaration(owner) || ts.isClassExpression(owner)) {
-          const ctor = owner.members.find(
-            (m): m is ts.ConstructorDeclaration =>
-              ts.isConstructorDeclaration(m) && m.body !== undefined,
-          );
+          const ctor = writtenConstructor(owner);
           if (ctor !== undefined) {
             let ctorOwned = capturedByOwner.get(ctor);
             if (ctorOwned === undefined) {
@@ -321,6 +516,9 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
       }
     }
     if (ts.isIdentifier(node)) {
+      if (referenceClass(node)) {
+        return;
+      }
       // A class alias binds no value -- every in-place use erases to the target declaration --
       // so a reference to one needs no environment slot. Without this a closure reading `new K()`
       // would mint storage for a binding the lowering never emits, and the emitter's slot lookup
@@ -328,7 +526,7 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
       if (isClassAliasUse(node, checker)) {
         return;
       }
-      const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
+      const decl = referencedDeclaration(node, checker);
       if (decl !== undefined && isCapturableDeclaration(decl) && !isDeclarationNameOf(node, decl)) {
         reference(node, decl, false);
       }
@@ -368,13 +566,13 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
       ordered.map((decl) => decls.get(decl) ?? ''),
     );
   }
-  const hasEnv = (fn: FunctionLike): boolean => (envVarsOf.get(fn)?.length ?? 0) > 0;
+  const hasEnv = (fn: CaptureScope): boolean => (envVarsOf.get(fn)?.length ?? 0) > 0;
 
   /* Pass 3: resolve every reference to (levels, index) against the chain its function receives,
    * and collect them per referencing function. */
-  const capturesOf = new Map<EnvOwner, Map<string, EnvCapture>>();
+  const capturesOf = new Map<EnvOwner, Map<ts.Declaration | undefined, EnvCapture>>();
   for (const { ref, declFn, name, decl } of references) {
-    const refFn = enclosingFunction(ref);
+    const refFn = runningScope(ref);
     if (refFn === undefined) {
       // A module-level reference to a function-local cannot occur in well-formed source; the
       // checker would not have resolved it. Nothing to record.
@@ -404,7 +602,7 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
         }
       }
     } else {
-      for (let a = enclosingFunction(refFn); a !== undefined; a = enclosingFunction(a)) {
+      for (let a = runningScope(refFn); a !== undefined; a = runningScope(a)) {
         if (a === declFn) {
           break;
         }
@@ -418,14 +616,14 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
       own = new Map();
       capturesOf.set(refFn, own);
     }
-    own.set(name, { name, decl, levels, index });
+    own.set(decl, { name, decl, levels, index });
   }
 
   /* Pass 4: propagate `needsEnv` outward. An intermediate function that captures nothing still
    * carries the environment when something nested reads through it. */
   const needsEnv = new Set<EnvOwner>();
   for (const { ref, declFn } of references) {
-    const refFn = enclosingFunction(ref);
+    const refFn = runningScope(ref);
     if (refFn === undefined) {
       continue;
     }
@@ -444,9 +642,9 @@ export function analyzeCaptures(sourceFile: ts.SourceFile, checker: ts.TypeCheck
     // Stop AT the declaring function: it reaches the variable through its own environment, so it
     // needs no incoming one on this account. Everything strictly inside it is on the chain.
     for (
-      let f: FunctionLike | undefined = refFn;
+      let f: CaptureScope | undefined = refFn;
       f !== undefined && f !== declFn;
-      f = enclosingFunction(f)
+      f = runningScope(f)
     ) {
       needsEnv.add(f);
     }

@@ -81,6 +81,8 @@ pub const UNMAPPED_FILE = "<package bundle>";
 
 pub const Remapped = struct { file: []const u8, line: u32, column: u32 };
 
+pub const ClassBinding = struct { name: []const u8, type: *const HType };
+
 pub const Lower = struct {
     a: Allocator,
     g: *Gate,
@@ -107,6 +109,9 @@ pub const Lower = struct {
     bind_temp_id: u32 = 0,
     shadow_counter: u32 = 0,
     hir_name_of_declaration: std.AutoHashMapUnmanaged(*Node, []const u8) = .empty,
+    /// The binding that holds the class object of the evaluation in scope, for a class whose
+    /// evaluation can repeat. Its HIR name is the descriptor every evaluation shares.
+    class_bindings: std.AutoHashMapUnmanaged(*Node, ClassBinding) = .empty,
     capture_cache: std.AutoHashMapUnmanaged(*File, *captures.CaptureMap) = .empty,
     lines: std.AutoHashMapUnmanaged(*File, Lines) = .empty,
     current_file_class_specs: []const specialize.ClassSpecialization = &.{},
@@ -343,6 +348,17 @@ pub const Lower = struct {
 
     pub fn hirNameOf(l: *Lower, decl: ?*Node) ?[]const u8 {
         return l.hir_name_of_declaration.get(decl orelse return null);
+    }
+
+    /// What a captured declaration is called in the HIR: a class is captured through its binding.
+    pub fn capturedNameOf(l: *Lower, decl: ?*Node) ?[]const u8 {
+        const d = decl orelse return null;
+        if (d.data != .class) return l.hirNameOf(d);
+        return if (l.class_bindings.get(d)) |x| x.name else null;
+    }
+
+    pub fn bindClass(l: *Lower, class: *Node, binding: ClassBinding) void {
+        l.class_bindings.put(l.a, class, binding) catch oom();
     }
 
     pub fn setHirName(l: *Lower, decl: *Node, name: []const u8) void {

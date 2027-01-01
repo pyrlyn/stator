@@ -12,13 +12,8 @@ import type {
 } from '../hir/nodes.ts';
 import { consoleMayThrow } from '../hir/nodes.ts';
 import type { TryFinallyScope } from './types.ts';
-import {
-  cNameLiteral,
-  freshClassObjectExpr,
-  ITER_KINDS,
-  indexSetCall,
-  receiverCall,
-} from './helpers.ts';
+import { cNameLiteral, ITER_KINDS, indexSetCall, receiverCall } from './helpers.ts';
+import { bindClassExpr, memberClosure } from './classes.ts';
 
 /** Opens a `while`-shaped loop with `cond` already captured. A compact condition stays on the
  * `while (...)` line; one that needed statements becomes `while (1)` plus a goto test. */
@@ -510,7 +505,11 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
       }
       const parts = superCallArgvParts(emitter, stmt, base);
       parts.push(
-        receiverCall(emitter.closureValue(ctor.fn), emitter.slotAt(base), stmt.args.length),
+        receiverCall(
+          memberClosure(emitter, stmt.className, ctor.fn, emitter.slotAt(base)),
+          emitter.slotAt(base),
+          stmt.args.length,
+        ),
       );
       emitter.flushParts(parts, stmt.span);
       emitter.emitPendingCheck(stmt.span);
@@ -522,21 +521,13 @@ export function emitStatement(emitter: Emitter, stmt: Statement): void {
     case 'class-declaration':
       // The class itself emits nothing -- its descriptor is file-scope and its members are
       // function units. Its statics DO emit, here, which is what puts their initializers in
-      // source order: a static is live from the class declaration onward, not before.
+      // source order: a static is live from the class declaration onward, not before. A class with a
+      // binding is made first, because a static initializer may construct it.
+      if (stmt.valueBinding !== undefined) {
+        emitter.appendLine(`${bindClassExpr(emitter, stmt, stmt.valueBinding)};`, stmt.span);
+      }
       for (const decl of stmt.statics) {
         emitter.emitStatement(decl);
-      }
-      if (stmt.valueBinding !== undefined) {
-        const bindingSlot = emitter.slotMap.get(stmt.valueBinding);
-        if (bindingSlot === undefined) {
-          throw new Error(
-            `class value binding ${stmt.valueBinding} was not registered during counting`,
-          );
-        }
-        emitter.appendLine(
-          `${emitter.slotAt(bindingSlot)} = ${freshClassObjectExpr(emitter, stmt.name)};`,
-          stmt.span,
-        );
       }
       break;
 

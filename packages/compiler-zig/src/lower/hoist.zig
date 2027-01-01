@@ -13,13 +13,29 @@ const expressions = @import("expressions.zig");
 const statements_mod = @import("statements.zig");
 const boundary = @import("boundary.zig");
 const module_names = @import("module_names.zig");
+const api = c.api;
+const captures = c.captures;
+const scope = @import("scope.zig");
 
 pub fn hoistFunctionDeclarations(l: *Lower, statements: []const *Node, b: *Scope) void {
     for (statements) |statement| {
+        // A hoisted function that constructs the class is lowered before the class is.
+        if (api.isClassDeclaration(statement) and captures.hasClassBinding(statement)) {
+            declareEvaluatedClass(l, statement, b);
+            continue;
+        }
         if (statement.data != .func or statement.data.func.kind != .decl) continue;
         const name = module_names.declaredBindingName(statement) orelse continue;
         l.setHirName(statement, b.declare(name, expressions.typeAt(l, statement, b)));
     }
+}
+
+/// Names the descriptor and the binding of a class that every evaluation makes anew.
+fn declareEvaluatedClass(l: *Lower, node: *Node, b: *Scope) void {
+    const display = gt.classDisplayName(node) orelse return;
+    const t = gt.tsTypeToHType(l.g, l.g.typeAt(node));
+    l.setHirName(node, scope.freshClassDescriptorName(l.a, display));
+    l.bindClass(node, .{ .name = b.declare(module_names.declaredBindingName(node) orelse display, t), .type = t });
 }
 
 const VarWalk = struct {

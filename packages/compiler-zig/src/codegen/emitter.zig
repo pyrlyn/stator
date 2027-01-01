@@ -232,6 +232,7 @@ pub const emitAsyncGeneratorThrowSettle = closures.emitAsyncGeneratorThrowSettle
 pub const emitParameterPrologue = closures.emitParameterPrologue;
 pub const currentEnv = closures.currentEnv;
 pub const closureValue = closures.closureValue;
+pub const closureValueIn = closures.closureValueIn;
 
 pub const emitStatement = statements.emitStatement;
 pub const emitMapSetForOf = statements.emitMapSetForOf;

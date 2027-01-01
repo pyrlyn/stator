@@ -166,9 +166,7 @@ pub fn lowerFunctionWith(l: *Lower, node: *Node, b: *Scope, receiver: ?*const HT
     var capture_list: []const N.EnvCapture = &.{};
     if (info) |x| {
         env_vars = envNames(l, &x);
-        const out = l.a.alloc(N.EnvCapture, x.captures.len) catch c.oom();
-        for (x.captures, out) |capture, *slot| slot.* = .{ .name = l.hirNameOf(capture.decl) orelse capture.name, .levels = capture.levels, .index = capture.index };
-        capture_list = out;
+        capture_list = hirCaptures(l, &x);
     }
     const out = l.create(N.FunctionExpr{
         .type = t,
@@ -190,6 +188,12 @@ pub fn lowerFunctionWith(l: *Lower, node: *Node, b: *Scope, receiver: ?*const HT
 
 pub fn envNames(l: *Lower, info: *const captures.CaptureInfo) []const []const u8 {
     const out = l.a.alloc([]const u8, info.env_vars.len) catch c.oom();
-    for (info.env_vars, info.env_decls, out) |name, decl, *slot| slot.* = l.hirNameOf(decl) orelse name;
+    for (info.env_vars, info.env_decls, out) |name, decl, *slot| slot.* = l.capturedNameOf(decl) orelse name;
+    return out;
+}
+
+pub fn hirCaptures(l: *Lower, info: *const captures.CaptureInfo) []const N.EnvCapture {
+    const out = l.a.alloc(N.EnvCapture, info.captures.len) catch c.oom();
+    for (info.captures, out) |capture, *slot| slot.* = .{ .name = l.capturedNameOf(capture.decl) orelse capture.name, .levels = capture.levels, .index = capture.index };
     return out;
 }

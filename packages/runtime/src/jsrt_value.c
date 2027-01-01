@@ -209,7 +209,7 @@ jsrt_value jsrt_construct(jsrt_value ctor, uint32_t argc, const jsrt_value *argv
   /* The fresh instance must survive whatever the constructor allocates, so it is rooted before
    * the call exactly as a generated `new` roots its object slot (docs/VALUE.md §4.17). */
   JSRT_FRAME(2);
-  JSRT_LOCAL(0) = jsrt_object_new(c->klass);
+  JSRT_LOCAL(0) = c->bound ? jsrt_bound_object_new(c->klass) : jsrt_object_new(c->klass);
   if (c->fn != NULL) {
     /* Every class constructor declares a receiver (`this` is parameter zero). */
     (void)call_with_receiver(c, JSRT_LOCAL(0), argc, argv);

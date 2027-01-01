@@ -6,6 +6,7 @@ const nodes = @import("../hir/nodes.zig");
 const emitter = @import("emitter.zig");
 const helpers = @import("helpers.zig");
 const literals = @import("literals.zig");
+const classes = @import("classes.zig");
 
 const Emitter = emitter.Emitter;
 const Error = emitter.Error;
@@ -96,15 +97,6 @@ pub fn emit(e: *Emitter, module: *const Module, library: ?LibraryEmit) Error![]c
     return text.items;
 }
 
-fn staticKind(kind: nodes.StaticPropKind) []const u8 {
-    return switch (kind) {
-        .field => "JSRT_STATIC_FIELD",
-        .method => "JSRT_STATIC_METHOD",
-        .get => "JSRT_STATIC_GETTER",
-        .set => "JSRT_STATIC_SETTER",
-    };
-}
-
 /// The class object's static table. `null` when a row's binding has no module global: the table
 /// would dangle, so the descriptor gets `NULL` instead (docs/VALUE.md §4.26).
 fn staticsTable(e: *Emitter, class: *const nodes.ClassDeclaration) Error!?[]const u8 {
@@ -112,13 +104,9 @@ fn staticsTable(e: *Emitter, class: *const nodes.ClassDeclaration) Error!?[]cons
     var entries: emitter.Parts = .empty;
     for (class.static_props) |row| {
         const slot = e.global_map.get(row.binding) orelse return null;
-        try entries.append(e.arena, try e.fmt("{{{s}, &JSRT_GLOBAL({d}), {s}}}", .{
-            try literals.cNameLiteral(e.arena, row.name),
-            slot,
-            staticKind(row.kind),
-        }));
+        try entries.append(e.arena, try classes.staticRow(e, row, try e.fmt("JSRT_GLOBAL({d})", .{slot})));
     }
-    try entries.append(e.arena, "{NULL, NULL, 0}");
+    try entries.append(e.arena, classes.statics_end);
     return try e.join(entries.items);
 }
 
@@ -135,6 +123,7 @@ fn pushClass(e: *Emitter, out: *Out, class: *const nodes.ClassDeclaration, id: u
             try entries.append(e.arena, if (method) |known| try e.fmt("&_jsrt_closure_{d}", .{known}) else "NULL");
         }
         try push(e, out, "static const JSRTClosure *const _jsrt_methods_{d}[] = {{{s}}};", .{ id, try e.join(entries.items) });
+        if (try classes.boundMethods(e, class)) |bound| try push(e, out, "static const JSRTClosure *const _jsrt_bound_{d}[] = {{{s}}};", .{ id, bound });
         for (class.vtable) |entry| try method_names.append(e.arena, try literals.cNameLiteral(e.arena, entry.name));
         try push(e, out, "static const char *const _jsrt_method_names_{d}[] = {{{s}}};", .{ id, try e.join(method_names.items) });
     }
@@ -161,12 +150,9 @@ fn pushClass(e: *Emitter, out: *Out, class: *const nodes.ClassDeclaration, id: u
         if (key_order == null) "NULL" else try e.fmt("_jsrt_keys_{d}", .{id}),
         if (statics == null) "NULL" else try e.fmt("_jsrt_statics_{d}", .{id}),
     });
-    const ctor_fn = if (class.ctor) |ctor| try e.fmt("_jsrt_fn_{d}", .{try e.functionId(ctor.@"fn")}) else "NULL";
-    const ctor_arity = if (class.ctor) |ctor|
-        if (ctor.implicit orelse false) 0 else helpers.closureMeta(ctor.@"fn").arity
-    else
-        0;
-    try push(e, out, "static const JSRTClosure _jsrt_class_object_{d} = {{{s}, {d}, {s}, NULL, false, &_jsrt_class_{d}}};", .{ id, ctor_fn, ctor_arity, display, id });
+    const ctor_fn = try classes.constructorName(e, class);
+    const ctor_arity = try classes.constructorArity(e, class);
+    try push(e, out, "static const JSRTClosure _jsrt_class_object_{d} = {{{s}, {s}, {s}, NULL, false, &_jsrt_class_{d}}};", .{ id, ctor_fn, ctor_arity, display, id });
 }
 
 pub fn emitModuleEnv(e: *Emitter, module: *const Module) Error!void {

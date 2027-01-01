@@ -96,12 +96,19 @@ pub fn typeAt(l: *Lower, node: *Node, b: *Scope) *const HType {
     if (t.* != .unknown and (node.data == .call or node.data == .binary or node.data == .tagged_template or node.data == .object_lit) and boundary.mutableJsValue(l, node)) return c.hUnknown(false);
     const binding: ?*const HType = if (node.data == .identifier) b.get(node.data.identifier) else null;
     const narrowed = if (binding != null and binding.?.* == .unknown and !narrowing.isCheckable(t)) binding.? else t;
-    return renameShadowedClass(l, node, normalizeClassInstance(l, node, narrowed, b));
+    return renameShadowedClass(l, l.g.typeAt(node), normalizeClassInstance(l, node, narrowed, b));
 }
 
-fn renameShadowedClass(l: *Lower, node: *Node, t: *const HType) *const HType {
+/// An array renames its element: a `for-of` over it types its binding from the array.
+fn renameShadowedClass(l: *Lower, at: *c.Type, t: *const HType) *const HType {
+    if (t.* == .array and l.g.isArrayType(at)) {
+        const args = l.g.typeArguments(at);
+        if (args.len == 0) return t;
+        const element = renameShadowedClass(l, args[0], t.array.element);
+        return if (element == t.array.element) t else l.hArray(element);
+    }
     if (t.* != .object) return t;
-    const declaration = gt.classLikeOf(l.g.typeAt(node)) orelse return t;
+    const declaration = gt.classLikeOf(at) orelse return t;
     const hir = l.hirNameOf(declaration) orelse return t;
     const chain = gt.ancestry(l.g, declaration);
     const bases = l.a.alloc([]const u8, t.object.bases.len) catch c.oom();
@@ -332,11 +339,7 @@ fn lowerChain(l: *Lower, node: *Node, b: *Scope, chain_bypass: bool) E!Expressio
         .this_expr, .super_expr => {
             // A bare `this` in a static method no subclass reaches is that class's one object.
             if (b.get(members.RECEIVER) == null) if (gt.staticThisClass(node)) |owner| {
-                return l.ex(.class_value, .{
-                    .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)),
-                    .span = l.span(node),
-                    .class_name = members.hirClassName(l, owner),
-                });
+                return members.classValue(l, owner, node);
             };
             return members.receiverIdentifier(l, node, b);
         },
@@ -554,13 +557,7 @@ fn lowerIdentifier(l: *Lower, node: *Node, b: *Scope) E!Expression {
     if (binding == null and c.eql(name, "Infinity")) return l.number(span, std.math.inf(f64));
     if (try specialize.canonicalValueReference(l, node, b)) |canonical| return canonical;
     if (members.classObjectOwner(l, node)) |owner| {
-        if (gate_core.hasOneClassObject(owner)) {
-            return l.ex(.class_value, .{
-                .type = gt.tsTypeToHType(l.g, l.g.typeAt(node)),
-                .span = span,
-                .class_name = members.hirClassName(l, owner),
-            });
-        }
+        if (gate_core.hasOneClassObject(owner) or l.class_bindings.contains(owner)) return members.classValue(l, owner, node);
     }
     const t = binding orelse {
         if (assign.isUnresolvableIdentifier(l, node, b)) return l.ex(.reference_error, .{ .type = c.hUnknown(false), .span = span, .name = name });

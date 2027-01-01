@@ -926,11 +926,7 @@ fn staticCallReceiver(l: *Lower, callee: *Node, b: *Scope) E!?Expression {
     if (receiver.data == .super_expr or receiver.data == .this_expr) {
         if (b.get(captures.RECEIVER_NAME) != null) return try members.receiverIdentifier(l, receiver, b);
         const self = gt.staticThisClass(callee) orelse return null;
-        return l.ex(.class_value, .{
-            .type = gt.tsTypeToHType(l.g, l.g.typeAt(receiver)),
-            .span = l.span(receiver),
-            .class_name = members.hirClassName(l, self),
-        });
+        return members.classValue(l, self, receiver);
     }
     return try expressions.lowerExpression(l, receiver, b);
 }

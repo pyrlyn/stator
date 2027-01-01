@@ -26,6 +26,7 @@ const assign = @import("assign.zig");
 const calls = @import("calls.zig");
 const specialize = @import("specialize.zig");
 const module_names = @import("module_names.zig");
+const statements_mod = @import("statements.zig");
 const gate_core = @import("../frontend/gate.zig");
 const scope = @import("scope.zig");
 const generics = @import("../frontend/generics.zig");
@@ -195,13 +196,19 @@ fn addStaticProp(l: *Lower, rows: *std.ArrayList(N.StaticProp), member: *Node, b
     l.push(rows, N.StaticProp{ .name = spelled, .binding = binding, .kind = kind });
 }
 
-fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope, statics: *std.ArrayList(*const N.Declaration), props: ?*std.ArrayList(N.StaticProp)) E!void {
-    for (parts.statics.items) |member| b.set(members.staticName(l, self_name, members.declaredMemberName(l, member)), typeAt(l, member, b));
+fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope, body: *Scope, statics: *std.ArrayList(*const N.Declaration), props: ?*std.ArrayList(N.StaticProp)) E!void {
+    for (parts.statics.items) |member| {
+        const name = members.staticName(l, self_name, members.declaredMemberName(l, member));
+        b.set(name, typeAt(l, member, b));
+        l.setHirName(member, name);
+    }
     for (parts.static_accessors.items) |member| {
         const is_get = api.isGetAccessor(member);
         const key = l.accessorName(if (is_get) .get else .set, members.declaredMemberName(l, member));
         const t = if (is_get) l.hFunction(&.{}, H_UNDEFINED) else l.hFunction(l.dupe(*const HType, &.{typeAt(l, member, b)}), H_UNDEFINED);
-        b.set(members.staticName(l, self_name, key), t);
+        const name = members.staticName(l, self_name, key);
+        l.setHirName(member, name);
+        b.set(name, t);
     }
     const first_run = if (parts.field_runs.items.len > 0) parts.field_runs.items[0].items else &.{};
     for (parts.statics.items) |member| {
@@ -211,13 +218,13 @@ fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope
         const at = l.span(member);
         var value: Expression = undefined;
         if (is_method) {
-            const body = member.data.func.body;
-            const reached = body != null and functions.functionNeedsDynamicThis(member) and gt.staticThisTakesReceiver(l.g, body.?);
-            value = .{ .function = try functions.lowerFunctionWith(l, member, b, if (reached) c.hUnknown(false) else null) };
+            const code = member.data.func.body;
+            const reached = code != null and functions.functionNeedsDynamicThis(member) and gt.staticThisTakesReceiver(l.g, code.?);
+            value = .{ .function = try functions.lowerFunctionWith(l, member, body, if (reached) c.hUnknown(false) else null) };
         } else if (member.data.property_decl.init == null or std.mem.indexOfScalar(*Node, first_run, member) == null) {
             value = l.undef(at);
         } else {
-            value = try lowerExpression(l, member.data.property_decl.init.?, b);
+            value = try lowerExpression(l, member.data.property_decl.init.?, body);
         }
         const declared = if (is_method) value.getType() else typeAt(l, member, b);
         if (props) |rows| addStaticProp(l, rows, member, name, if (is_method) .method else .field);
@@ -228,7 +235,7 @@ fn lowerStatics(l: *Lower, parts: *const Parts, self_name: []const u8, b: *Scope
         const half: H.AccessorKind = if (api.isGetAccessor(member)) .get else .set;
         const name = members.staticName(l, self_name, l.accessorName(half, members.declaredMemberName(l, member)));
         const at = l.span(member);
-        const value = try functions.lowerFunction(l, member, b);
+        const value = try functions.lowerFunction(l, member, body);
         const param_types = l.a.alloc(*const HType, value.params.len) catch c.oom();
         for (value.params, param_types) |p, *slot| slot.* = p.type;
         const fn_type = l.hFunction(param_types, H_UNDEFINED);
@@ -272,12 +279,7 @@ fn vtableOf(l: *Lower, node: *Node, layout: *const HType, spec: ?Spec, display_n
 }
 
 fn constructorOf(l: *Lower, node: *Node, parts: *const Parts, layout: *const HType, base: ?[]const u8, display_name: []const u8, b: *Scope) E!N.ClassMethod {
-    const info = l.capturesFor(l.sf).get(node);
-    var receiver_needed = false;
-    if (info) |x| for (x.env_vars) |name| {
-        receiver_needed = receiver_needed or c.eql(name, RECEIVER);
-    };
-    const lowered = if (parts.ctor) |ctor| try functions.lowerFunctionWith(l, ctor, b, layout) else synthesizedConstructor(l, node, layout, base, receiver_needed);
+    const lowered = if (parts.ctor) |ctor| try functions.lowerFunctionWith(l, ctor, b, layout) else synthesizedConstructor(l, node, layout, base, l.capturesFor(l.sf).get(node));
     const prologue = try lowerFieldInitializers(l, parts.initializers.items, layout, b, display_name);
     const statements = lowered.body.statements;
     var after_super: usize = 0;
@@ -326,6 +328,13 @@ pub fn lowerClassSpawn(l: *Lower, node: *Node, b: *Scope) E!Expression {
     });
 }
 
+/// The variable a class expression is bound to, when its declaration is a class formation.
+fn classFormationName(l: *Lower, node: *Node) ?[]const u8 {
+    const parent = node.parent orelse return null;
+    if (parent.data != .var_decl or parent.data.var_decl.name.data != .identifier) return null;
+    return if (statements_mod.classFormation(l, parent) == node) parent.data.var_decl.name.data.identifier else null;
+}
+
 fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     const span = l.span(node);
     const display = gt.classDisplayName(node);
@@ -341,22 +350,39 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     const statics_only = spec != null and spec.?.statics_only;
     var value_binding: ?[]const u8 = null;
     var constructor_type: ?*const HType = null;
+    // What the class body sees: the scope around it, plus the name an expression gives itself.
+    var body = b;
     if (spec == null) {
         const repeat_eval = !gate_core.hasOneClassObject(node);
         if (api.isClassDeclaration(node)) {
-            const binding_name = module_names.declaredBindingName(node) orelse display_name;
-            constructor_type = gt.tsTypeToHType(l.g, l.g.typeAt(node));
             if (repeat_eval) {
-                l.setHirName(node, scope.freshClassDescriptorName(l.a, display_name));
-                value_binding = b.declare(binding_name, constructor_type.?);
+                // Named by the statement list that holds it (`hoistFunctionDeclarations`).
+                if (l.class_bindings.get(node)) |evaluated| {
+                    value_binding = evaluated.name;
+                    constructor_type = evaluated.type;
+                }
             } else {
+                const binding_name = module_names.declaredBindingName(node) orelse display_name;
                 l.setHirName(node, b.declare(binding_name, declared));
             }
         } else if (repeat_eval) {
+            const t = gt.tsTypeToHType(l.g, l.g.typeAt(node));
             l.setHirName(node, scope.freshClassDescriptorName(l.a, display_name));
+            body = b.child();
+            const bound = classFormationName(l, node);
+            const binding = if (bound) |name| b.declare(name, t) else body.declare(display_name, t);
+            if (bound != null) if (node.data.class.name) |name| body.alias(api.text(name) orelse "", binding, t);
+            l.bindClass(node, .{ .name = binding, .type = t });
+            value_binding = binding;
+            constructor_type = t;
         } else {
             l.setHirName(node, b.declare(display_name, declared));
         }
+    } else if (!statics_only and gt.readsEnclosingVariable(l.g, node)) {
+        // A tuple of a nested generic class is evaluated where the class sits, so it has a class
+        // object per evaluation too. The gate keeps every use in the scope that owns this binding.
+        constructor_type = gt.tsTypeToHType(l.g, l.g.typeAt(node));
+        value_binding = b.declare(l.fmt(" class {s}", .{spec.?.name}), constructor_type.?);
     }
     const self_name = if (spec != null and !statics_only) spec.?.name else l.hirNameOf(node) orelse display_name;
     var layout: *const HType = declared;
@@ -394,14 +420,14 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     }
     var statics: std.ArrayList(*const N.Declaration) = .empty;
     var static_props: std.ArrayList(N.StaticProp) = .empty;
-    try lowerStatics(l, &parts, self_name, b, &statics, if (spec == null) &static_props else null);
+    try lowerStatics(l, &parts, self_name, b, body, &statics, if (spec == null) &static_props else null);
     var methods: std.ArrayList(N.ClassMethod) = .empty;
     for (parts.methods.items) |method| {
-        const lowered = try functions.lowerFunctionWith(l, method, b, receiver_type);
+        const lowered = try functions.lowerFunctionWith(l, method, body, receiver_type);
         l.push(&methods, N.ClassMethod{ .name = members.memberFunctionName(l, method, display_name), .@"fn" = lowered });
     }
     for (parts.abstract_stubs.items) |member| {
-        l.push(&methods, N.ClassMethod{ .name = members.memberFunctionName(l, member, display_name), .@"fn" = abstractMemberStub(l, member, layout, b) });
+        l.push(&methods, N.ClassMethod{ .name = members.memberFunctionName(l, member, display_name), .@"fn" = abstractMemberStub(l, member, layout, body) });
     }
     const builtin_parent = gt.heritageBuiltinBase(l.g, node);
     const base = try baseName(l, node, spec);
@@ -410,7 +436,7 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     // Nor does a view class build one: the gate admits no constructor in its chain, so constructing
     // one is building the view (`new` lowers to the typed op).
     if ((parts.ctor != null or parts.initializers.items.len > 0 or super_base != null) and !statics_only and !is_view) {
-        ctor = try constructorOf(l, node, &parts, layout, super_base, display_name, b);
+        ctor = try constructorOf(l, node, &parts, layout, super_base, display_name, body);
     }
     const class_decl = l.st(.class_declaration, .{
         .type = H_UNDEFINED,
@@ -432,12 +458,12 @@ fn lowerClassAs(l: *Lower, node: *Node, b: *Scope, spec: ?Spec) E!Statement {
     var statements: StmtList = .empty;
     l.push(&statements, class_decl);
     for (parts.static_blocks.items, 0..) |block, index| {
-        const lowered = try assign.lowerBlock(l, block.data.static_block.body, b.child());
+        const lowered = try assign.lowerBlock(l, block.data.static_block.body, body.child());
         l.push(&statements, Statement{ .block = lowered });
         if (index + 1 >= parts.field_runs.items.len) continue;
         for (parts.field_runs.items[index + 1].items) |field| {
             const init = field.data.property_decl.init orelse continue;
-            const value = try lowerExpression(l, init, b);
+            const value = try lowerExpression(l, init, body);
             l.push(&statements, l.st(.assignment, .{
                 .type = typeAt(l, field, b),
                 .span = l.span(field),
@@ -493,12 +519,26 @@ fn nearestConstructor(l: *Lower, declaration: *Node) ?*Node {
     return null;
 }
 
-fn synthesizedConstructor(l: *Lower, node: *Node, self: *const HType, base: ?[]const u8, with_receiver: bool) *const N.FunctionExpr {
+fn namesCapture(captured: []const N.EnvCapture, name: []const u8) bool {
+    for (captured) |x| if (c.eql(x.name, name)) return true;
+    return false;
+}
+
+/// An arrow in a field initializer reads the receiver as a capture, so it lives in the environment.
+fn ownsReceiver(info: ?captures.CaptureInfo) bool {
+    const x = info orelse return false;
+    for (x.env_vars) |name| if (c.eql(name, RECEIVER)) return true;
+    return false;
+}
+
+fn synthesizedConstructor(l: *Lower, node: *Node, self: *const HType, base: ?[]const u8, info: ?captures.CaptureInfo) *const N.FunctionExpr {
     const span = l.span(node);
+    const captured: []const N.EnvCapture = if (info) |x| functions.hirCaptures(l, &x) else &.{};
     var forwarded: std.ArrayList(N.Parameter) = .empty;
     if (base != null) if (nearestConstructor(l, node)) |ctor| for (ctor.data.func.params, 0..) |p, index| {
         const pattern = p.data.param.name;
-        const name = if (pattern.data == .identifier) pattern.data.identifier else l.fmt("_arg{d}", .{index});
+        // A parameter nobody wrote must not hide a binding an initializer reads.
+        const name = if (pattern.data == .identifier and !namesCapture(captured, pattern.data.identifier)) pattern.data.identifier else l.fmt("_arg{d}", .{index});
         l.push(&forwarded, N.Parameter{ .name = name, .type = gt.tsTypeToHType(l.g, l.g.typeAt(p)), .span = span });
     };
     var statements: StmtList = .empty;
@@ -530,9 +570,9 @@ fn synthesizedConstructor(l: *Lower, node: *Node, self: *const HType, base: ?[]c
         .body = l.block(span, statements.items),
         .is_async = false,
         .is_generator = false,
-        .env_vars = if (with_receiver) l.dupe([]const u8, &.{RECEIVER}) else &.{},
-        .captures = &.{},
-        .needs_env = false,
+        .env_vars = if (ownsReceiver(info)) l.dupe([]const u8, &.{RECEIVER}) else &.{},
+        .captures = captured,
+        .needs_env = if (info) |x| x.needs_env else false,
         .provenance = if (dynamic) .dynamic else .typed,
     });
 }

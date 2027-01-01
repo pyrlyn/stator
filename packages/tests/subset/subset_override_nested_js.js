@@ -1,6 +1,5 @@
 // @mode: js
-// @verdict: not-yet
-// @code: STA1214
+// @verdict: dynamic
 // SUBSET.md: Method overriding and super.method()
 
 export function f(k) {
