@@ -8,8 +8,10 @@
  * exactly the failure mode TS2403 demonstrated when a suppression turned `STA0012` into `STA4004`.
  */
 import assert from 'node:assert/strict';
+import * as ts from 'typescript';
 import { test } from 'vitest';
 
+import { JS_MODE_RUNTIME_CODES } from '../../compiler/src/frontend/program.ts';
 import type { Expression, ReferenceErrorRead } from '../../compiler/src/hir/nodes.ts';
 import { lowerSourceFile } from '../../compiler/src/lower/index.ts';
 import { createProgram, hirNodes, lowerSource } from './helpers.ts';
@@ -27,6 +29,31 @@ test('an unresolvable name lowers to a reference-error carrying that name', () =
   const expr = firstExpression('missingName;\n', '/t.js');
   assert.equal(expr.kind, 'reference-error');
   assert.equal((expr as ReferenceErrorRead).name, 'missingName');
+});
+
+test('js mode leaves every wording of "cannot find name" to the run time', () => {
+  // The checker picks the wording from a list of library names it knows, so a code missing here is
+  // a program Node runs and js mode refuses. 2311 is the exception: it hints at a misplaced `await`.
+  const table: unknown = Reflect.get(ts, 'Diagnostics');
+  assert.ok(typeof table === 'object' && table !== null, 'ts.Diagnostics is not exported');
+  const codes = Object.values(table)
+    .filter((entry: { message: string }) => entry.message.startsWith("Cannot find name '{0}'"))
+    .map((entry: { code: number }) => entry.code);
+  assert.ok(codes.length > 10, `only ${String(codes.length)} codes found`);
+  assert.deepEqual(
+    codes.filter((code) => !JS_MODE_RUNTIME_CODES.has(code)),
+    [2311],
+  );
+});
+
+test('a shorthand property of an undeclared name reads the name, not the property', () => {
+  const { module, diagnostics } = lowerSource('({ missing });\n', '/t.js');
+  assert.deepEqual(diagnostics, []);
+  const reads = hirNodes(module).filter((node) => node.kind === 'reference-error');
+  assert.deepEqual(
+    reads.map((node) => (node as ReferenceErrorRead).name),
+    ['missing'],
+  );
 });
 
 test('its type is unknown, which is what makes a boundary get inserted downstream', () => {

@@ -15549,3 +15549,16 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 445. Every wording of "cannot find name" is a run-time question in js mode (#395)
+
+Plan-notes 197 dropped TS2304 and TS2552, and the Bun and Node hints joined them later. The checker
+words the same refusal by a list of library names it knows, so `typeof document`, `typeof describe`
+and `typeof $` were still STA0012. js mode now drops every code whose message starts with "Cannot
+find name", and TS18004, the shorthand property. TS2311 stays: it hints at a misplaced `await`.
+TS2591 is also the wording for an unresolved `node:` specifier, which the Node edge keeps. A unit
+test reads the list out of the pinned `typescript`, so a new wording fails there first.
+
+`{ missing }` needed the lowering too: the symbol at a shorthand name is the property's, so the read
+looked declared and ended in STA4035. It now asks for the value's symbol, in both compilers. The Zig
+list had also missed TS2550, TS1313 and the three earlier hints; it holds the same codes again.

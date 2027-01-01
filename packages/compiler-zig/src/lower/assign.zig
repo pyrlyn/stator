@@ -180,7 +180,10 @@ fn lowerDestructuringAssignment(l: *Lower, pattern: *Node, rhs_node: *Node, span
 pub fn isUnresolvableIdentifier(l: *Lower, node: *Node, b: *Scope) bool {
     if (b.has(node.data.identifier)) return false;
     // TypeScript's checker has its own symbols for these two; stator-transpiler answers them by name.
-    const symbol = l.g.symbolAt(node) orelse return !c.eql(node.data.identifier, "undefined") and !c.eql(node.data.identifier, "globalThis");
+    // `{ x }` is a property and a read of `x`; its own symbol is the property's.
+    const shorthand = if (node.parent) |parent| parent.data == .shorthand_assign else false;
+    const found = if (shorthand) l.g.valueSymbolAt(node) else l.g.symbolAt(node);
+    const symbol = found orelse return !c.eql(node.data.identifier, "undefined") and !c.eql(node.data.identifier, "globalThis");
     if (symbol.flags & c.F.assignment == 0 or symbol.decls.len == 0) return false;
     for (symbol.decls) |d| if (d.data != .identifier) return false;
     return true;

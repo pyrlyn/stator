@@ -406,12 +406,22 @@ export const JS_MODE_RUNTIME_CODES: ReadonlySet<number> = new Set([
   // model exists the runtime can answer it: `ReferenceError: x is not defined`, catchable, with
   // Node's wording (plan.md §8 step 2a(c)). This is the largest bucket the sweep left, and it is
   // the one that needed no runtime it did not have -- only somewhere for the answer to come from.
-  // 2552 is the same refusal with a spelling suggestion attached. The `@types/node` / Bun hint
-  // spellings (2580, 2867, 2868) are the same runtime question: `typeof` answers `"undefined"`,
-  // a value read is a `ReferenceError` (plan.md §8 step 2a(c)).
+  // 2552 is the same refusal with a spelling suggestion attached, and the rest are the same one with
+  // a hint about a library the name could come from. They are the same runtime question: `typeof`
+  // answers `"undefined"`, a value read is a `ReferenceError` (plan.md §8 step 2a(c)).
   2304, // Cannot find name 'X'.
   2552, // Cannot find name 'X'. Did you mean 'Y'?
   2580, // Cannot find name 'X'. Do you need to install type definitions for node? …
+  2591, // Cannot find name 'X'. … add 'node' to the types field in your tsconfig.
+  2581, // Cannot find name 'X'. Do you need to install type definitions for jQuery? …
+  2592, // Cannot find name 'X'. … add 'jquery' to the types field in your tsconfig.
+  2582, // Cannot find name 'X'. Do you need to install type definitions for a test runner? …
+  2593, // Cannot find name 'X'. … add 'jest' or 'mocha' to the types field in your tsconfig.
+  2583, // Cannot find name 'X'. … change the 'lib' compiler option to 'Y' or later.
+  2584, // Cannot find name 'X'. … change the 'lib' compiler option to include 'dom'.
+  2662, // Cannot find name 'X'. Did you mean the static member 'C.X'?
+  2663, // Cannot find name 'X'. Did you mean the instance member 'this.X'?
+  18004, // No value exists in scope for the shorthand property 'X'. …
   2867, // Cannot find name 'X'. Do you need to install type definitions for Bun? …
   2868, // Cannot find name 'X'. … add 'bun' to the types field in your tsconfig.
   // A property the pinned lib has not declared yet (`Symbol.dispose`, well-known symbols): at
@@ -1057,6 +1067,7 @@ function createProgramUncached(
     if (
       !keepProtoRefusal &&
       !keepFunctionNameRefusal &&
+      !isUnresolvedSpecifier(diag) &&
       (overrideWidened ||
         BOTH_MODES_RUNTIME_CODES.has(diag.code) ||
         (mode === 'js' && JS_MODE_RUNTIME_CODES.has(diag.code)))
@@ -1334,6 +1345,17 @@ function isUncheckedVendorError(
  * (2580, 2591) rather than 2307/2304. */
 const UNRESOLVED_MODULE_CODES: ReadonlySet<number> = new Set([2307, 2580, 2591]);
 const UNRESOLVED_NAME_CODES: ReadonlySet<number> = new Set([2304, 2580, 2591]);
+
+/** Whether the diagnostic is at a module specifier rather than a name: TS2591 is the wording for
+ * both, and a module that does not resolve has no run-time answer. */
+function isUnresolvedSpecifier(diag: ts.Diagnostic): boolean {
+  return (
+    UNRESOLVED_MODULE_CODES.has(diag.code) &&
+    diag.file !== undefined &&
+    diag.start !== undefined &&
+    /["']/.test(diag.file.text.charAt(diag.start))
+  );
+}
 
 /** The module-edge refusals a checker diagnostic stands for, or `'gate'` when the gate owns the
  * answer and the checker's must not be reported beside it.

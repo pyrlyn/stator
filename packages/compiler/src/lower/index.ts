@@ -3381,7 +3381,10 @@ function isUnresolvableIdentifier(
   if (bindings.has(node.text)) {
     return false;
   }
-  const symbol = checker.getSymbolAtLocation(node);
+  // `{ x }` is a property and a read of `x`; its own symbol is the property's.
+  const symbol = ts.isShorthandPropertyAssignment(node.parent)
+    ? checker.getShorthandAssignmentValueSymbol(node.parent)
+    : checker.getSymbolAtLocation(node);
   return (
     symbol === undefined ||
     ((symbol.flags & ts.SymbolFlags.Assignment) !== 0 &&

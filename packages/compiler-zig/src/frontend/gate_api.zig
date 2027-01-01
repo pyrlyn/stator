@@ -228,6 +228,11 @@ pub const Gate = struct {
     pub const aliased = quietly(decls.targetOf);
 
     /// `checker.getSymbolAtLocation`.
+    /// The value the name `n` spells in its scope, whatever `n` itself declares.
+    pub fn valueSymbolAt(g: *const Gate, n: *Node) ?*Symbol {
+        return g.quiet(decls.resolveName, .{ g.c, n, n.data.identifier, F.value | F.alias });
+    }
+
     pub fn symbolAt(g: *const Gate, n: *Node) ?*Symbol {
         return g.quiet(symbolAtNode, .{ g, n });
     }
