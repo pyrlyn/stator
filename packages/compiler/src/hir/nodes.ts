@@ -181,7 +181,8 @@ export interface TypeOf extends Node {
  * The receiver is never a fixed shape here in `ts` mode: TypeScript refuses `delete` on a required
  * property (TS2790), and an OPTIONAL property is exactly what sends an anonymous shape to the
  * dynamic path (`isDynamicShape`), so the two rules meet. What survives that is a class field,
- * which §1.1 refuses permanently (STA1108). A fixed shape can still ARRIVE here through an Unknown
+ * which §1.1 refuses permanently (STA1108). In `js` mode a literal that declares a name some
+ * `delete` removes is dynamic for the same reason (`losesMember`). A fixed shape can still ARRIVE here through an Unknown
  * receiver, and that is the runtime's STA2007.
  *
  * The `type` is always `boolean`: the operator answers whether the key is gone, and it answers

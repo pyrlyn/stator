@@ -641,7 +641,8 @@ function shapeTypeToHType(type: ts.Type, checker: ts.TypeChecker, depth: number)
     !anonymous ||
     checker.getSignaturesOfType(type, ts.SignatureKind.Call).length > 0 ||
     checker.getSignaturesOfType(type, ts.SignatureKind.Construct).length > 0 ||
-    checker.getIndexInfosOfType(type).length > 0
+    checker.getIndexInfosOfType(type).length > 0 ||
+    losesMember(type, checker)
   ) {
     return null;
   }
@@ -710,7 +711,8 @@ function isProtoDataProperty(property: ts.Symbol): boolean {
  * The line between the two paths is drawn here and nowhere else. A shape qualifies when it is
  * anonymous (interfaces stay refused: a value typed by one may be an instance of any class, and
  * Phase 5 owns that), callable in no way, and carries one of the triggers: an ACCESSOR, an
- * OPTIONAL property, an index signature, or no properties at all. An empty `{}` has to grow
+ * OPTIONAL property, an index signature, no properties at all, or a member some `delete` in the
+ * program removes (`losesMember`). An empty `{}` has to grow
  * (plan.md §8 step 4); an all-required anonymous shape with at least one field stays on the
  * fixed path, because making those dynamic too would silently deoptimize every literal in the
  * program.
@@ -775,7 +777,8 @@ export function isDynamicShape(type: ts.Type, checker: ts.TypeChecker): boolean 
   return (
     trigger ||
     checker.getIndexInfosOfType(type).length > 0 ||
-    checker.getPropertiesOfType(type).length === 0
+    checker.getPropertiesOfType(type).length === 0 ||
+    losesMember(type, checker)
   );
 }
 
@@ -2095,28 +2098,40 @@ export function readsOwnThis(
   return found;
 }
 
-/** Classes some class in the program extends, per checker: one program's answer, recorded by the
- * gate and the lowering before either asks (`noteSubclassedClasses`). */
-const subclassedByChecker = new WeakMap<
-  ts.TypeChecker,
-  ReadonlySet<ts.ClassDeclaration | ts.ClassExpression>
->();
+/** What a whole program does to its shapes, recorded per checker. */
+interface ProgramFacts {
+  /** Classes some class in the program extends. */
+  readonly subclassed: Set<ts.ClassDeclaration | ts.ClassExpression>;
+  /** Names some `delete` removes from an object that may have been written as a literal. Always
+   * empty in `ts` mode, where a fixed shape never loses a member. */
+  readonly deletedNames: Set<string>;
+}
 
-/** Record which classes the program's `files` extend, for `staticThisTakesReceiver`. The first
- * record per checker stands, so the gate (which sees every file) and the lowering after it agree. */
-export function noteSubclassedClasses(
+/** One program's answer, recorded by the gate and the lowering before either asks
+ * (`noteProgramFacts`). */
+const factsByChecker = new WeakMap<ts.TypeChecker, ProgramFacts>();
+
+/** Record what the program's `files` do, for `staticThisTakesReceiver` and `losesMember`. The
+ * first record per checker stands, so the gate (which sees every file, and knows whether the
+ * literals of this program can lose members) and the lowering after it agree. */
+export function noteProgramFacts(
   files: readonly ts.SourceFile[],
   checker: ts.TypeChecker,
+  literalsLoseMembers = false,
 ): void {
-  if (subclassedByChecker.has(checker)) {
+  if (factsByChecker.has(checker)) {
     return;
   }
-  const bases = new Set<ts.ClassDeclaration | ts.ClassExpression>();
+  const facts: ProgramFacts = { subclassed: new Set(), deletedNames: new Set() };
   const visit = (node: ts.Node): void => {
     if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
       const base = baseClassOf(node, checker);
       if (base !== undefined) {
-        bases.add(base);
+        facts.subclassed.add(base);
+      }
+    } else if (literalsLoseMembers && ts.isDeleteExpression(node)) {
+      for (const name of deletedNames(node, checker)) {
+        facts.deletedNames.add(name);
       }
     }
     ts.forEachChild(node, visit);
@@ -2125,7 +2140,57 @@ export function noteSubclassedClasses(
   for (const file of files) {
     visit(file);
   }
-  subclassedByChecker.set(checker, bases);
+  factsByChecker.set(checker, facts);
+}
+
+/** The names one `delete` may remove from a literal's object: the key it spells, or every name
+ * the receiver declares when the key is a run-time value. A class instance keeps its layout (the
+ * gate refuses the operator on it), and a run-time key on an untyped receiver names nothing. */
+function deletedNames(node: ts.DeleteExpression, checker: ts.TypeChecker): readonly string[] {
+  let operand: ts.Expression = node.expression;
+  while (ts.isParenthesizedExpression(operand)) {
+    operand = operand.expression;
+  }
+  if (!ts.isPropertyAccessExpression(operand) && !ts.isElementAccessExpression(operand)) {
+    return [];
+  }
+  const receiver = checker.getTypeAtLocation(operand.expression);
+  if (receiver.isClass()) {
+    return [];
+  }
+  const key = ts.isPropertyAccessExpression(operand)
+    ? operand.name.text
+    : elementStaticKey(operand.argumentExpression, checker);
+  if (key !== null) {
+    return [key];
+  }
+  const shapes = receiver.isUnion() ? receiver.types : [receiver];
+  return shapes
+    .filter(isLiteralShape)
+    .flatMap((shape) => checker.getPropertiesOfType(shape).map((property) => property.name));
+}
+
+/** Whether `type` is a shape written as a literal: `{ a: 1 }` in a value, `{ a: number }` in a
+ * type. */
+function isLiteralShape(type: ts.Type): boolean {
+  const flags = type.getSymbol()?.flags ?? 0;
+  return (flags & (ts.SymbolFlags.ObjectLiteral | ts.SymbolFlags.TypeLiteral)) !== 0;
+}
+
+/** Whether the program may remove a member from an object of this literal shape. A fixed layout
+ * has no spelling for a missing slot, so such a literal is a shape-table object from the start.
+ *
+ * The answer goes by NAME, not by the one literal a `delete` was traced to: two literals of one
+ * shape meet in an array or a parameter, and the checker then types both with the symbol of
+ * either. */
+function losesMember(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const names = factsByChecker.get(checker)?.deletedNames;
+  return (
+    names !== undefined &&
+    names.size > 0 &&
+    isLiteralShape(type) &&
+    checker.getPropertiesOfType(type).some((property) => names.has(property.name))
+  );
 }
 
 /** Whether `this` at `node` is the class a static method or accessor was REACHED through (plan.md
@@ -2137,7 +2202,7 @@ export function staticThisTakesReceiver(node: ts.Node, checker: ts.TypeChecker):
   return (
     context !== undefined &&
     context.inMethod &&
-    (subclassedByChecker.get(checker)?.has(context.owner) ?? true)
+    (factsByChecker.get(checker)?.subclassed.has(context.owner) ?? true)
   );
 }
 
