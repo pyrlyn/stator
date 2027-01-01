@@ -250,7 +250,7 @@ jsrt_value jsrt_object_get_own_property_names(jsrt_value v) { return own_keys(v,
  * must never call a getter or consult an inherited method. */
 jsrt_value jsrt_object_has_own(jsrt_value v, jsrt_value key) {
   if (reject_nullish_object(v)) return JSRT_UNDEFINED;
-  key = jsrt_to_string(key);
+  key = jsrt_to_property_key(key);
   if (jsrt_pending()) return JSRT_UNDEFINED;
   return jsrt_bool(jsrt_has_prop_value(v, key));
 }
@@ -725,7 +725,7 @@ jsrt_value jsrt_object_define_property(jsrt_value obj, jsrt_value key, jsrt_valu
     jsrt_throw_error(&jsrt_class_type_error, "Object.defineProperty called on non-object");
     return JSRT_UNDEFINED;
   }
-  const char *k = jsrt_shape_key(jsrt_to_string(key));
+  const char *k = jsrt_shape_key(jsrt_to_property_key(key));
   define_from_descriptor(obj, k, desc);
   return obj;
 }
@@ -766,7 +766,7 @@ jsrt_value jsrt_object_get_own_property_descriptor(jsrt_value obj, jsrt_value ke
   if (!object_reflect_target(obj)) {
     return JSRT_UNDEFINED;
   }
-  const jsrt_value name = jsrt_to_string(key);
+  const jsrt_value name = jsrt_to_property_key(key);
   if (jsrt_pending()) return JSRT_UNDEFINED;
   char *k = jsrt_shape_key_ephemeral(name);
   const jsrt_value desc = own_descriptor(obj, k);

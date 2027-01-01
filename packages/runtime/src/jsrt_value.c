@@ -410,7 +410,7 @@ static void array_store(jsrt_value array, jsrt_value index, jsrt_value element, 
   if (!jsrt_is(array, JSRT_TAG_ARRAY)) {
     /* Same degradation as the read: nullish throws Node's setting-message, a primitive throws
      * the dynamic write's TypeError, a fixed shape takes its existing-or-STA2004 path. */
-    jsrt_set_prop(array, jsrt_shape_key(jsrt_to_string(index)), element, NULL);
+    jsrt_set_prop(array, jsrt_shape_key(jsrt_to_property_key(index)), element, NULL);
     return;
   }
   JSRTArray *a = jsrt_as_array(array);

@@ -1179,6 +1179,11 @@ Shape keys with the `__@` prefix are symbol keys: they enumerate last, `Object.k
 the other string-key walks skip them, `Object.assign` and spread copy them, and the printer shows
 `Symbol(Symbol.iterator)`.
 
+A `Symbol()` value is its key: the payload `__@sym:<counter>:<description>`, or `__@sym:<counter>`
+with no description. Every operation that turns a value into a key goes through
+`jsrt_to_property_key`, which answers a symbol as it is and the ToString of anything else, and an
+error message names the key through `jsrt_key_text` (`Symbol(k)`).
+
 ## 4.14 Module namespace objects (Phase 5 step 10, plan.md §11c T11.5a)
 
 A module namespace is not a new NaN-box tag. It is an `HObject` with `namespace: true` whose

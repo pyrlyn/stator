@@ -15549,3 +15549,12 @@ from a `/ci` comment (`ci-command.yml`, shared code in pyrlyn/ci#9).
 **Required checks.** The names in `protect-main` are unchanged. A later push has none of them, so
 auto-merge waits; the `manual result` job of a commented run writes them as commit statuses. Desktop
 jobs skipped by a Linux failure report no `frontend (windows/...)` check, which blocks the merge too.
+
+## 446. A symbol is its own property key (#382)
+
+`o[sym]` ran ToString on the symbol, so the key was the text `Symbol(k)`: two symbols of one
+description were one property, `o['Symbol(k)']` read it, and `Object.keys` and `JSON.stringify`
+showed it. The shape table could already hold symbol keys (`__@…`, docs/VALUE.md §4.13) and every
+walk already skipped them; only the conversion was wrong. `jsrt_to_property_key` replaces
+`jsrt_to_string` at each of those places. `Symbol()` now differs from `Symbol('')` by a missing
+colon, which is what lets `description` answer `undefined`.
