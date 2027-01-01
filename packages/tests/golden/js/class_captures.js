@@ -37,8 +37,8 @@ console.log(one.get(), two.get(), one.own, two.lazy(), one.extra, two.extra);
 console.log(One === Two, one.self() === One, one instanceof One, one instanceof Two);
 one.held += '!';
 console.log(one.held, one.peeked(), two.peeked(), One.origin, One.made, Two.made, One.name);
-new One();
-console.log(One.made, Two.made);
+const again = new One();
+console.log(again.get(), One.made, Two.made);
 
 // Overriding, `super`, and an inherited member, each over the same evaluation.
 function family(tag) {
